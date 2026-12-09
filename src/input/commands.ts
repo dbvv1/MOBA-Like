@@ -36,6 +36,6 @@ export function validPoint(point:Vec2|null):point is Vec2 {return point!==null &
 export function moveCommand(heroId:number,point:Vec2|null):SimCommand|null {return validPoint(point)?{type:'move',heroId,point:{...point}}:null;}
 export function isInputElement(target:EventTarget|null):boolean {
   // Avoid requiring DOM globals in pure Node tests.
-  const element=target as {tagName?:string;isContentEditable?:boolean}|null;
-  return Boolean(element?.isContentEditable || ['INPUT','TEXTAREA','SELECT','BUTTON','SUMMARY'].includes(element?.tagName??''));
+  const element=target as {tagName?:string;isContentEditable?:boolean;closest?:(selector:string)=>unknown}|null;
+  return Boolean(element?.isContentEditable || ['INPUT','TEXTAREA','SELECT','BUTTON','SUMMARY','A'].includes(element?.tagName??'') || element?.closest?.('input,textarea,select,button,summary,a[href],[contenteditable="true"]'));
 }

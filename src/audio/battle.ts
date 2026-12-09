@@ -75,11 +75,22 @@ export function createBattleAudio(initiallyEnabled=true,policy:AudioPolicy='base
       if(!master){master=ctx.createGain();master.gain.value=.32;master.connect(ctx.destination);}
       if(ctx.state==='suspended')await ctx.resume();
       if(disposed)return;
-      loading??=Promise.all(Object.entries(policy==='critical-v1'?{...soundUrls,...skillSoundUrls}:soundUrls).map(async([key,url])=>{
-        const bytes=await readSample(key as SampleKind,url);if(disposed)return;
-        const buffer=await ctx.decodeAudioData(bytes.slice(0));
-        if(!disposed)buffers.set(key as SampleKind,buffer);
-      })).then(()=>{}).catch(()=>{});
+      loading??=(async()=>{
+        // Start every palette entry together so one slow download cannot delay
+        // the others, then await them in palette order. Base cues come first:
+        // if an optional skill sample fails, the already-decoded base palette
+        // (including the cast fallback) stays usable and unlock does not block
+        // the gesture waiting for the rest of a failed batch.
+        const loads=Object.entries(policy==='critical-v1'?{...soundUrls,...skillSoundUrls}:soundUrls).map(async([key,url])=>{
+          const bytes=await readSample(key as SampleKind,url);if(disposed)return;
+          const buffer=await ctx.decodeAudioData(bytes.slice(0));
+          if(!disposed)buffers.set(key as SampleKind,buffer);
+        });
+        for(const load of loads)load.catch(()=>{});
+        for(const load of loads){
+          try{await load;}catch{break;}
+        }
+      })();
       await loading;
     }catch{/* A failed or unsupported audio device does not interrupt play. */}
   }
