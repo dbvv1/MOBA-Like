@@ -743,7 +743,8 @@ export class HeroBot {
       }
       else if (ability.delivery === 'dash' && ability.targetType === 'direction') {
         const wantGapClose = dist > hero.stats.attackRange + 0.8 &&
-          dist <= ability.maxDistance + hero.stats.attackRange + 0.6 && heroHpRatio >= 0.45;
+          dist <= ability.maxDistance + Math.max(hero.stats.attackRange + 0.6, 8.8) &&
+          (heroHpRatio >= 0.45 || (targetHpRatio < 0.28 && heroHpRatio >= targetHpRatio + 0.1));
         const wantCombatShield = hero.shield <= 10 &&
           dist <= hero.stats.attackRange + 1.5 &&
           (heroHpRatio < 0.86 ||
@@ -1550,11 +1551,17 @@ export class HeroBot {
       const candidateDir = angleOffset === 0 ? baseDir : rotate(baseDir, angleOffset);
       const start = add(hero.position, scale(candidateDir, hero.radius + 0.12));
       const fullEnd = add(start, scale(candidateDir, maxDist));
-      const targetCheckEnd = add(start, scale(candidateDir, Math.min(maxDist, distance(start, predicted) + target.radius)));
+      const distToPredicted = distance(start, predicted);
+      const targetStopEnd = this.difficulty === 'high' && angleOffset !== 0
+        ? add(start, scale(candidateDir, Math.min(maxDist, distToPredicted)))
+        : predicted;
+      const targetCheckEnd = add(start, scale(candidateDir, Math.min(maxDist, distToPredicted + target.radius)));
+      const hitCutoff = this.difficulty === 'high' && angleOffset !== 0
+        ? Math.max(0.2, ability.width * 0.65)
+        : Math.max(0.2, ability.width + target.radius * 0.65);
       if (angleOffset !== 0 &&
-        distanceToSegment(predicted, start, targetCheckEnd) >
-          Math.max(0.2, ability.width + target.radius * 0.65)) { continue; }
-      const blockers = this.countLineBlockers(sim, hero, target, start, predicted, ability.width);
+        distanceToSegment(predicted, start, targetCheckEnd) > hitCutoff) { continue; }
+      const blockers = this.countLineBlockers(sim, hero, target, start, targetStopEnd, ability.width);
       const collateral = this.countCollateralMinions(sim, hero, target, start, fullEnd, ability.width);
       if (piercing) {
         if (collateral > bestCollateral) {

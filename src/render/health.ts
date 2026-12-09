@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type {AbilitySlot,ContentCatalog} from '../content/types.js';
+import type {AbilityDefinition,AbilitySlot,ContentCatalog} from '../content/types.js';
 import type {HeroSnapshot,Snapshot} from '../sim/types.js';
 
 interface BarEntry {
@@ -16,8 +16,11 @@ interface BarEntry {
   height:number;
   target:THREE.Group;
   castSlot:AbilitySlot|null;
+  castId:number;
   castStartTick:number;
 }
+
+const TARGET_SIDES=[-1,1] as const;
 
 function findHero(heroes:readonly HeroSnapshot[],id:number|undefined):HeroSnapshot|undefined{
   if(id===undefined)return undefined;
@@ -28,13 +31,59 @@ function findHero(heroes:readonly HeroSnapshot[],id:number|undefined):HeroSnapsh
   return undefined;
 }
 
-function castWindupTotalTicks(hero:HeroSnapshot,slot:AbilitySlot,catalog?:ContentCatalog):number{
-  if(catalog){
-    const def=catalog.heroes[hero.definitionId];
-    const ability=def&&catalog.abilities[def.abilities[slot]];
-    if(ability)return Math.max(1,Math.ceil(ability.castTime*catalog.rules.tickRate));
+function resolveHeroAbility(hero:HeroSnapshot,slot:AbilitySlot,catalog?:ContentCatalog):AbilityDefinition|undefined{
+  if(!catalog)return undefined;
+  const def=catalog.heroes[hero.definitionId];
+  return def?catalog.abilities[def.abilities[slot]]:undefined;
+}
+
+function initialAbilityCooldownTicks(hero:HeroSnapshot,ability:AbilityDefinition,catalog:ContentCatalog):number{
+  let cooldownRate=0;
+  for(let i=0;i<hero.items.length;i++){
+    const item=catalog.items[hero.items[i]!];
+    if(item)cooldownRate+=item.cooldownRate;
   }
-  return slot==='R'?8:5;
+  return Math.max(1,Math.ceil((ability.cooldown/(1+cooldownRate))*catalog.rules.tickRate));
+}
+
+function computeCastWindupProgress(hero:HeroSnapshot,slot:AbilitySlot,snapshot:Snapshot,bar:BarEntry,catalog?:ContentCatalog):number{
+  const ability=resolveHeroAbility(hero,slot,catalog);
+  const totalTicks=ability&&catalog
+    ?Math.max(1,Math.ceil(ability.castTime*catalog.rules.tickRate))
+    :(slot==='R'?8:5);
+
+  // Track explicit castStarted events so back-to-back casts of the same slot update castId/castStartTick.
+  for(let i=0;i<snapshot.events.length;i++){
+    const ev=snapshot.events[i]!;
+    if(ev.type==='castStarted'&&ev.action!=='basicAttack'&&ev.heroId===hero.id&&ev.slot===slot&&ev.castId!==bar.castId){
+      bar.castId=ev.castId;
+      bar.castSlot=slot;
+      bar.castStartTick=ev.tick;
+    }
+  }
+
+  // Authoritative progress from remaining slot cooldown: simulation decrements cooldowns[slot] and
+  // cast.remainingTicks in lockstep on every tick, so initialCooldown - cooldowns[slot] yields exact
+  // elapsed windup ticks even when restoring a saved match mid-cast or skipping intermediate frames.
+  if(ability&&catalog){
+    const currentCd=hero.cooldowns[slot];
+    if(currentCd>0){
+      const initialCd=initialAbilityCooldownTicks(hero,ability,catalog);
+      if(currentCd<=initialCd){
+        bar.castSlot=slot;
+        const elapsed=initialCd-currentCd;
+        return THREE.MathUtils.clamp(elapsed/totalTicks,.08,1);
+      }
+    }
+  }
+
+  // Fallback for synthetic test snapshots where cooldowns[slot] is left at 0.
+  if(bar.castSlot!==slot||snapshot.tick<bar.castStartTick){
+    bar.castSlot=slot;
+    bar.castStartTick=snapshot.tick;
+  }
+  const elapsed=Math.max(1,snapshot.tick-bar.castStartTick+1);
+  return THREE.MathUtils.clamp(elapsed/totalTicks,.08,1);
 }
 
 /** Geometry-only HUD markers in the real Three scene; no alternate renderer. */
@@ -89,9 +138,9 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
         const fill=new THREE.Mesh(geometry,isPlayer?playerFillMaterial:isHero?(entity.team===0?allyUnitFillMaterial:enemyHeroFillMaterial):(entity.team===0?allyUnitFillMaterial:enemyUnitFillMaterial));
         fill.name='health-fill';
         const target=new THREE.Group();target.name='current-attack-target';
-        for(const sign of [-1,1]){
+        for(let s=0;s<TARGET_SIDES.length;s++){
           const mark=new THREE.Mesh(geometry,targetMaterial);
-          mark.userData['side']=sign;
+          mark.userData['side']=TARGET_SIDES[s]!;
           target.add(mark);
         }
 
@@ -131,7 +180,7 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
         }
 
         scene.add(group);
-        bar={group,frame,back,fill,shieldFill,manaBack,manaFill,windupBack,windupFill,anchor,height,target,castSlot:null,castStartTick:snapshot.tick};
+        bar={group,frame,back,fill,shieldFill,manaBack,manaFill,windupBack,windupFill,anchor,height,target,castSlot:null,castId:-1,castStartTick:snapshot.tick};
         bars.set(entity.id,bar);
       }
 
@@ -201,13 +250,7 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
         if(bar.windupBack&&bar.windupFill){
           const activeSlot=hero?.castSlot??null;
           if(activeSlot!==null&&hero){
-            if(bar.castSlot!==activeSlot||snapshot.tick<bar.castStartTick){
-              bar.castSlot=activeSlot;
-              bar.castStartTick=snapshot.tick;
-            }
-            const totalTicks=castWindupTotalTicks(hero,activeSlot,catalog);
-            const elapsed=Math.max(1,snapshot.tick-bar.castStartTick+1);
-            const progress=THREE.MathUtils.clamp(elapsed/totalTicks,.22,1);
+            const progress=computeCastWindupProgress(hero,activeSlot,snapshot,bar,catalog);
             const windupY=thickness/2+.036;
             bar.windupBack.visible=true;
             bar.windupBack.scale.set(width,.045,1);
@@ -220,6 +263,7 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
             bar.windupFill.renderOrder=order+2;
           }else{
             bar.castSlot=null;
+            bar.castId=-1;
             bar.windupBack.visible=false;
             bar.windupFill.visible=false;
           }

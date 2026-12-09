@@ -489,4 +489,33 @@ describe('Utility AI v11+ tactical decision suite', () => {
     expect(eCast!.point).not.toBeNull();
     expect(distance(eCast!.point!, veyra.position)).toBeLessThan(1.5);
   });
+
+  it('threads non-piercing projectiles past a single offset frontline minion when an angled ray is clear', async () => {
+    const nav = await testNavigation();
+    const sim = new Simulation({
+      seed: 909,
+      contentVersion: 11,
+      navigation: nav,
+      heroIdsByTeam: [['veyra'], ['morrow']],
+    });
+    const veyra = sim.getHero(0, 0)!;
+    const morrow = sim.getHero(1, 0)!;
+    const bot = new HeroBot({ team: 0, slotIndex: 0, difficulty: 'high', seed: 1 });
+    veyra.position = { x: 0, z: 0 };
+    veyra.facing = { x: 1, z: 0 };
+    morrow.position = { x: 3.0, z: 0 };
+    sim.state.tick = 100;
+    bot.think(sim);
+    sim.state.tick = 130;
+    veyra.position = { x: 0, z: 0 };
+    veyra.facing = { x: 1, z: 0 };
+    morrow.position = { x: 3.0, z: 0 };
+    veyra.cooldowns = { Q: 0, W: 180, E: 180, R: 600 };
+    // Offset melee minion (radius 0.45) clips the z=0 centerline (|z|=1.48 <= 1.1+0.45=1.55) while leaving the +0.18 rad ray clear!
+    spawnTestMinion(sim, 1, 'melee', 1.25, -1.48, 360);
+    const cmds = bot.think(sim);
+    const qCast = cmds.find((c): c is Extract<SimCommand, { type: 'cast' }> => c.type === 'cast' && c.slot === 'Q');
+    expect(qCast).toBeDefined();
+    expect(qCast!.direction!.z).toBeGreaterThan(0.05);
+  });
 });

@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type {AbilityDelivery,AbilitySlot,AbilityTargetType,ContentCatalog,Vec2} from '../content/types.js';
-import type {HeroSnapshot,Snapshot} from '../sim/types.js';
+import type {EntitySnapshot,HeroSnapshot,Snapshot} from '../sim/types.js';
 import type {Aim} from '../input/commands.js';
-import {commandForCast,validPoint} from '../input/commands.js';
+import {validPoint} from '../input/commands.js';
 
 export type TargetingBlockedReason='cooldown'|'mana'|null;
 
@@ -19,38 +19,101 @@ export interface TargetingPlan {
   blockedBy:TargetingBlockedReason;
   delay:number;
   pierce:boolean;
-  sectorAngle?:number;
+  sectorAngle?:number|undefined;
 }
 
 type ExtendedAbilityMeta={pierce?:boolean;sectorAngle?:number};
 
+const SIDES=[-1,1] as const;
+const TICK_FRACS=[.33,.66] as const;
+const PIERCE_FRACS=[.48,.78] as const;
+
+function findEnemyUnitTarget(entities:readonly EntitySnapshot[],entityId:number|null,heroTeam:number):EntitySnapshot|undefined{
+  if(entityId===null)return undefined;
+  for(let i=0;i<entities.length;i++){
+    const entity=entities[i]!;
+    if(entity.id===entityId&&entity.alive&&entity.team!==heroTeam)return entity;
+  }
+  return undefined;
+}
+
 // Requested aim only, never a promise of navigation snapping, hit, or cast acceptance.
-export function targetingPlan(hero:HeroSnapshot,slot:AbilitySlot,aim:Aim,snapshot:Snapshot,catalog:ContentCatalog):TargetingPlan|null{
+// Pass reusable `out` and `outPoint` buffers on render hot paths to run with zero heap allocations.
+export function targetingPlan(
+  hero:HeroSnapshot,
+  slot:AbilitySlot,
+  aim:Aim,
+  snapshot:Snapshot,
+  catalog:ContentCatalog,
+  out?:TargetingPlan,
+  outPoint?:Vec2,
+):TargetingPlan|null{
   const definition=catalog.heroes[hero.definitionId];
   const ability=definition&&catalog.abilities[definition.abilities[slot]];
   if(!ability||ability.targetType==='self'||!hero.alive||snapshot.status!=='running')return null;
-  const origin={...hero.position},command=commandForCast(hero,slot,aim,snapshot,catalog);
-  let point:Vec2|null=null,width=0,length=0,outside=false;
+
+  const ox=hero.position.x,oz=hero.position.z;
+  let hasPoint=false,px=0,pz=0,width=0,length=0,outside=false;
+
   if(ability.targetType==='enemyUnit'){
-    const target=snapshot.entities.find(entity=>entity.id===aim.entityId&&entity.alive&&entity.team!==hero.team);
-    if(target){point={...target.position};width=target.radius;outside=Math.hypot(point.x-origin.x,point.z-origin.z)>ability.range+target.radius;}
+    const target=findEnemyUnitTarget(snapshot.entities,aim.entityId,hero.team);
+    if(target){
+      hasPoint=true;px=target.position.x;pz=target.position.z;
+      width=target.radius;
+      outside=Math.hypot(px-ox,pz-oz)>ability.range+target.radius;
+    }
   }else if(ability.targetType==='point'&&validPoint(aim.point)){
-    point={...aim.point};width=ability.radius;outside=Math.hypot(point.x-origin.x,point.z-origin.z)>ability.range;
-  }else if(command?.type==='cast'&&command.direction){
-    length=ability.maxDistance||ability.range;width=ability.width;
-    point={x:origin.x+command.direction.x*length,z:origin.z+command.direction.z*length};
+    hasPoint=true;px=aim.point.x;pz=aim.point.z;
+    width=ability.radius;
+    outside=Math.hypot(px-ox,pz-oz)>ability.range;
+  }else if(ability.targetType==='direction'&&validPoint(aim.point)){
+    const dx=aim.point.x-ox,dz=aim.point.z-oz,dist=Math.hypot(dx,dz);
+    if(dist>1e-6){
+      hasPoint=true;
+      length=ability.maxDistance||ability.range;
+      width=ability.width;
+      px=ox+(dx/dist)*length;
+      pz=oz+(dz/dist)*length;
+    }
   }
+
   const blockedBy:TargetingBlockedReason=hero.cooldowns[slot]>0?'cooldown':hero.mana<ability.manaCost?'mana':null;
   const ready=blockedBy===null&&!hero.stunned;
   const meta=ability as ExtendedAbilityMeta;
-  const pierce=Boolean(meta.pierce??(ability.delivery==='dash'||/pierc/i.test(ability.description)));
+  const pierce=meta.pierce!==undefined?Boolean(meta.pierce):(ability.delivery==='dash'||ability.description.indexOf('pierc')!==-1||ability.description.indexOf('Pierc')!==-1);
   const sectorAngle=meta.sectorAngle??(ability.targetType==='direction'?(ability.delivery==='dash'?.42:.52):undefined);
+
+  if(out){
+    out.kind=ability.targetType;
+    out.delivery=ability.delivery;
+    out.origin.x=ox;
+    out.origin.z=oz;
+    out.range=ability.range;
+    if(hasPoint){
+      const targetPoint=outPoint??(out.point??{x:0,z:0});
+      targetPoint.x=px;
+      targetPoint.z=pz;
+      out.point=targetPoint;
+    }else{
+      out.point=null;
+    }
+    out.width=width;
+    out.length=length;
+    out.outside=outside;
+    out.ready=ready;
+    out.blockedBy=blockedBy;
+    out.delay=ability.delay;
+    out.pierce=pierce;
+    out.sectorAngle=sectorAngle;
+    return out;
+  }
+
   return {
     kind:ability.targetType,
     delivery:ability.delivery,
-    origin,
+    origin:{x:ox,z:oz},
     range:ability.range,
-    point,
+    point:hasPoint?{x:px,z:pz}:null,
     width,
     length,
     outside,
@@ -146,7 +209,7 @@ export function createTargeting(scene:THREE.Scene){
       if(!plan){hasCached=false;return;}
       const hasPoint=plan.point!==null;
       const px=plan.point?.x??0,pz=plan.point?.z??0;
-      const sector=plan.sectorAngle??0;
+      const sector=plan.kind==='direction'?(plan.sectorAngle??0):0;
       if(
         hasCached&&
         cKind===plan.kind&&
@@ -211,20 +274,23 @@ export function createTargeting(scene:THREE.Scene){
           const a1=centerAngle-halfAngle+((i+1)/arcSteps)*halfAngle*2;
           auxiliary.segment(o.x+Math.cos(a0)*arcR,.095,o.z+Math.sin(a0)*arcR,o.x+Math.cos(a1)*arcR,.095,o.z+Math.sin(a1)*arcR);
         }
-        for(const side of [-1,1]){
+        for(let s=0;s<SIDES.length;s++){
+          const side=SIDES[s]!;
           const ang=centerAngle+side*halfAngle;
           const ca=Math.cos(ang),sa=Math.sin(ang);
           auxiliary.segment(o.x+ca*arcR*.58,.095,o.z+sa*arcR*.58,o.x+ca*arcR,.095,o.z+sa*arcR);
         }
         const tickHalf=Math.max(.22,w*.45);
-        for(const frac of [.33,.66]){
+        for(let t=0;t<TICK_FRACS.length;t++){
+          const frac=TICK_FRACS[t]!;
           const tx=o.x+dx*len*frac,tz=o.z+dz*len*frac;
           auxiliary.segment(tx-dz*tickHalf,.095,tz+dx*tickHalf,tx+dz*tickHalf,.095,tz-dx*tickHalf);
         }
         if(plan.pierce){
           const wingSpan=Math.max(.34,w+.24);
           const wingBack=Math.min(.55,len*.08);
-          for(const frac of [.48,.78]){
+          for(let f=0;f<PIERCE_FRACS.length;f++){
+            const frac=PIERCE_FRACS[f]!;
             const wx=o.x+dx*len*frac,wz=o.z+dz*len*frac;
             auxiliary.segment(wx,.095,wz,wx-dx*wingBack-dz*wingSpan,.095,wz-dz*wingBack+dx*wingSpan);
             auxiliary.segment(wx,.095,wz,wx-dx*wingBack+dz*wingSpan,.095,wz-dz*wingBack-dx*wingSpan);
@@ -241,8 +307,10 @@ export function createTargeting(scene:THREE.Scene){
         if(plan.kind==='enemyUnit'){
           const lockR=Math.max(radius,.32)*1.32;
           const arm=Math.max(.18,lockR*.42);
-          for(const sx of [-1,1]){
-            for(const sz of [-1,1]){
+          for(let ix=0;ix<SIDES.length;ix++){
+            const sx=SIDES[ix]!;
+            for(let iz=0;iz<SIDES.length;iz++){
+              const sz=SIDES[iz]!;
               const cx=p.x+sx*lockR,cz=p.z+sz*lockR;
               auxiliary.segment(cx,.095,cz,cx-sx*arm,.095,cz);
               auxiliary.segment(cx,.095,cz,cx,.095,cz-sz*arm);

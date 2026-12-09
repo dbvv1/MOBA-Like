@@ -210,6 +210,39 @@ describe('Module 2: player facing arrow, overhead health/shield/mana/windup bars
     bars.sync({...baseSnap,tick:20},actors,player.id);
     expect(playerBar.getObjectByName('shield-fill')?.visible).toBe(false);
     expect(playerBar.getObjectByName('cast-windup-fill')?.visible).toBe(false);
+
+    // Mid-cast checkpoint restore (first sync occurs mid-windup): authoritative progress matches elapsed cooldown ticks.
+    const liveSim=new Simulation({seed:1,contentVersion:11,navigation});
+    const livePlayer=liveSim.snapshot().heroes[0]!;
+    expect(liveSim.step([{type:'cast',heroId:livePlayer.id,slot:'R',targetId:null,direction:null,point:{x:livePlayer.position.x+3,z:livePlayer.position.z}}])[0]?.accepted).toBe(true);
+    const tick1Snap=liveSim.snapshot();
+    const freshScene1=new THREE.Scene(),freshBars1=createHealthBars(freshScene1,liveSim.catalog);
+    freshBars1.sync(tick1Snap,actors,livePlayer.id);
+    const tick1Width=freshScene1.getObjectByName(`health-${livePlayer.id}`)!.getObjectByName('cast-windup-fill')!.scale.x;
+
+    for(let t=0;t<4;t++)liveSim.step([]);
+    const midCastSnap=liveSim.snapshot();
+    expect(midCastSnap.heroes[0]!.castSlot).toBe('R');
+    const restoredScene=new THREE.Scene(),restoredBars=createHealthBars(restoredScene,liveSim.catalog);
+    restoredBars.sync(midCastSnap,actors,livePlayer.id);
+    const restoredWidth=restoredScene.getObjectByName(`health-${livePlayer.id}`)!.getObjectByName('cast-windup-fill')!.scale.x;
+    expect(restoredWidth).toBeGreaterThan(tick1Width*2.5);
+
+    // Reusable out/outPoint targetingPlan hot-path contract: zero new object/array allocations in update loop.
+    const targetingSrc=readFileSync('src/render/targeting.ts','utf8');
+    expect(targetingSrc).not.toMatch(/for\s*\(\s*const\s+\w+\s+of\s+\[/);
+    const reusableOrigin={x:0,z:0},reusablePoint={x:0,z:0};
+    const reusablePlan={
+      kind:'direction' as const,delivery:'projectile' as const,origin:reusableOrigin,range:0,point:null,
+      width:0,length:0,outside:false,ready:true,blockedBy:null,delay:0,pierce:false,
+    };
+    const r1=targetingPlan(player,'Q',{point:{x:player.position.x+4,z:player.position.z},entityId:null},baseSnap,sim.catalog,reusablePlan,reusablePoint);
+    expect(r1).toBe(reusablePlan);
+    expect(r1?.origin).toBe(reusableOrigin);
+    expect(r1?.point).toBe(reusablePoint);
+
+    freshBars1.dispose();
+    restoredBars.dispose();
     bars.dispose();
   });
 

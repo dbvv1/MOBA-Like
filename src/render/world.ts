@@ -23,7 +23,7 @@ import type {Aim} from '../input/commands.js';
 import {createHealthBars} from './health.js';
 import {createEffects} from './effects.js';
 import {pickLivingEntity} from './picking.js';
-import {createTargeting,targetingPlan} from './targeting.js';
+import {createTargeting,targetingPlan,type TargetingPlan} from './targeting.js';
 import {applyCapturePose,copyCaptureView,type CaptureView} from './capture-view.js';
 
 function createFacingChevronGeometry():THREE.BufferGeometry{
@@ -132,10 +132,28 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
   fit();positionCamera();
   const onResize=()=>fit();window.addEventListener('resize',onResize);lifetime.defer(()=>window.removeEventListener('resize',onResize));
   function setPointer(clientX:number,clientY:number){const box=renderer.domElement.getBoundingClientRect();cursor.set((clientX-box.left)/box.width*2-1,-(clientY-box.top)/box.height*2+1);pointerInside=true;}
+  const rayHits:THREE.Intersection[]=[];
+  const reusableAimPoint:Vec2={x:0,z:0};
+  const reusableAim:Aim={point:null,entityId:null};
+  const reusablePlanPoint:Vec2={x:0,z:0};
+  const reusablePlan:TargetingPlan={
+    kind:'direction',delivery:'projectile',origin:{x:0,z:0},range:0,point:null,
+    width:0,length:0,outside:false,ready:true,blockedBy:null,delay:0,pierce:false,
+  };
+  function sampleAim(outAim:Aim,outPoint:Vec2):Aim{
+    ray.setFromCamera(cursor,camera);
+    const point=ray.ray.intersectPlane(plane,hit);
+    rayHits.length=0;
+    ray.intersectObjects(actors.children,true,rayHits);
+    const entityId=pickLivingEntity(rayHits,snapshot);
+    if(point){outPoint.x=point.x;outPoint.z=point.z;outAim.point=outPoint;}
+    else outAim.point=null;
+    outAim.entityId=entityId;
+    return outAim;
+  }
   function aim():Aim{
-    ray.setFromCamera(cursor,camera);const point=ray.ray.intersectPlane(plane,hit);
-    const entityId=pickLivingEntity(ray.intersectObjects(actors.children,true),snapshot);
-    return {point:point?{x:point.x,z:point.z}:null,entityId};
+    const sampled=sampleAim(reusableAim,reusableAimPoint);
+    return {point:sampled.point?{x:sampled.point.x,z:sampled.point.z}:null,entityId:sampled.entityId};
   }
   function sync(next:Snapshot,id:number){
     if(standards){snapshot=next;playerId=id;return;}
@@ -189,7 +207,7 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
       facingIndicator.rotation.y=facingCurrentYaw;
     }
     health.draw(camera);controls.draw();
-    targeting.update(player&&snapshot&&pointerInside&&targetingSlot?targetingPlan(player,targetingSlot,aim(),snapshot,catalog):null);
+    targeting.update(player&&snapshot&&pointerInside&&targetingSlot?targetingPlan(player,targetingSlot,sampleAim(reusableAim,reusableAimPoint),snapshot,catalog,reusablePlan,reusablePlanPoint):null);
     placeSun();
     if(render)renderScene();
   }
