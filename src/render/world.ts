@@ -18,13 +18,38 @@ import {createImpacts} from './impact.js';
 import * as THREE from 'three';
 import {createPresentation,type Presentation} from '../../asset-pipeline/presentation/adapter.js';
 import type {AbilitySlot,ContentCatalog,Vec2} from '../content/types.js';
-import type {Snapshot} from '../sim/types.js';
+import type {HeroSnapshot,Snapshot} from '../sim/types.js';
 import type {Aim} from '../input/commands.js';
 import {createHealthBars} from './health.js';
 import {createEffects} from './effects.js';
 import {pickLivingEntity} from './picking.js';
 import {createTargeting,targetingPlan} from './targeting.js';
 import {applyCapturePose,copyCaptureView,type CaptureView} from './capture-view.js';
+
+function createFacingChevronGeometry():THREE.BufferGeometry{
+  // Lightweight ground chevron outside the .65-.80 player ring, pointing along +Z (GLB forward).
+  const vertices=new Float32Array([
+    -.24,0,.84,  0,0,1.14,  0,0,.94,
+     0,0,.94,    0,0,1.14,  .24,0,.84,
+  ]);
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.BufferAttribute(vertices,3));
+  return geometry;
+}
+
+function lerpAngle(from:number,to:number,t:number):number{
+  const delta=Math.atan2(Math.sin(to-from),Math.cos(to-from));
+  return from+delta*t;
+}
+
+function findHeroById(heroes:readonly HeroSnapshot[],id:number|null):HeroSnapshot|undefined{
+  if(id===null)return undefined;
+  for(let i=0;i<heroes.length;i++){
+    const hero=heroes[i]!;
+    if(hero.id===id)return hero;
+  }
+  return undefined;
+}
 
 export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{lighting='baseline',materials='baseline',scene:dressing='baseline',signal,cameraFollow='baseline',capture}:{lighting?:LightingStyle;materials?:MaterialFamily;scene?:SceneDressing;signal?:AbortSignal;cameraFollow?:CameraFollowPolicy;capture?:CaptureView}={}){
   const forestLane=dressing==='forest-lane-v1';
@@ -75,11 +100,17 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
   const loadedAssets=assets, presentation=view;
   const battlefield=own(createBattlefield(catalog,loadedAssets,lighting,terrainTextures,quiet,forestLane));const actors=new THREE.Group();actors.userData['renderRole']='world';actors.add(presentation.root,battlefield.root);
   presentation.root.traverse(object=>{if((object as THREE.Mesh).isMesh){object.castShadow=true;object.receiveShadow=true;}});
-  scene.add(actors);const controls=own(createControlMarkers(scene,statusTexture!));const reach=own(createTowerReach(scene,catalog));const health=own(createHealthBars(scene));const effects=own(createEffects(scene,forestLane?6.25:4.3));const impacts=own(createImpacts(scene,combatTextures,forestLane?6.25:4.3));const targeting=own(createTargeting(scene));let targetingSlot:AbilitySlot|null=null;if(!capture)host.replaceChildren(renderer.domElement);renderer.domElement.tabIndex=0;
+  scene.add(actors);const controls=own(createControlMarkers(scene,statusTexture!));const reach=own(createTowerReach(scene,catalog));const health=own(createHealthBars(scene,catalog));const effects=own(createEffects(scene,forestLane?6.25:4.3));const impacts=own(createImpacts(scene,combatTextures,forestLane?6.25:4.3));const targeting=own(createTargeting(scene));let targetingSlot:AbilitySlot|null=null;if(!capture)host.replaceChildren(renderer.domElement);renderer.domElement.tabIndex=0;
   const ray=new THREE.Raycaster(),plane=new THREE.Plane(new THREE.Vector3(0,1,0),0),hit=new THREE.Vector3();
   const cursor=new THREE.Vector2(0,0);let pointerInside=false;const cameraMode=createCameraFollow(cameraFollow);let snapshot:Snapshot|null=null;let playerId:number|null=null;
   const marker=new THREE.Mesh(own(new THREE.RingGeometry(.65,.8,32)),own(new THREE.MeshBasicMaterial({color:'#d8fbff',side:THREE.DoubleSide,depthWrite:false})));
-  marker.rotation.x=-Math.PI/2;marker.position.y=.04;scene.add(marker);
+  marker.name='player-ground-ring';marker.rotation.x=-Math.PI/2;marker.position.y=.04;scene.add(marker);
+  const facingIndicator=new THREE.Mesh(
+    own(createFacingChevronGeometry()),
+    own(new THREE.MeshBasicMaterial({color:'#d8fbff',transparent:true,opacity:.78,side:THREE.DoubleSide,depthWrite:false})),
+  );
+  facingIndicator.name='player-facing-indicator';facingIndicator.position.y=.042;facingIndicator.visible=false;scene.add(facingIndicator);
+  let facingFromYaw=0,facingToYaw=0,facingCurrentYaw=0,facingInitialized=false,wasPlayerAlive=false;
   let captureView:CaptureView|null=capture?copyCaptureView(capture):null,savedFocus:THREE.Vector3|null=null;
   cameraMode.setCapture(captureView!==null);
   const post=lighting==='forest-light-v1'?own(createLightingPost(renderer,scene,camera,{bloom:forestLane})):forestLane?own(createCrystalBloomPost(renderer,scene,camera)):null;
@@ -106,10 +137,37 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
     const entityId=pickLivingEntity(ray.intersectObjects(actors.children,true),snapshot);
     return {point:point?{x:point.x,z:point.z}:null,entityId};
   }
-  function sync(next:Snapshot,id:number){if(standards){snapshot=next;playerId=id;return;}snapshot=next;playerId=id;presentation.sync(next);battlefield.sync(next);effects.sync(next);impacts.sync(next);health.sync(next,actors,id);reach.sync(next,id);controls.sync(next,actors);const player=next.heroes.find(h=>h.id===id);if(player){marker.visible=player.alive;marker.position.set(player.position.x,.04,player.position.z);}}
+  function sync(next:Snapshot,id:number){
+    if(standards){snapshot=next;playerId=id;return;}
+    snapshot=next;playerId=id;
+    presentation.sync(next);battlefield.sync(next);effects.sync(next);impacts.sync(next);health.sync(next,actors,id);reach.sync(next,id);controls.sync(next,actors);
+    const player=findHeroById(next.heroes,id);
+    if(player){
+      marker.visible=player.alive;
+      marker.position.set(player.position.x,.04,player.position.z);
+      facingIndicator.visible=player.alive;
+      facingIndicator.position.set(player.position.x,.042,player.position.z);
+      if(player.alive&&Number.isFinite(player.facing.x)&&Number.isFinite(player.facing.z)&&Math.hypot(player.facing.x,player.facing.z)>1e-6){
+        const nextYaw=Math.atan2(player.facing.x,player.facing.z);
+        if(!facingInitialized||!wasPlayerAlive){
+          facingFromYaw=facingToYaw=facingCurrentYaw=nextYaw;
+          facingIndicator.rotation.y=nextYaw;
+          facingInitialized=true;
+        }else{
+          facingFromYaw=facingCurrentYaw;
+          facingToYaw=nextYaw;
+        }
+      }
+      wasPlayerAlive=player.alive;
+    }else{
+      marker.visible=false;
+      facingIndicator.visible=false;
+      wasPlayerAlive=false;
+    }
+  }
   function draw(seconds:number,alpha:number,render=true){
     if(standards){standards.advance(seconds);positionCamera();if(captureView?.pose)focus.set(captureView.pose.target.x,captureView.pose.target.y,captureView.pose.target.z);placeSun();if(render)renderScene();return;}
-    const player=snapshot?.heroes.find(hero=>hero.id===playerId);
+    const player=snapshot?findHeroById(snapshot.heroes,playerId):undefined;
     // While playing, actions share the snapshot interpolation clock. After the
     // terminal snapshot, cosmetic tails may finish without advancing simulation.
     presentation.advance(seconds,snapshot?.status==='running'?alpha:undefined);battlefield.advance(seconds,alpha);effects.draw(alpha);impacts.draw(seconds);reach.draw(seconds);
@@ -119,7 +177,18 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
     else if(pointerInside){const speed=24*seconds;if(cursor.x>.88)focus.x+=speed;if(cursor.x<-.88)focus.x-=speed;if(cursor.y>.88)focus.z-=speed;if(cursor.y<-.88)focus.z+=speed;}
     focus.x=THREE.MathUtils.clamp(focus.x,catalog.map.world.minX,catalog.map.world.maxX);
     focus.z=THREE.MathUtils.clamp(focus.z,catalog.map.world.minZ,catalog.map.world.maxZ);
-    positionCamera();if(playerRoot&&player?.alive)marker.position.set(playerRoot.position.x,.04,playerRoot.position.z);health.draw(camera);controls.draw();
+    positionCamera();
+    if(player?.alive){
+      const px=playerRoot?playerRoot.position.x:player.position.x;
+      const pz=playerRoot?playerRoot.position.z:player.position.z;
+      marker.position.set(px,.04,pz);
+      facingIndicator.position.set(px,.042,pz);
+      const t=THREE.MathUtils.clamp(alpha,0,1);
+      const targetYaw=lerpAngle(facingFromYaw,facingToYaw,t);
+      facingCurrentYaw=seconds>0?lerpAngle(facingCurrentYaw,targetYaw,Math.min(1,Math.max(t,1-Math.exp(-seconds*22)))):targetYaw;
+      facingIndicator.rotation.y=facingCurrentYaw;
+    }
+    health.draw(camera);controls.draw();
     targeting.update(player&&snapshot&&pointerInside&&targetingSlot?targetingPlan(player,targetingSlot,aim(),snapshot,catalog):null);
     placeSun();
     if(render)renderScene();

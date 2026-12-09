@@ -1,10 +1,43 @@
 import * as THREE from 'three';
 import type {CombatTextures} from './combat-textures.js';
-import type {Snapshot} from '../sim/types.js';
+import type {EntitySnapshot,PresentationEvent,Snapshot} from '../sim/types.js';
+
+type BurstKind='hit'|'heavyHit'|'shield'|'windup'|'takedown'|'streak'|'line';
+
+interface Burst {
+  kind:BurstKind;
+  object:THREE.Object3D;
+  outer?:THREE.Mesh;
+  inner?:THREE.Mesh;
+  material:THREE.MeshBasicMaterial|THREE.LineBasicMaterial;
+  isLineMaterial:boolean;
+  age:number;
+  duration:number;
+  maxOpacity:number;
+  baseScale:number;
+  drawn:boolean;
+}
+
+const MAX_BURSTS=48;
+const MAX_MATERIAL_POOL=64;
+
+function findEntity(entities:readonly EntitySnapshot[],id:number):EntitySnapshot|undefined{
+  for(let i=0;i<entities.length;i++){
+    const entity=entities[i]!;
+    if(entity.id===id)return entity;
+  }
+  return undefined;
+}
+
 /** Contact effects follow authoritative hits, including lethal minion cleanup. */
 export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLaunchY=4.3){
   const root=new THREE.Group();root.name='battle-feedback';scene.add(root);
-  const geometry=new THREE.RingGeometry(.62,1,20),swingGeometry=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(0,0,1)]);
+  const geometry=new THREE.RingGeometry(.62,1,20);
+  const heavyGeometry=new THREE.RingGeometry(.52,1.06,28);
+  const shieldGeometry=new THREE.RingGeometry(.74,1.02,28);
+  const windupGeometry=new THREE.RingGeometry(.76,.96,24);
+  const swingGeometry=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(0,0,1)]);
+
   // Legacy instant attacks keep their whole release streak. v11 uses only a
   // short source cue here; the authoritative travelling projectile is in effects.
   // Two narrow geometric layers stay legible where a one-pixel line disappears.
@@ -15,44 +48,229 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
       for(const index of [0,1,2,0,2,3,3,2,4]){positions.push(...points[index]!);colors.push(c.r,c.g,c.b);}
     }
     layer(.16,0,0x203b36);layer(.075,.004,color);
-    const value=new THREE.BufferGeometry();value.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));value.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));return value;
+    const value=new THREE.BufferGeometry();
+    value.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+    value.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+    return value;
   }
+
   const texturedStreak=new THREE.PlaneGeometry(.75,1);texturedStreak.rotateX(Math.PI/2);texturedStreak.translate(0,0,.5);
   const heroStreaks=[streakGeometry(0xd8fff0),streakGeometry(0xffd0af)];
-  type Burst={object:THREE.Object3D;material:THREE.Material;age:number;duration:number;drawn:boolean};const bursts:Burst[]=[];
+
+  const meshPool:THREE.MeshBasicMaterial[]=[];
+  const linePool:THREE.LineBasicMaterial[]=[];
+  const bursts:Burst[]=[];
+  const deaths=new Map<number,Extract<PresentationEvent,{type:'minionDied'}>>();
+  const seenTakedowns=new Set<string>();
   let tick=-1,ordinal=-1;
-  function remove(burst:Burst){root.remove(burst.object);burst.material.dispose();}
-  function sync(snapshot:Snapshot){
-    const deaths=new Map(snapshot.events.filter(event=>event.type==='minionDied').map(event=>[event.entityId,event]));
-    function endpoint(id:number){
-      const live=snapshot.entities.find(entity=>entity.id===id);if(live)return live;
-      const dead=deaths.get(id);return dead?{kind:'minion' as const,team:dead.team,position:dead.position}:undefined;
+
+  function acquireMeshMaterial(color:number,opacity:number,vertexColors=false,map:THREE.Texture|null=null):THREE.MeshBasicMaterial{
+    const mat=meshPool.pop();
+    if(mat){
+      const needsRecompile=mat.vertexColors!==vertexColors||(mat.map!==null)!==(map!==null);
+      mat.color.setHex(color);
+      mat.opacity=opacity;
+      mat.vertexColors=vertexColors;
+      mat.map=map;
+      mat.transparent=true;
+      mat.side=THREE.DoubleSide;
+      mat.depthWrite=false;
+      if(needsRecompile)mat.needsUpdate=true;
+      return mat;
     }
-    for(const event of snapshot.events){
-      if(event.tick<tick||(event.tick===tick&&event.ordinal<=ordinal))continue;tick=event.tick;ordinal=event.ordinal;
-      if(event.type==='heroDamaged'||event.type==='basicAttackHit'){
+    return new THREE.MeshBasicMaterial({color,vertexColors,map,transparent:true,opacity,side:THREE.DoubleSide,depthWrite:false});
+  }
+
+  function acquireLineMaterial(color:number,opacity:number):THREE.LineBasicMaterial{
+    const mat=linePool.pop();
+    if(mat){
+      mat.color.setHex(color);
+      mat.opacity=opacity;
+      mat.transparent=true;
+      mat.depthWrite=false;
+      return mat;
+    }
+    return new THREE.LineBasicMaterial({color,transparent:true,opacity,depthWrite:false});
+  }
+
+  function releaseBurst(burst:Burst){
+    root.remove(burst.object);
+    if(burst.isLineMaterial){
+      const mat=burst.material as THREE.LineBasicMaterial;
+      if(linePool.length<MAX_MATERIAL_POOL)linePool.push(mat);
+      else mat.dispose();
+    }else{
+      const mat=burst.material as THREE.MeshBasicMaterial;
+      mat.map=null;
+      if(meshPool.length<MAX_MATERIAL_POOL)meshPool.push(mat);
+      else mat.dispose();
+    }
+  }
+
+  function pushBurst(burst:Burst){
+    if(bursts.length>=MAX_BURSTS){
+      const old=bursts.shift();
+      if(old)releaseBurst(old);
+    }
+    bursts.push(burst);
+  }
+
+  function sync(snapshot:Snapshot){
+    deaths.clear();
+    seenTakedowns.clear();
+    for(let i=0;i<snapshot.events.length;i++){
+      const ev=snapshot.events[i]!;
+      if(ev.type==='minionDied')deaths.set(ev.entityId,ev);
+    }
+    function endpoint(id:number){
+      const live=findEntity(snapshot.entities,id);
+      if(live)return live;
+      const dead=deaths.get(id);
+      return dead?{kind:'minion' as const,team:dead.team,position:dead.position,maxHp:360}:undefined;
+    }
+
+    for(let i=0;i<snapshot.events.length;i++){
+      const event=snapshot.events[i]!;
+      if(event.tick<tick||(event.tick===tick&&event.ordinal<=ordinal))continue;
+      tick=event.tick;ordinal=event.ordinal;
+
+      if(event.type==='castStarted'&&event.action!=='basicAttack'&&event.slot!==null){
+        // Only non-zero windup abilities show a short ground gather ring; zero-windup skills resolve in the same tick.
+        let sameTickEnded=false;
+        for(let j=0;j<snapshot.events.length;j++){
+          const other=snapshot.events[j]!;
+          if((other.type==='castResolved'||other.type==='castCancelled')&&other.castId===event.castId){
+            sameTickEnded=true;
+            break;
+          }
+        }
+        if(sameTickEnded)continue;
+        const caster=endpoint(event.heroId);
+        if(!caster)continue;
+        const color=caster.team===0?0x8ef0df:0xf6a889;
+        const material=acquireMeshMaterial(color,.62);
+        const mesh=new THREE.Mesh(windupGeometry,material);
+        mesh.name='cast-windup-ring';
+        mesh.rotation.x=-Math.PI/2;
+        const baseScale=event.slot==='R'?1.24:1.04;
+        mesh.position.set(caster.position.x,.065,caster.position.z);
+        mesh.scale.setScalar(baseScale*1.16);
+        root.add(mesh);
+        pushBurst({kind:'windup',object:mesh,material,isLineMaterial:false,age:0,drawn:false,duration:event.slot==='R'?.24:.16,maxOpacity:.62,baseScale});
+      }else if(event.type==='heroDamaged'||event.type==='basicAttackHit'){
         if(event.type==='heroDamaged'&&event.abilityId===null&&snapshot.events.some(hit=>hit.type==='basicAttackHit'&&hit.sourceId===event.sourceId&&hit.targetId===event.targetId))continue;
-        const target=event.type==='basicAttackHit'?{position:event.position,team:event.targetTeam}:snapshot.entities.find(entity=>entity.id===event.targetId);if(!target)continue;
-        const shield=event.hpDamage<=0,color=shield?0x95e1ee:target.team===0?0xfff0bd:0xffb39a;
-        const material=new THREE.MeshBasicMaterial({color,transparent:true,opacity:.9,side:THREE.DoubleSide,depthWrite:false});
-        const mesh=new THREE.Mesh(geometry,material);mesh.rotation.x=-Math.PI/2;mesh.position.set(target.position.x,.15,target.position.z);root.add(mesh);
-        if(bursts.length>=48){const old=bursts.shift();if(old)remove(old);}
-        bursts.push({object:mesh,material,age:0,drawn:false,duration:shield?.3:.2});
+        const liveTarget=findEntity(snapshot.entities,event.targetId);
+        const target=event.type==='basicAttackHit'?{position:event.position,team:event.targetTeam,maxHp:liveTarget?.maxHp??720}:liveTarget;
+        if(!target)continue;
+        const shield=event.hpDamage<=0;
+        const dmgRatio=shield?0:Math.min(1,event.hpDamage/Math.max(target.maxHp,1));
+        const heavy=!shield&&(event.hpDamage>=90||dmgRatio>=.12);
+        const color=shield?0x7ce7ff:heavy?(target.team===0?0xffd87a:0xff7866):(target.team===0?0xfff0bd:0xffb39a);
+        const maxOpacity=shield?.82:heavy?.84:.8;
+        const baseScale=shield?1.04:heavy?1.24+Math.min(.46,dmgRatio*1.15):1;
+        const ringGeom=shield?shieldGeometry:heavy?heavyGeometry:geometry;
+        const material=acquireMeshMaterial(color,maxOpacity);
+        const mesh=new THREE.Mesh(ringGeom,material);
+        mesh.name=shield?'shield-absorb-ring':heavy?'heavy-hit-ring':'hit-ring';
+        mesh.rotation.x=-Math.PI/2;
+        mesh.position.set(target.position.x,.15,target.position.z);
+        mesh.scale.setScalar(baseScale*.65);
+        root.add(mesh);
+        pushBurst({kind:shield?'shield':heavy?'heavyHit':'hit',object:mesh,material,isLineMaterial:false,age:0,drawn:false,duration:shield?.28:heavy?.25:.2,maxOpacity,baseScale});
+      }else if(event.type==='goldAwarded'&&(event.reason==='heroKill'||event.reason==='structureLastHit')){
+        const dedupKey=`${event.tick}:${event.targetId}:${event.reason}`;
+        if(seenTakedowns.has(dedupKey))continue;
+        seenTakedowns.add(dedupKey);
+        const killer=findEntity(snapshot.entities,event.recipientId);
+        const color=killer?.team===1?0xff9270:0xffe08a;
+        const material=acquireMeshMaterial(color,.76);
+        const group=new THREE.Group();
+        group.name=event.reason==='heroKill'?'takedown-hero-ring':'takedown-structure-ring';
+        group.position.set(event.position.x,.08,event.position.z);
+        const outer=new THREE.Mesh(heavyGeometry,material);
+        outer.name='takedown-outer-ring';
+        outer.rotation.x=-Math.PI/2;
+        const inner=new THREE.Mesh(shieldGeometry,material);
+        inner.name='takedown-inner-ring';
+        inner.rotation.x=-Math.PI/2;
+        const baseScale=event.reason==='structureLastHit'?1.72:1.32;
+        outer.scale.setScalar(baseScale*.72);
+        inner.scale.setScalar(baseScale*.4);
+        group.add(outer,inner);
+        root.add(group);
+        pushBurst({kind:'takedown',object:group,outer,inner,material,isLineMaterial:false,age:0,drawn:false,duration:.38,maxOpacity:.76,baseScale});
       }else if(event.type==='basicAttack'){
         const source=endpoint(event.sourceId),target=endpoint(event.targetId);
         if(!source||!target)continue;
         const tower=source.kind==='structure'&&source.structureKind==='tower';
         const hero=source.kind==='hero';
-        const material=hero?new THREE.MeshBasicMaterial({vertexColors:!textures,color:textures?(source.team===0?0xc5fff0:0xffc5a0):0xffffff,map:textures?.release??null,transparent:true,opacity:.9,side:THREE.DoubleSide,depthWrite:false}):new THREE.LineBasicMaterial({color:tower?0xffb36a:source.team===0?0xbce8ce:0xf4b29a,transparent:true,opacity:.65,depthWrite:false});
-        const line=hero?new THREE.Mesh(textures?texturedStreak:heroStreaks[source.team]!,material):new THREE.Line(swingGeometry,material),dx=target.position.x-source.position.x,dz=target.position.z-source.position.z;
+        const material=hero
+          ?acquireMeshMaterial(textures?(source.team===0?0xc5fff0:0xffc5a0):0xffffff,.9,!textures,textures?.release??null)
+          :acquireLineMaterial(tower?0xffb36a:source.team===0?0xbce8ce:0xf4b29a,.65);
+        const line=hero
+          ?new THREE.Mesh(textures?texturedStreak:heroStreaks[source.team]!,material as THREE.MeshBasicMaterial)
+          :new THREE.Line(swingGeometry,material as THREE.LineBasicMaterial);
+        const dx=target.position.x-source.position.x,dz=target.position.z-source.position.z;
         line.name=hero?'hero-release-streak':'unit-release-trail';
         const startY=source.kind==='structure'?towerLaunchY:source.kind==='hero'?1.2:.7;
         const endY=target.kind==='hero'?1.2:target.kind==='structure'?2:.7;
-        line.position.set(source.position.x,startY,source.position.z);line.lookAt(target.position.x,endY,target.position.z);line.scale.z=event.delivery==='projectile'?.8:Math.hypot(dx,dz,endY-startY);root.add(line);
-        if(bursts.length>=48){const old=bursts.shift();if(old)remove(old);}
-        bursts.push({object:line,material,age:0,drawn:false,duration:tower?.22:hero?.16:.10});
+        line.position.set(source.position.x,startY,source.position.z);
+        line.lookAt(target.position.x,endY,target.position.z);
+        line.scale.z=event.delivery==='projectile'?.8:Math.hypot(dx,dz,endY-startY);
+        root.add(line);
+        pushBurst({kind:hero?'streak':'line',object:line,material,isLineMaterial:!hero,age:0,drawn:false,duration:tower?.22:hero?.16:.10,maxOpacity:hero?.8:.65,baseScale:1});
       }
     }
   }
-  return {sync,draw(seconds:number){for(let i=bursts.length-1;i>=0;i--){const b=bursts[i]!;if(b.drawn)b.age+=Math.min(Math.max(seconds,0),.1);else b.drawn=true;if(b.age>=b.duration){remove(b);bursts.splice(i,1);continue;}const remaining=1-b.age/b.duration;(b.material as THREE.MeshBasicMaterial).opacity=remaining*.8;if((b.object as THREE.Mesh).isMesh&&b.object.name!=='hero-release-streak')b.object.scale.setScalar(.6+b.age*3);}},dispose(){for(const b of bursts)remove(b);bursts.length=0;scene.remove(root);geometry.dispose();swingGeometry.dispose();texturedStreak.dispose();for(const value of heroStreaks)value.dispose();}};
+
+  return {
+    sync,
+    draw(seconds:number){
+      for(let i=bursts.length-1;i>=0;i--){
+        const b=bursts[i]!;
+        if(b.drawn)b.age+=Math.min(Math.max(seconds,0),.1);
+        else b.drawn=true;
+        if(b.age>=b.duration){
+          releaseBurst(b);
+          bursts.splice(i,1);
+          continue;
+        }
+        const progress=b.age/b.duration;
+        const remaining=1-progress;
+        b.material.opacity=remaining*b.maxOpacity;
+        if(b.kind==='windup'){
+          b.object.scale.setScalar(b.baseScale*(1.16-.52*progress));
+        }else if(b.kind==='shield'){
+          b.object.scale.setScalar(b.baseScale*(.72+.62*progress));
+        }else if(b.kind==='heavyHit'||b.kind==='hit'){
+          b.object.scale.setScalar(b.baseScale*(.6+b.age*3));
+        }else if(b.kind==='takedown'&&b.outer&&b.inner){
+          b.outer.scale.setScalar(b.baseScale*(.72+.96*progress));
+          b.inner.scale.setScalar(b.baseScale*(.4+.76*progress));
+        }
+      }
+    },
+    dispose(){
+      for(const b of bursts){
+        root.remove(b.object);
+        if(!b.isLineMaterial)(b.material as THREE.MeshBasicMaterial).map=null;
+        b.material.dispose();
+      }
+      bursts.length=0;
+      for(const mat of meshPool){mat.map=null;mat.dispose();}
+      for(const mat of linePool)mat.dispose();
+      meshPool.length=0;
+      linePool.length=0;
+      deaths.clear();
+      seenTakedowns.clear();
+      scene.remove(root);
+      geometry.dispose();
+      heavyGeometry.dispose();
+      shieldGeometry.dispose();
+      windupGeometry.dispose();
+      swingGeometry.dispose();
+      texturedStreak.dispose();
+      for(const value of heroStreaks)value.dispose();
+    },
+  };
 }

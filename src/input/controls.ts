@@ -15,6 +15,7 @@ export interface CommandBufferDiscardedEvent {
 }
 
 type Mode={kind:'cast';slot:AbilitySlot}|{kind:'attackMove'}|null;
+export type SkillBlockedFeedbackReason='cooldown'|'mana';
 
 export function createControls(
   world:Pick<GameWorld,'canvas'|'setTargeting'|'aim'|'setPointer'|'leavePointer'>,
@@ -25,8 +26,11 @@ export function createControls(
   focusCamera:()=>void,
   bindings?:Pick<KeyboardBindings,'resolve'|'label'|'cancelCapture'>,
   focusHold?:(held:boolean)=>void,
-  combatTrial=true,
+  combatTrialOrBlocked:boolean|((reason:SkillBlockedFeedbackReason,slot:AbilitySlot)=>void)=true,
+  onSkillBlockedArg?:(reason:SkillBlockedFeedbackReason,slot:AbilitySlot)=>void,
 ){
+  const combatTrial=typeof combatTrialOrBlocked==='boolean'?combatTrialOrBlocked:true;
+  const onSkillBlocked=typeof combatTrialOrBlocked==='function'?combatTrialOrBlocked:onSkillBlockedArg;
   const abort=new AbortController();const options={signal:abort.signal};let mode:Mode=null;let enabled=true;let lastPointer:{button:number;aim:Aim;command:SimCommand|null}|null=null;
   let heldFocus:{code:string;key:string}|null=null;
   let aimMessage:string|null=null,receiptCommand:SimCommand|null=null,bufferedCommand:SimCommand|null=null;
@@ -180,6 +184,22 @@ export function createControls(
     if(!enabled)return;
     const {snapshot,hero}=current();const definition=catalog.heroes[hero.definitionId];const ability=definition&&catalog.abilities[definition.abilities[slot]];
     if(!ability||!hero.alive||snapshot.status!=='running'){setMode(null);return;}
+    const keyLabel=bindings?.label(slot)??slot;
+    const cooldownTicks=hero.cooldowns[slot];
+    if(cooldownTicks>0){
+      const remaining=(cooldownTicks/catalog.rules.tickRate).toFixed(1);
+      if(ability.targetType==='self'){setMode(null);say(`${keyLabel} ${ability.name}: cooling down (${remaining}s)`);}
+      else{setMode({kind:'cast',slot});sayAim(`${keyLabel} ${ability.name}: cooling down (${remaining}s)`);}
+      onSkillBlocked?.('cooldown',slot);
+      return;
+    }
+    if(hero.mana<ability.manaCost){
+      const deficit=Math.max(1,Math.ceil(ability.manaCost-hero.mana));
+      if(ability.targetType==='self'){setMode(null);say(`${keyLabel} ${ability.name}: need ${deficit} more mana`);}
+      else{setMode({kind:'cast',slot});sayAim(`${keyLabel} ${ability.name}: need ${deficit} more mana`);}
+      onSkillBlocked?.('mana',slot);
+      return;
+    }
     if(ability.targetType==='self'){
       const command=commandForCast(hero,slot,world.aim(),snapshot,catalog);
       if(command){
@@ -189,7 +209,7 @@ export function createControls(
       setMode(null);
     }else{
       setMode({kind:'cast',slot});
-      sayAim(`${bindings?.label(slot)??slot} ${ability.name}: left-click ${ability.targetType==='enemyUnit'?'an enemy':'the ground'}; dashed lines show requested aim, not a guaranteed cast. Esc cancels.`);
+      sayAim(`${keyLabel} ${ability.name}: left-click ${ability.targetType==='enemyUnit'?'an enemy':'the ground'}; dashed lines show requested aim, not a guaranteed cast. Esc cancels.`);
     }
   }
   world.canvas.addEventListener('contextmenu',event=>event.preventDefault(),options);

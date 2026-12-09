@@ -1,7 +1,9 @@
 import {cameraFollowPolicy} from './render/camera-follow.js';
 import {entryLightingSearch} from './ui/entry-lighting.js';
 import {createBattleAudio,audioPolicyFromSearch} from './audio/battle.js';
+import {createUiCues} from './audio/ui-cues.js';
 import {getContent} from './content/catalog.js';
+import type {AbilitySlot} from './content/types.js';
 import {createHeroSelection} from './ui/hero-selection.js';
 import {LocalMatch,restoreMatch,type MatchSave} from './save/match.js';
 import {createSaveSlot} from './save/storage.js';
@@ -67,11 +69,13 @@ async function boot(mode:'prompt'|'new'='prompt'){
     current();const sim=match.simulation;
     const audioPolicy=audioPolicyFromSearch(location.search);
     const sound=createBattleAudio(soundEnabled,audioPolicy);lifetime.defer(()=>sound.dispose());
+    const uiCues=typeof createUiCues==='function'?createUiCues(soundEnabled):null;
+    if(uiCues)lifetime.defer(()=>uiCues.dispose());
     const soundButton=element<HTMLButtonElement>('sound-toggle');const soundEvents=new AbortController();lifetime.defer(()=>soundEvents.abort());
     soundButton.textContent=soundEnabled?'Sound on':'Sound off';soundButton.setAttribute('aria-pressed',String(soundEnabled));
-    soundButton.addEventListener('click',()=>{soundEnabled=!sound.enabled;sound.setEnabled(soundEnabled);soundButton.textContent=sound.enabled?'Sound on':'Sound off';soundButton.setAttribute('aria-pressed',String(sound.enabled));},{signal:soundEvents.signal});
-    window.addEventListener('pointerdown',()=>void sound.unlock(),{signal:soundEvents.signal});
-    window.addEventListener('keydown',()=>void sound.unlock(),{signal:soundEvents.signal});
+    soundButton.addEventListener('click',()=>{soundEnabled=!sound.enabled;sound.setEnabled(soundEnabled);uiCues?.setEnabled(soundEnabled);soundButton.textContent=sound.enabled?'Sound on':'Sound off';soundButton.setAttribute('aria-pressed',String(sound.enabled));},{signal:soundEvents.signal});
+    window.addEventListener('pointerdown',()=>{void sound.unlock();void uiCues?.unlock();},{signal:soundEvents.signal});
+    window.addEventListener('keydown',()=>{void sound.unlock();void uiCues?.unlock();},{signal:soundEvents.signal});
     const rendered=await createPlayableWorld(stage,sim.catalog,{cameraFollow:cameraPolicy,search:entryLightingSearch(location.search,document.documentElement.dataset['defaultLighting'],document.documentElement.dataset['defaultMaterials'],document.documentElement.dataset['defaultScene']),defaultLightingSearch:'?lighting=forest-light-v1',signal:abort.signal});const world=rendered.world;lifetime.defer(()=>world.dispose());current();
     const initialTick=sim.snapshot().tick;activeCameraPolicy=rendered.cameraPolicy;refreshHelp();
     // Recovered historical events must not play again. Live events start with the next real tick.
@@ -81,12 +85,13 @@ async function boot(mode:'prompt'|'new'='prompt'){
     const player=()=>{const hero=snapshot.heroes.find(value=>value.id===playerId);if(!hero)throw new Error('Player snapshot missing');return {snapshot,hero};};
     const commands:SimCommand[]=[];let controls:ReturnType<typeof createControls>;lifetime.defer(()=>{controls?.discardQueued?.(commands);commands.length=0;});
     let settingsOpen=false;
+    let queuedSlot:AbilitySlot|null=null;
     const enqueue=(command:SimCommand)=>{if(!settingsOpen&&commands.length<32&&snapshot.status==='running'){commands.push(command);return true;}return false;};
     // Activating a HUD skill returns input ownership to the playable canvas, including Escape.
     const hud=createHud(hudRoot,sim.catalog,slot=>{controls.skill(slot);world.canvas.focus();},itemId=>enqueue({type:'buyItem',heroId:playerId,itemId}),locked=>{if(!settingsOpen)world.setLocked(locked);},bindings,goldReceipt);
     hud.setLocked(saved?.view.cameraLocked??true);
     lifetime.defer(()=>hud.dispose());
-    controls=createControls(world,sim.catalog,player,enqueue,(text,onlyIfCurrent)=>hud.say(text,onlyIfCurrent),()=>{world.setLocked(true);hud.setLocked(true);},bindings,rendered.cameraPolicy==='hold-follow-v1'?held=>world.setFocusHeld(held):undefined);
+    controls=createControls(world,sim.catalog,player,enqueue,(text,onlyIfCurrent)=>hud.say(text,onlyIfCurrent),()=>{world.setLocked(true);hud.setLocked(true);},bindings,rendered.cameraPolicy==='hold-follow-v1'?held=>world.setFocusHeld(held):undefined,reason=>{uiCues?.notifyDenied(reason);});
     lifetime.defer(()=>controls.dispose());
     const clock=new FixedClock(1/sim.tickRateHz);let previous=performance.now(),animation=0,stopped=false;
     const definition=sim.catalog.heroes[player().hero.definitionId]!;
@@ -97,9 +102,9 @@ async function boot(mode:'prompt'|'new'='prompt'){
       R:`Ultimate · ${sim.catalog.abilities[definition.abilities.R]!.name}`,
       attackMove:'Attack-move',stop:'Stop',focusCamera:rendered.cameraPolicy==='hold-follow-v1'?'Hold to follow':'Lock camera',
     },open=>{
-      settingsOpen=open;if(audioPolicy==='critical-v1')sound.setPaused(open||document.hidden);controls.discardQueued?.(commands);commands.length=0;controls.setEnabled(!open&&!document.hidden&&!stopped&&snapshot.status==='running');
+      settingsOpen=open;if(audioPolicy==='critical-v1')sound.setPaused(open||document.hidden);uiCues?.setPaused(open||document.hidden);controls.discardQueued?.(commands);commands.length=0;controls.setEnabled(!open&&!document.hidden&&!stopped&&snapshot.status==='running');
       world.leavePointer();clock.reset();previous=performance.now();
-    },()=>{refreshHelp();hud.update(snapshot,playerId);});
+    },()=>{refreshHelp();hud.update(snapshot,playerId,queuedSlot);});
     lifetime.defer(()=>settings.dispose());
     const lifecycle=new AbortController();lifetime.defer(()=>lifecycle.abort());
     lifetime.defer(()=>{stopped=true;cancelAnimationFrame(animation);});
@@ -121,11 +126,11 @@ async function boot(mode:'prompt'|'new'='prompt'){
     };
     saveBeforeLeave=save;lifetime.defer(()=>{saveBeforeLeave=()=>{};});
     panel.button.disabled=!saving;panel.button.addEventListener('click',save,{signal:lifecycle.signal});
-    document.addEventListener('visibilitychange',()=>{if(audioPolicy==='critical-v1')sound.setPaused(document.hidden||settingsOpen);clock.reset();previous=performance.now();if(document.hidden){controls.discardQueued?.(commands);commands.length=0;controls.setEnabled(false);save();}else controls.setEnabled(!settingsOpen&&!stopped&&snapshot.status==='running');},{signal:lifecycle.signal});
+    document.addEventListener('visibilitychange',()=>{if(audioPolicy==='critical-v1')sound.setPaused(document.hidden||settingsOpen);uiCues?.setPaused(document.hidden||settingsOpen);clock.reset();previous=performance.now();if(document.hidden){controls.discardQueued?.(commands);commands.length=0;controls.setEnabled(false);save();}else controls.setEnabled(!settingsOpen&&!stopped&&snapshot.status==='running');},{signal:lifecycle.signal});
     // Start on the recovered hero even when the saved preference is free camera.
     // A zero-time draw uses the existing camera path without advancing gameplay.
     world.sync(snapshot,playerId);world.draw(0,1);world.setLocked(saved?.view.cameraLocked??true);
-    hud.update(snapshot,playerId);notice.hidden=!rendered.fallbackReason;notice.setAttribute('data-recovery',String(Boolean(rendered.fallbackReason)));if(rendered.fallbackReason)notice.textContent=rendered.backend==='canvas2d'?'3D is unavailable. The match can continue in 2D.':'Some visual settings could not load. The match can continue with fallback rendering.';restart.disabled=false;
+    hud.update(snapshot,playerId,queuedSlot);uiCues?.syncSnapshot(snapshot,playerId);notice.hidden=!rendered.fallbackReason;notice.setAttribute('data-recovery',String(Boolean(rendered.fallbackReason)));if(rendered.fallbackReason)notice.textContent=rendered.backend==='canvas2d'?'3D is unavailable. The match can continue in 2D.':'Some visual settings could not load. The match can continue with fallback rendering.';restart.disabled=false;
     window.addEventListener('blur',()=>{controls.discardQueued?.(commands);commands.length=0;},{signal:lifecycle.signal});
     const readMinimumState=()=>({ready:!stopped,backend:rendered.backend,fallbackReason:rendered.fallbackReason,acceptance:{requiredTicks:MINIMUM_ACCEPTANCE_TICKS,initialTick,advancedTicks:snapshot.tick-initialTick,reached:snapshot.tick-initialTick>=MINIMUM_ACCEPTANCE_TICKS},contentVersion,tick:snapshot.tick,status:snapshot.status});
     showDiagnostic(readMinimumState());lifetime.defer(()=>showDiagnostic({ready:false,phase:'disposed'}));
@@ -138,7 +143,25 @@ async function boot(mode:'prompt'|'new'='prompt'){
           const alpha=clock.advance(delta,()=>{
             if(sim.isComplete())return;
             const issued=commands.splice(0);const results=match.step(issued);
-            snapshot=sim.snapshot();controls.sync(issued);goldReceipt.consume(snapshot.events,snapshot.timeSeconds);world.sync(snapshot,playerId);hud.update(snapshot,playerId);sound.sync(snapshot,playerId);
+            snapshot=sim.snapshot();
+            for(let i=0;i<results.length;i++){
+              const res=results[i]!;
+              if(res.command.heroId!==playerId||!res.accepted)continue;
+              if(res.queued){
+                queuedSlot=res.command.type==='cast'?res.command.slot:null;
+              }else if(res.command.type==='stop'){
+                queuedSlot=null;
+              }
+            }
+            if(queuedSlot!==null){
+              const currentHero=player().hero;
+              const released=snapshot.events.some(ev=>ev.type==='castStarted'&&ev.heroId===playerId&&ev.slot===queuedSlot);
+              if(released||!currentHero.alive||currentHero.stunned||(currentHero.castSlot===null&&!currentHero.basicAttack)){
+                queuedSlot=null;
+              }
+            }
+            controls.sync(issued);goldReceipt.consume(snapshot.events,snapshot.timeSeconds);world.sync(snapshot,playerId);hud.update(snapshot,playerId,queuedSlot);sound.sync(snapshot,playerId);
+            uiCues?.syncResults(results,playerId);uiCues?.syncSnapshot(snapshot,playerId);
             if((sim.isComplete()&&!terminalCleared)||(!sim.isComplete()&&snapshot.tick-lastAttemptTick>=300))save();
             const rejection=results.find(result=>result.command.heroId===playerId&&!result.accepted);
             if(rejection)hud.reject(rejection.reason??'unknown reason');
@@ -146,7 +169,7 @@ async function boot(mode:'prompt'|'new'='prompt'){
           world.draw(Math.min(delta,.25),sim.isComplete()?1:alpha);
         }else clock.reset();
         showDiagnostic(readMinimumState());animation=requestAnimationFrame(frame);
-      }catch(error){if(audioPolicy==='critical-v1')sound.setPaused(true);stopped=true;notice.setAttribute('data-recovery','false');saving=false;panel.button.disabled=true;settings.dispose();controls.dispose();hud.disable();notice.hidden=false;notice.textContent=`Client stopped: ${error instanceof Error?error.message:String(error)}. The previous checkpoint is unchanged.`;showDiagnostic(readMinimumState());}
+      }catch(error){if(audioPolicy==='critical-v1')sound.setPaused(true);uiCues?.setPaused(true);stopped=true;notice.setAttribute('data-recovery','false');saving=false;panel.button.disabled=true;settings.dispose();controls.dispose();hud.disable();notice.hidden=false;notice.textContent=`Client stopped: ${error instanceof Error?error.message:String(error)}. The previous checkpoint is unchanged.`;showDiagnostic(readMinimumState());}
     };
     animation=requestAnimationFrame(frame);
 

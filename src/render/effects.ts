@@ -1,7 +1,18 @@
 import * as THREE from 'three';
-import type {Snapshot} from '../sim/types.js';
+import type {EntitySnapshot,Snapshot} from '../sim/types.js';
 
-type Visual={root:THREE.Object3D;from:THREE.Vector3;to:THREE.Vector3;trail?:THREE.Mesh;travelled?:number};
+type Visual={
+  root:THREE.Object3D;
+  from:THREE.Vector3;
+  to:THREE.Vector3;
+  trail?:THREE.Mesh;
+  travelled?:number;
+  progress?:THREE.Mesh;
+  radius?:number;
+  totalTicks?:number;
+  fracFrom?:number;
+  fracTo?:number;
+};
 
 /** Original, deterministic VFX masks; no image fetch or renderer-wide shader change.
  * Body support is the complete unit-radius collision disc. Its flank crescents
@@ -39,6 +50,67 @@ function lancetMask(kind:'body'|'trail'){
   texture.minFilter=THREE.LinearFilter;texture.magFilter=THREE.LinearFilter;texture.generateMipmaps=false;texture.needsUpdate=true;return texture;
 }
 
+function createMorrowBriarBodyGeometry():THREE.BufferGeometry{
+  // Barbed three-thorn volley silhouette: central spindle + twin swept lateral barbs.
+  const positions:number[]=[];
+  const pushTri=(ax:number,ay:number,az:number,bx:number,by:number,bz:number,cx:number,cy:number,cz:number)=>{
+    positions.push(ax,ay,az,bx,by,bz,cx,cy,cz);
+  };
+  // Central thorn spindle
+  pushTri(0,.18,.95, -.22,0,-.78, .22,0,-.78);
+  pushTri(0,-.14,.95, .22,0,-.78, -.22,0,-.78);
+  pushTri(0,.18,.95, .22,0,-.78, 0,0,.15);
+  pushTri(0,.18,.95, 0,0,.15, -.22,0,-.78);
+  // Left & right swept briar barbs
+  for(const side of [-1,1]){
+    pushTri(side*.18,.05,.38, side*.88,.02,-.46, side*.34,-.04,-.26);
+    pushTri(side*.18,-.05,.38, side*.34,.04,-.26, side*.88,.02,-.46);
+  }
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function createMorrowCrownGeometry():THREE.BufferGeometry{
+  // Crisp forward briar chevron crest.
+  const vertices=new Float32Array([
+    -.52,.04,.16,  0,.08,1.18,  0,.04,.54,
+     0,.04,.54,    0,.08,1.18,  .52,.04,.16,
+  ]);
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.BufferAttribute(vertices,3));
+  return geometry;
+}
+
+function createSolenSolarCoreGeometry():THREE.BufferGeometry{
+  // Radiant 4-point solar prism silhouette distinct from Lancet crescent and Briar barbs.
+  const positions=new Float32Array([
+    // Upper diamond facets
+    0,.22,0,   0,0,1.08,   .78,0,0,
+    0,.22,0,   .78,0,0,    0,0,-1.02,
+    0,.22,0,   0,0,-1.02, -.78,0,0,
+    0,.22,0,  -.78,0,0,    0,0,1.08,
+    // Lower diamond facets
+    0,-.18,0,  .78,0,0,    0,0,1.08,
+    0,-.18,0,  0,0,-1.02,  .78,0,0,
+    0,-.18,0, -.78,0,0,    0,0,-1.02,
+    0,-.18,0,  0,0,1.08,  -.78,0,0,
+  ]);
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function findEntity(entities:readonly EntitySnapshot[],id:number):EntitySnapshot|undefined{
+  for(let i=0;i<entities.length;i++){
+    const entity=entities[i]!;
+    if(entity.id===id)return entity;
+  }
+  return undefined;
+}
+
 // Live snapshot entities only: removal is not interpreted as a hit or explosion.
 /** `towerLaunchY` is the tower muzzle height: 4.3 m for the reviewed towers, higher for forest-lane ruin crowns. */
 export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
@@ -54,6 +126,33 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
     trail:new THREE.MeshBasicMaterial({color,map:lancetTrailMask,transparent:true,opacity:.7,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),
     core:new THREE.MeshBasicMaterial({color:color===0x74e3dc?0xd9fff0:0xffe0c9,transparent:true,opacity:.92,depthWrite:false,toneMapped:false}),
   }));
+
+  const morrowBodyGeometry=createMorrowBriarBodyGeometry();
+  const morrowCrownGeometry=createMorrowCrownGeometry();
+  const morrowMaterials=[
+    {
+      body:new THREE.MeshBasicMaterial({color:0x5fd372,side:THREE.DoubleSide}),
+      crown:new THREE.MeshBasicMaterial({color:0xc9f59b,transparent:true,opacity:.88,side:THREE.DoubleSide,depthWrite:false}),
+    },
+    {
+      body:new THREE.MeshBasicMaterial({color:0xe38c3d,side:THREE.DoubleSide}),
+      crown:new THREE.MeshBasicMaterial({color:0xffd28a,transparent:true,opacity:.88,side:THREE.DoubleSide,depthWrite:false}),
+    },
+  ];
+
+  const solenBodyGeometry=createSolenSolarCoreGeometry();
+  const solenHaloGeometry=new THREE.RingGeometry(.62,.92,24);solenHaloGeometry.rotateX(-Math.PI/2);
+  const solenMaterials=[
+    {
+      body:new THREE.MeshBasicMaterial({color:0xf6c95d,side:THREE.DoubleSide}),
+      halo:new THREE.MeshBasicMaterial({color:0xfff1a8,transparent:true,opacity:.72,side:THREE.DoubleSide,depthWrite:false}),
+    },
+    {
+      body:new THREE.MeshBasicMaterial({color:0xff6b3d,side:THREE.DoubleSide}),
+      halo:new THREE.MeshBasicMaterial({color:0xffba82,transparent:true,opacity:.72,side:THREE.DoubleSide,depthWrite:false}),
+    },
+  ];
+
   const warningGeometry=new THREE.BufferGeometry();
   const vertices:number[]=[];
   for(let i=0;i<32;i++){
@@ -62,36 +161,55 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
     vertices.push(...point(a,.95),...point(a,1),...point(b,1),...point(a,.95),...point(b,1),...point(b,.95));
   }
   warningGeometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+  const warningProgressGeometry=new THREE.RingGeometry(.90,.98,40);
   const zoneGeometry=new THREE.CircleGeometry(1,48);
   const outlineGeometry=new THREE.RingGeometry(.97,1,48);
   const materials=[0x70d9ff,0xf45b67].map(color=>({
     projectile:new THREE.MeshBasicMaterial({color}),
     fill:new THREE.MeshBasicMaterial({color,transparent:true,opacity:.16,side:THREE.DoubleSide,depthWrite:false}),
-    outline:new THREE.MeshBasicMaterial({color,side:THREE.DoubleSide,depthWrite:false})
+    outline:new THREE.MeshBasicMaterial({color,side:THREE.DoubleSide,depthWrite:false}),
+    progress:new THREE.MeshBasicMaterial({color,transparent:true,opacity:.58,side:THREE.DoubleSide,depthWrite:false}),
   }));
+
   const projectiles=new Map<number,Visual>(),zones=new Map<number,Visual>(),warnings=new Map<number,Visual>();
+  const seenProjectiles=new Set<number>(),seenZones=new Set<number>(),seenWarnings=new Set<number>();
+  const nextPos=new THREE.Vector3();
   let tick:number|null=null,disposed=false;
+
   function assertOpen(){if(disposed)throw new Error('Effects disposed');}
-  function reset(){assertOpen();projectiles.clear();zones.clear();warnings.clear();root.clear();tick=null;}
+  function reset(){
+    assertOpen();
+    projectiles.clear();zones.clear();warnings.clear();
+    seenProjectiles.clear();seenZones.clear();seenWarnings.clear();
+    root.clear();tick=null;
+  }
+
   function sync(snapshot:Snapshot){
     assertOpen();
     if(!Number.isInteger(snapshot.tick)||snapshot.tick<0)throw new Error('Invalid effects tick');
     if(tick!==null&&snapshot.tick<tick)throw new Error('Reset effects before rewinding');
     if(snapshot.tick===tick)return;
-    const seenProjectiles=new Set<number>(),seenZones=new Set<number>(),seenWarnings=new Set<number>();
-    for(const entity of snapshot.projectiles){
-      seenProjectiles.add(entity.id);let visual=projectiles.get(entity.id);
-      const to=new THREE.Vector3(entity.position.x,entity.basicAttack?(entity.basicAttack.sourceKind==='structure'?towerLaunchY:entity.basicAttack.sourceKind==='hero'?1.2:.7):entity.width+.1,entity.position.z);
+    seenProjectiles.clear();seenZones.clear();seenWarnings.clear();
+
+    for(let i=0;i<snapshot.projectiles.length;i++){
+      const entity=snapshot.projectiles[i]!;
+      seenProjectiles.add(entity.id);
+      let visual=projectiles.get(entity.id);
+      nextPos.set(
+        entity.position.x,
+        entity.basicAttack?(entity.basicAttack.sourceKind==='structure'?towerLaunchY:entity.basicAttack.sourceKind==='hero'?1.2:.7):entity.width+.1,
+        entity.position.z,
+      );
       if(entity.basicAttack&&visual){
         // Cosmetic vertical pursuit follows the same 2D flight, connecting the
         // launch socket to the selected target rather than vanishing overhead.
-        const target=snapshot.entities.find(value=>value.id===entity.basicAttack!.targetId);
+        const target=findEntity(snapshot.entities,entity.basicAttack.targetId);
         if(target){
           const targetY=target.kind==='hero'?1.2:target.kind==='structure'?2:.7;
           const gap=Math.hypot(target.position.x-visual.to.x,target.position.z-visual.to.z);
-          const travel=Math.hypot(to.x-visual.to.x,to.z-visual.to.z);
-          to.y=visual.to.y+(targetY-visual.to.y)*Math.min(1,travel/Math.max(.001,gap));
-        }else to.y=visual.to.y;
+          const travel=Math.hypot(nextPos.x-visual.to.x,nextPos.z-visual.to.z);
+          nextPos.y=visual.to.y+(targetY-visual.to.y)*Math.min(1,travel/Math.max(.001,gap));
+        }else nextPos.y=visual.to.y;
       }
       if(!visual){
         const group=new THREE.Group();group.name=`projectile-${entity.id}`;
@@ -100,49 +218,97 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
           const body=new THREE.Mesh(lancetBodyGeometry,palette.body);body.name='lancet-energy-body';
           const core=new THREE.Mesh(projectileGeometry,palette.core);core.name='lancet-head';core.scale.set(.16,.12,.46);core.position.z=.26;
           const trail=new THREE.Mesh(lancetTrailGeometry,palette.trail);trail.name='lancet-direction-trail';trail.visible=false;trail.scale.set(.38,1,0);
-          group.add(body,core,trail);group.userData['delivery']='lancet';group.userData['collisionRadius']=entity.width;
-          visual={root:group,from:to.clone(),to:to.clone(),trail,travelled:0};
+          group.add(body,core,trail);group.userData['delivery']='lancet';group.userData['profile']='veyra.q';group.userData['collisionRadius']=entity.width;
+          visual={root:group,from:nextPos.clone(),to:nextPos.clone(),trail,travelled:0};
+        }else if(entity.abilityId==='morrow.q'&&!entity.basicAttack){
+          const palette=morrowMaterials[entity.team]!;
+          const body=new THREE.Mesh(morrowBodyGeometry,palette.body);body.name='morrow-briar-core';
+          const crown=new THREE.Mesh(morrowCrownGeometry,palette.crown);crown.name='morrow-briar-crown';
+          group.add(body,crown);group.userData['delivery']='briar-volley';group.userData['profile']='morrow.q';group.userData['collisionRadius']=entity.width;
+          visual={root:group,from:nextPos.clone(),to:nextPos.clone()};
+        }else if(entity.abilityId==='solen.q'&&!entity.basicAttack){
+          const palette=solenMaterials[entity.team]!;
+          const body=new THREE.Mesh(solenBodyGeometry,palette.body);body.name='solen-flare-core';
+          const halo=new THREE.Mesh(solenHaloGeometry,palette.halo);halo.name='solen-flare-halo';
+          group.add(body,halo);group.userData['delivery']='solar-flare';group.userData['profile']='solen.q';group.userData['collisionRadius']=entity.width;
+          visual={root:group,from:nextPos.clone(),to:nextPos.clone()};
         }else{
           const heading=new THREE.Mesh(headingGeometry,materials[entity.team]!.projectile);heading.rotation.x=Math.PI/2;heading.position.z=1.4;
           const body=new THREE.Mesh(projectileGeometry,materials[entity.team]!.projectile);
           if(entity.basicAttack){body.scale.set(1,.65,2.7);heading.visible=false;group.userData['delivery']='basicAttack';}
-          group.add(body,heading);visual={root:group,from:to.clone(),to:to.clone()};
+          group.add(body,heading);visual={root:group,from:nextPos.clone(),to:nextPos.clone()};
         }
         projectiles.set(entity.id,visual);root.add(group);
-      }else {
-        if(visual.trail)visual.travelled=(visual.travelled??0)+Math.hypot(to.x-visual.to.x,to.z-visual.to.z);
+      }else{
+        if(visual.trail)visual.travelled=(visual.travelled??0)+Math.hypot(nextPos.x-visual.to.x,nextPos.z-visual.to.z);
         visual.from.copy(visual.to);
       }
-      visual.to.copy(to);visual.root.position.copy(to);visual.root.userData['abilityId']=entity.abilityId;
+      visual.to.copy(nextPos);visual.root.position.copy(nextPos);visual.root.userData['abilityId']=entity.abilityId;
       // Simulation width is its swept collision radius; the extra arrow is a heading marker only.
       visual.root.scale.setScalar(entity.width);visual.root.rotation.y=Math.atan2(entity.direction.x,entity.direction.z);
     }
-    for(const entity of snapshot.zones){
-      seenZones.add(entity.id);let visual=zones.get(entity.id);
-      const to=new THREE.Vector3(entity.position.x,.055,entity.position.z);
+
+    for(let i=0;i<snapshot.zones.length;i++){
+      const entity=snapshot.zones[i]!;
+      seenZones.add(entity.id);
+      let visual=zones.get(entity.id);
+      nextPos.set(entity.position.x,.055,entity.position.z);
       if(!visual){
         const group=new THREE.Group();group.name=`zone-${entity.id}`;group.rotation.x=-Math.PI/2;
         group.add(new THREE.Mesh(zoneGeometry,materials[entity.team]!.fill),new THREE.Mesh(outlineGeometry,materials[entity.team]!.outline));
-        visual={root:group,from:to.clone(),to:to.clone()};zones.set(entity.id,visual);root.add(group);
+        visual={root:group,from:nextPos.clone(),to:nextPos.clone()};zones.set(entity.id,visual);root.add(group);
       }
-      visual.from.copy(to);visual.to.copy(to);visual.root.position.copy(to);visual.root.scale.setScalar(entity.radius);
+      visual.from.copy(nextPos);visual.to.copy(nextPos);visual.root.position.copy(nextPos);visual.root.scale.setScalar(entity.radius);
       visual.root.userData['abilityId']=entity.abilityId;visual.root.userData['expiresTick']=entity.expiresTick;
     }
-    for(const entity of snapshot.delayedAreas){
-      seenWarnings.add(entity.id);let visual=warnings.get(entity.id);
-      const to=new THREE.Vector3(entity.position.x,.065,entity.position.z);
+
+    for(let i=0;i<snapshot.delayedAreas.length;i++){
+      const entity=snapshot.delayedAreas[i]!;
+      seenWarnings.add(entity.id);
+      let visual=warnings.get(entity.id);
+      nextPos.set(entity.position.x,.065,entity.position.z);
+      const remainingTicks=Math.max(0,entity.triggerTick-snapshot.tick);
       if(!visual){
-        const mesh=new THREE.Mesh(warningGeometry,materials[entity.team]!.outline);mesh.name=`warning-${entity.id}`;mesh.rotation.x=-Math.PI/2;
-        visual={root:mesh,from:to.clone(),to:to.clone()};warnings.set(entity.id,visual);root.add(mesh);
+        const mesh=new THREE.Mesh(warningGeometry,materials[entity.team]!.outline);
+        mesh.name=`warning-${entity.id}`;mesh.rotation.x=-Math.PI/2;
+        const progress=new THREE.Mesh(warningProgressGeometry,materials[entity.team]!.progress);
+        progress.name=`warning-progress-${entity.id}`;progress.rotation.x=-Math.PI/2;
+        const totalTicks=Math.max(1,remainingTicks);
+        const frac=THREE.MathUtils.clamp(remainingTicks/totalTicks,0,1);
+        visual={root:mesh,progress,from:nextPos.clone(),to:nextPos.clone(),radius:entity.radius,totalTicks,fracFrom:frac,fracTo:frac};
+        warnings.set(entity.id,visual);
+        root.add(mesh,progress);
+      }else{
+        const totalTicks=Math.max(visual.totalTicks??1,remainingTicks,1);
+        visual.totalTicks=totalTicks;
+        visual.fracFrom=visual.fracTo??1;
+        visual.fracTo=THREE.MathUtils.clamp(remainingTicks/totalTicks,0,1);
+        visual.radius=entity.radius;
       }
-      visual.root.position.copy(to);visual.root.scale.setScalar(entity.radius);
+      visual.root.position.copy(nextPos);visual.root.scale.setScalar(entity.radius);
       visual.root.userData['abilityId']=entity.abilityId;visual.root.userData['triggerTick']=entity.triggerTick;
+      if(visual.progress){
+        visual.progress.position.set(entity.position.x,.068,entity.position.z);
+        const currentFrac=visual.fracTo??1;
+        visual.progress.scale.setScalar(entity.radius*(.14+.78*currentFrac));
+        visual.progress.userData['abilityId']=entity.abilityId;
+        visual.progress.userData['triggerTick']=entity.triggerTick;
+        visual.progress.userData['progressRatio']=currentFrac;
+      }
     }
-    for(const [id,visual] of warnings)if(!seenWarnings.has(id)){root.remove(visual.root);warnings.delete(id);}
+
+    for(const [id,visual] of warnings){
+      if(!seenWarnings.has(id)){
+        root.remove(visual.root);
+        if(visual.progress)root.remove(visual.progress);
+        warnings.delete(id);
+      }
+    }
     for(const [id,visual] of projectiles)if(!seenProjectiles.has(id)){root.remove(visual.root);projectiles.delete(id);}
     for(const [id,visual] of zones)if(!seenZones.has(id)){root.remove(visual.root);zones.delete(id);}
     tick=snapshot.tick;
   }
+
   function draw(alpha=1){
     assertOpen();if(!Number.isFinite(alpha)||alpha<0||alpha>1)throw new Error('Effects alpha must be in [0,1]');
     for(const visual of projectiles.values()){
@@ -155,15 +321,38 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
         visual.trail.scale.z=Math.min(2.1,distance/visual.root.scale.z);visual.trail.visible=distance>.02;
       }
     }
+    for(const visual of warnings.values()){
+      if(visual.progress&&visual.radius!==undefined){
+        const f0=visual.fracFrom??1,f1=visual.fracTo??1;
+        const frac=f0+(f1-f0)*alpha;
+        visual.progress.scale.setScalar(visual.radius*(.14+.78*frac));
+        visual.progress.userData['progressRatio']=frac;
+      }
+    }
   }
-  return {root,sync,draw,reset,inspect(){return root.children.map(object=>{
-    let meshes=0;object.traverse(node=>{if((node as THREE.Mesh).isMesh)meshes++;});
-    return {name:object.name,visible:root.parent===scene&&root.visible&&object.visible,meshes,position:{x:object.position.x,y:object.position.y,z:object.position.z}};
-  });},dispose(){
-    if(disposed)return;reset();scene.remove(root);
-    projectileGeometry.dispose();headingGeometry.dispose();warningGeometry.dispose();zoneGeometry.dispose();outlineGeometry.dispose();
-    lancetBodyGeometry.dispose();lancetTrailGeometry.dispose();lancetBodyMask.dispose();lancetTrailMask.dispose();
-    for(const team of lancetMaterials)for(const material of Object.values(team))material.dispose();
-    for(const team of materials)for(const material of Object.values(team))material.dispose();disposed=true;
-  }};
+
+  return {
+    root,sync,draw,reset,
+    inspect(){
+      return root.children.map(object=>{
+        let meshes=0;object.traverse(node=>{if((node as THREE.Mesh).isMesh)meshes++;});
+        return {name:object.name,visible:root.parent===scene&&root.visible&&object.visible,meshes,position:{x:object.position.x,y:object.position.y,z:object.position.z}};
+      });
+    },
+    dispose(){
+      if(disposed)return;
+      reset();scene.remove(root);
+      projectileGeometry.dispose();headingGeometry.dispose();
+      warningGeometry.dispose();warningProgressGeometry.dispose();
+      zoneGeometry.dispose();outlineGeometry.dispose();
+      lancetBodyGeometry.dispose();lancetTrailGeometry.dispose();lancetBodyMask.dispose();lancetTrailMask.dispose();
+      morrowBodyGeometry.dispose();morrowCrownGeometry.dispose();
+      solenBodyGeometry.dispose();solenHaloGeometry.dispose();
+      for(const team of lancetMaterials)for(const material of Object.values(team))material.dispose();
+      for(const team of morrowMaterials)for(const material of Object.values(team))material.dispose();
+      for(const team of solenMaterials)for(const material of Object.values(team))material.dispose();
+      for(const team of materials)for(const material of Object.values(team))material.dispose();
+      disposed=true;
+    },
+  };
 }

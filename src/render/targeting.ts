@@ -1,11 +1,31 @@
 import * as THREE from 'three';
-import type {AbilitySlot,ContentCatalog,Vec2} from '../content/types.js';
+import type {AbilityDelivery,AbilitySlot,AbilityTargetType,ContentCatalog,Vec2} from '../content/types.js';
 import type {HeroSnapshot,Snapshot} from '../sim/types.js';
 import type {Aim} from '../input/commands.js';
 import {commandForCast,validPoint} from '../input/commands.js';
 
+export type TargetingBlockedReason='cooldown'|'mana'|null;
+
+export interface TargetingPlan {
+  kind:AbilityTargetType;
+  delivery:AbilityDelivery;
+  origin:Vec2;
+  range:number;
+  point:Vec2|null;
+  width:number;
+  length:number;
+  outside:boolean;
+  ready:boolean;
+  blockedBy:TargetingBlockedReason;
+  delay:number;
+  pierce:boolean;
+  sectorAngle?:number;
+}
+
+type ExtendedAbilityMeta={pierce?:boolean;sectorAngle?:number};
+
 // Requested aim only, never a promise of navigation snapping, hit, or cast acceptance.
-export function targetingPlan(hero:HeroSnapshot,slot:AbilitySlot,aim:Aim,snapshot:Snapshot,catalog:ContentCatalog){
+export function targetingPlan(hero:HeroSnapshot,slot:AbilitySlot,aim:Aim,snapshot:Snapshot,catalog:ContentCatalog):TargetingPlan|null{
   const definition=catalog.heroes[hero.definitionId];
   const ability=definition&&catalog.abilities[definition.abilities[slot]];
   if(!ability||ability.targetType==='self'||!hero.alive||snapshot.status!=='running')return null;
@@ -20,41 +40,263 @@ export function targetingPlan(hero:HeroSnapshot,slot:AbilitySlot,aim:Aim,snapsho
     length=ability.maxDistance||ability.range;width=ability.width;
     point={x:origin.x+command.direction.x*length,z:origin.z+command.direction.z*length};
   }
-  return {kind:ability.targetType,origin,range:ability.range,point,width,length,outside};
+  const blockedBy:TargetingBlockedReason=hero.cooldowns[slot]>0?'cooldown':hero.mana<ability.manaCost?'mana':null;
+  const ready=blockedBy===null&&!hero.stunned;
+  const meta=ability as ExtendedAbilityMeta;
+  const pierce=Boolean(meta.pierce??(ability.delivery==='dash'||/pierc/i.test(ability.description)));
+  const sectorAngle=meta.sectorAngle??(ability.targetType==='direction'?(ability.delivery==='dash'?.42:.52):undefined);
+  return {
+    kind:ability.targetType,
+    delivery:ability.delivery,
+    origin,
+    range:ability.range,
+    point,
+    width,
+    length,
+    outside,
+    ready,
+    blockedBy,
+    delay:ability.delay,
+    pierce,
+    ...(sectorAngle!==undefined?{sectorAngle}:{}),
+  };
+}
+
+interface LineBuffer {
+  line:THREE.LineSegments;
+  positions:THREE.BufferAttribute;
+  distances:THREE.BufferAttribute;
+  posArray:Float32Array;
+  distArray:Float32Array;
+  vertexCount:number;
+  distance:number;
+  reset():void;
+  segment(ax:number,ay:number,az:number,bx:number,by:number,bz:number):void;
+  commit():void;
 }
 
 export function createTargeting(scene:THREE.Scene){
   const root=new THREE.Group();root.name='skill-targeting-preview';root.visible=false;scene.add(root);
-  const material=new THREE.LineDashedMaterial({color:0xf5f0ae,dashSize:.28,gapSize:.18,depthTest:false,transparent:true,opacity:.85});
-  const danger=new THREE.LineDashedMaterial({color:0xffa36f,dashSize:.28,gapSize:.18,depthTest:false,transparent:true,opacity:.85});
-  const make=(name:string)=>{const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.BufferAttribute(new Float32Array(300),3).setUsage(THREE.DynamicDrawUsage));geometry.setAttribute('lineDistance',new THREE.BufferAttribute(new Float32Array(100),1).setUsage(THREE.DynamicDrawUsage));geometry.setDrawRange(0,0);const line=new THREE.LineSegments(geometry,material);line.frustumCulled=false;line.name=name;line.renderOrder=5;root.add(line);return line;};
-  const range=make('cast-range'),target=make('requested-target');
-  function segments(line:THREE.LineSegments,values:number[]){
-    const positions=line.geometry.getAttribute('position') as THREE.BufferAttribute,distances=line.geometry.getAttribute('lineDistance') as THREE.BufferAttribute;
-    (positions.array as Float32Array).fill(0);(positions.array as Float32Array).set(values);
-    let distance=0;
-    for(let i=0;i<values.length;i+=6){distances.setX(i/3,distance);distance+=Math.hypot(values[i+3]!-values[i]!,values[i+4]!-values[i+1]!,values[i+5]!-values[i+2]!);distances.setX(i/3+1,distance);}
-    positions.needsUpdate=true;distances.needsUpdate=true;line.geometry.setDrawRange(0,values.length/3);
+  const material=new THREE.LineDashedMaterial({color:0xf5f0ae,dashSize:.28,gapSize:.18,depthTest:false,depthWrite:false,transparent:true,opacity:.85});
+  const danger=new THREE.LineDashedMaterial({color:0xffa36f,dashSize:.28,gapSize:.18,depthTest:false,depthWrite:false,transparent:true,opacity:.85});
+  const auxMaterial=new THREE.LineDashedMaterial({color:0xe5dfa2,dashSize:.22,gapSize:.16,depthTest:false,depthWrite:false,transparent:true,opacity:.68});
+  const cooldownMaterial=new THREE.LineDashedMaterial({color:0xc89b54,dashSize:.22,gapSize:.24,depthTest:false,depthWrite:false,transparent:true,opacity:.64});
+  const manaMaterial=new THREE.LineDashedMaterial({color:0x6ea8c9,dashSize:.2,gapSize:.26,depthTest:false,depthWrite:false,transparent:true,opacity:.66});
+
+  function make(name:string,maxVertices=120):LineBuffer{
+    const posArray=new Float32Array(maxVertices*3);
+    const distArray=new Float32Array(maxVertices);
+    const geometry=new THREE.BufferGeometry();
+    const positions=new THREE.BufferAttribute(posArray,3).setUsage(THREE.DynamicDrawUsage);
+    const distances=new THREE.BufferAttribute(distArray,1).setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute('position',positions);
+    geometry.setAttribute('lineDistance',distances);
+    geometry.setDrawRange(0,0);
+    const line=new THREE.LineSegments(geometry,material);
+    line.frustumCulled=false;line.name=name;line.renderOrder=5;root.add(line);
+    const state:LineBuffer={
+      line,positions,distances,posArray,distArray,vertexCount:0,distance:0,
+      reset(){
+        if(state.vertexCount>0){
+          posArray.fill(0,0,state.vertexCount*3);
+          distArray.fill(0,0,state.vertexCount);
+        }
+        state.vertexCount=0;state.distance=0;
+      },
+      segment(ax,ay,az,bx,by,bz){
+        const vi=state.vertexCount;
+        if(vi+2>maxVertices)return;
+        const pi=vi*3;
+        posArray[pi]=ax;posArray[pi+1]=ay;posArray[pi+2]=az;
+        posArray[pi+3]=bx;posArray[pi+4]=by;posArray[pi+5]=bz;
+        distArray[vi]=state.distance;
+        state.distance+=Math.hypot(bx-ax,by-ay,bz-az);
+        distArray[vi+1]=state.distance;
+        state.vertexCount=vi+2;
+      },
+      commit(){
+        positions.needsUpdate=true;
+        distances.needsUpdate=true;
+        geometry.setDrawRange(0,state.vertexCount);
+      },
+    };
+    return state;
   }
-  function ring(x:number,z:number,r:number){const values:number[]=[];for(let i=0;i<48;i++){const a=i/48*Math.PI*2,b=(i+1)/48*Math.PI*2;values.push(x+Math.cos(a)*r,.09,z+Math.sin(a)*r,x+Math.cos(b)*r,.09,z+Math.sin(b)*r);}return values;}
-  let key='',disposed=false;
-  return {root,update(plan:ReturnType<typeof targetingPlan>){
-    if(disposed)throw new Error('Targeting disposed');
-    root.visible=plan!==null;if(!plan){key='';return;}
-    const next=JSON.stringify(plan);if(next===key)return;key=next;
-    segments(range,ring(plan.origin.x,plan.origin.z,plan.range));target.visible=plan.point!==null;
-    if(!plan.point)return;
-    const p=plan.point,o=plan.origin;let values:number[];
-    if(plan.kind==='direction'){
-      const dx=(p.x-o.x)/plan.length,dz=(p.z-o.z)/plan.length,w=plan.width;
-      const a={x:o.x-dz*w,z:o.z+dx*w},b={x:o.x+dz*w,z:o.z-dx*w},c={x:p.x-dz*w,z:p.z+dx*w},d={x:p.x+dz*w,z:p.z-dx*w};
-      values=[a.x,.1,a.z,c.x,.1,c.z,b.x,.1,b.z,d.x,.1,d.z,c.x,.1,c.z,d.x,.1,d.z,o.x,.1,o.z,p.x,.1,p.z];
-      const size=Math.min(.8,plan.length*.2);values.push(p.x-dx*size-dz*size,.1,p.z-dz*size+dx*size,p.x,.1,p.z,p.x-dx*size+dz*size,.1,p.z-dz*size-dx*size,p.x,.1,p.z);
-    }else{
-      values=ring(p.x,p.z,Math.max(plan.width,.15));
-      // Cross distinguishes outside-range aim without relying on color alone.
-      if(plan.outside)values.push(p.x-.35,.1,p.z-.35,p.x+.35,.1,p.z+.35,p.x-.35,.1,p.z+.35,p.x+.35,.1,p.z-.35);
+
+  const range=make('cast-range',104);
+  const target=make('requested-target',108);
+  const auxiliary=make('aim-auxiliary',240);
+
+  function writeRing(buf:LineBuffer,x:number,z:number,r:number,steps=48,y=.09){
+    for(let i=0;i<steps;i++){
+      const a=i/steps*Math.PI*2,b=(i+1)/steps*Math.PI*2;
+      buf.segment(x+Math.cos(a)*r,y,z+Math.sin(a)*r,x+Math.cos(b)*r,y,z+Math.sin(b)*r);
     }
-    target.material=plan.outside?danger:material;segments(target,values);
-  },inspect(){return {visible:root.parent===scene&&root.visible,lines:root.children.map(object=>{const line=object as THREE.LineSegments;return {name:line.name,visible:line.visible,vertices:line.geometry.drawRange.count};})};},dispose(){if(disposed)return;disposed=true;scene.remove(root);range.geometry.dispose();target.geometry.dispose();material.dispose();danger.dispose();}};
+  }
+
+  let hasCached=false,cKind='',cDelivery='',cOx=0,cOz=0,cHasPoint=false,cPx=0,cPz=0;
+  let cRange=0,cWidth=0,cLength=0,cOutside=false,cBlocked:TargetingBlockedReason=null,cDelay=0,cPierce=false,cSector=0;
+  let disposed=false;
+
+  return {
+    root,
+    update(plan:TargetingPlan|null){
+      if(disposed)throw new Error('Targeting disposed');
+      root.visible=plan!==null;
+      if(!plan){hasCached=false;return;}
+      const hasPoint=plan.point!==null;
+      const px=plan.point?.x??0,pz=plan.point?.z??0;
+      const sector=plan.sectorAngle??0;
+      if(
+        hasCached&&
+        cKind===plan.kind&&
+        cDelivery===plan.delivery&&
+        cOx===plan.origin.x&&
+        cOz===plan.origin.z&&
+        cHasPoint===hasPoint&&
+        cPx===px&&
+        cPz===pz&&
+        cRange===plan.range&&
+        cWidth===plan.width&&
+        cLength===plan.length&&
+        cOutside===plan.outside&&
+        cBlocked===plan.blockedBy&&
+        cDelay===plan.delay&&
+        cPierce===plan.pierce&&
+        cSector===sector
+      )return;
+      hasCached=true;cKind=plan.kind;cDelivery=plan.delivery;cOx=plan.origin.x;cOz=plan.origin.z;
+      cHasPoint=hasPoint;cPx=px;cPz=pz;cRange=plan.range;cWidth=plan.width;cLength=plan.length;
+      cOutside=plan.outside;cBlocked=plan.blockedBy;cDelay=plan.delay;cPierce=plan.pierce;cSector=sector;
+
+      const blockedMat=plan.blockedBy==='cooldown'?cooldownMaterial:plan.blockedBy==='mana'?manaMaterial:null;
+      range.line.material=blockedMat??material;
+      range.reset();
+      writeRing(range,plan.origin.x,plan.origin.z,plan.range,48,.09);
+      range.commit();
+
+      target.line.visible=hasPoint;
+      auxiliary.line.visible=false;
+      if(!plan.point){
+        target.reset();target.commit();
+        auxiliary.reset();auxiliary.commit();
+        return;
+      }
+
+      const p=plan.point,o=plan.origin;
+      target.reset();
+      auxiliary.reset();
+
+      if(plan.kind==='direction'){
+        const len=Math.max(plan.length,1e-5);
+        const dx=(p.x-o.x)/len,dz=(p.z-o.z)/len,w=plan.width;
+        const ax=o.x-dz*w,az=o.z+dx*w,bx=o.x+dz*w,bz=o.z-dx*w;
+        const cx=p.x-dz*w,cz=p.z+dx*w,ddx=p.x+dz*w,ddz=p.z-dx*w;
+        // Exact 12-vertex contract for requested-target on direction skills.
+        target.segment(ax,.1,az,cx,.1,cz);
+        target.segment(bx,.1,bz,ddx,.1,ddz);
+        target.segment(cx,.1,cz,ddx,.1,ddz);
+        target.segment(o.x,.1,o.z,p.x,.1,p.z);
+        const size=Math.min(.8,len*.2);
+        target.segment(p.x-dx*size-dz*size,.1,p.z-dz*size+dx*size,p.x,.1,p.z);
+        target.segment(p.x-dx*size+dz*size,.1,p.z-dz*size-dx*size,p.x,.1,p.z);
+
+        // Auxiliary layer: origin sector guide arc + range ticks (+ pierce wing markers).
+        const centerAngle=Math.atan2(dz,dx);
+        const halfAngle=Math.max(.14,(plan.sectorAngle??.52)*.5);
+        const arcR=Math.min(1.65,Math.max(.75,len*.26));
+        const arcSteps=10;
+        for(let i=0;i<arcSteps;i++){
+          const a0=centerAngle-halfAngle+(i/arcSteps)*halfAngle*2;
+          const a1=centerAngle-halfAngle+((i+1)/arcSteps)*halfAngle*2;
+          auxiliary.segment(o.x+Math.cos(a0)*arcR,.095,o.z+Math.sin(a0)*arcR,o.x+Math.cos(a1)*arcR,.095,o.z+Math.sin(a1)*arcR);
+        }
+        for(const side of [-1,1]){
+          const ang=centerAngle+side*halfAngle;
+          const ca=Math.cos(ang),sa=Math.sin(ang);
+          auxiliary.segment(o.x+ca*arcR*.58,.095,o.z+sa*arcR*.58,o.x+ca*arcR,.095,o.z+sa*arcR);
+        }
+        const tickHalf=Math.max(.22,w*.45);
+        for(const frac of [.33,.66]){
+          const tx=o.x+dx*len*frac,tz=o.z+dz*len*frac;
+          auxiliary.segment(tx-dz*tickHalf,.095,tz+dx*tickHalf,tx+dz*tickHalf,.095,tz-dx*tickHalf);
+        }
+        if(plan.pierce){
+          const wingSpan=Math.max(.34,w+.24);
+          const wingBack=Math.min(.55,len*.08);
+          for(const frac of [.48,.78]){
+            const wx=o.x+dx*len*frac,wz=o.z+dz*len*frac;
+            auxiliary.segment(wx,.095,wz,wx-dx*wingBack-dz*wingSpan,.095,wz-dz*wingBack+dx*wingSpan);
+            auxiliary.segment(wx,.095,wz,wx-dx*wingBack+dz*wingSpan,.095,wz-dz*wingBack-dx*wingSpan);
+          }
+        }
+      }else{
+        const radius=Math.max(plan.width,.15);
+        // Exact 96-vertex (or 100-vertex when outside) contract for requested-target.
+        writeRing(target,p.x,p.z,radius,48,.09);
+        if(plan.outside){
+          target.segment(p.x-.35,.1,p.z-.35,p.x+.35,.1,p.z+.35);
+          target.segment(p.x-.35,.1,p.z+.35,p.x+.35,.1,p.z-.35);
+        }
+        if(plan.kind==='enemyUnit'){
+          const lockR=Math.max(radius,.32)*1.32;
+          const arm=Math.max(.18,lockR*.42);
+          for(const sx of [-1,1]){
+            for(const sz of [-1,1]){
+              const cx=p.x+sx*lockR,cz=p.z+sz*lockR;
+              auxiliary.segment(cx,.095,cz,cx-sx*arm,.095,cz);
+              auxiliary.segment(cx,.095,cz,cx,.095,cz-sz*arm);
+            }
+          }
+        }else if(plan.delay>0){
+          const innerR=Math.max(.25,radius*.54);
+          writeRing(auxiliary,p.x,p.z,innerR,24,.095);
+          const reticleInner=.1,reticleOuter=Math.min(.42,innerR*.72);
+          auxiliary.segment(p.x-reticleOuter,.095,p.z,p.x-reticleInner,.095,p.z);
+          auxiliary.segment(p.x+reticleInner,.095,p.z,p.x+reticleOuter,.095,p.z);
+          auxiliary.segment(p.x,.095,p.z-reticleOuter,p.x,.095,p.z-reticleInner);
+          auxiliary.segment(p.x,.095,p.z+reticleInner,p.x,.095,p.z+reticleOuter);
+          const spokeOuter=Math.max(innerR+.14,radius*.86);
+          auxiliary.segment(p.x+spokeOuter,.095,p.z,p.x+innerR,.095,p.z);
+          auxiliary.segment(p.x-spokeOuter,.095,p.z,p.x-innerR,.095,p.z);
+          auxiliary.segment(p.x,.095,p.z+spokeOuter,p.x,.095,p.z+innerR);
+          auxiliary.segment(p.x,.095,p.z-spokeOuter,p.x,.095,p.z-innerR);
+        }else{
+          const reticleInner=.1,reticleOuter=Math.min(.36,radius*.35);
+          auxiliary.segment(p.x-reticleOuter,.095,p.z,p.x-reticleInner,.095,p.z);
+          auxiliary.segment(p.x+reticleInner,.095,p.z,p.x+reticleOuter,.095,p.z);
+          auxiliary.segment(p.x,.095,p.z-reticleOuter,p.x,.095,p.z-reticleInner);
+          auxiliary.segment(p.x,.095,p.z+reticleInner,p.x,.095,p.z+reticleOuter);
+        }
+      }
+
+      target.line.material=blockedMat??(plan.outside?danger:material);
+      target.commit();
+      auxiliary.line.material=blockedMat??(plan.outside?danger:auxMaterial);
+      auxiliary.commit();
+      auxiliary.line.visible=auxiliary.vertexCount>0;
+    },
+    inspect(){
+      return {
+        visible:root.parent===scene&&root.visible,
+        lines:root.children.map(object=>{
+          const line=object as THREE.LineSegments;
+          return {name:line.name,visible:line.visible,vertices:line.geometry.drawRange.count};
+        }),
+      };
+    },
+    dispose(){
+      if(disposed)return;
+      disposed=true;
+      scene.remove(root);
+      range.line.geometry.dispose();
+      target.line.geometry.dispose();
+      auxiliary.line.geometry.dispose();
+      material.dispose();
+      danger.dispose();
+      auxMaterial.dispose();
+      cooldownMaterial.dispose();
+      manaMaterial.dispose();
+    },
+  };
 }
