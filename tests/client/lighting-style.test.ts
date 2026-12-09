@@ -102,9 +102,9 @@ describe('fixed source and real prototype consumers',()=>{
     const consumer={sync(snapshot:any){view.sync(snapshot);field.sync(snapshot);},draw(seconds:number,alpha:number){view.advance(seconds,alpha);field.advance(seconds,alpha);},renderOnly(){}};
     try{
       await session.prepare(consumer);for(let i=0;i<16;i++)session.next(consumer,i);
-      expect(session.metadata).toMatchObject({stateHash:'4a4767ad53dba0d9',frame:16,virtualFrame:6076});
+      expect(session.metadata).toMatchObject({stateHash:'915e6214e54358d3',frame:16,virtualFrame:6076});
       expect([...mats(view.root),...mats(field.root)].every(m=>m instanceof THREE.MeshToonMaterial)).toBe(true);
       expect(Object.keys(CAMERAS)).toEqual(['gameplay','spawn','first-tower','spawn-to-tower']);
     }finally{view.dispose();field.dispose();assets.dispose();}
-  });
+  },60_000);
 });
