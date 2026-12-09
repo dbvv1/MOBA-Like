@@ -2,14 +2,16 @@ import {createCommandNotice} from './command-notice.js';
 import {basicAttackStatus,battleMessage,matchResult} from './battle-state.js';
 import {skillDescription} from './skill-description.js';
 import {abilityViewModel} from '../../asset-pipeline/presentation/icons.js';
+import {equipmentIconUrl} from './equipment-icons.js';
+import type {GoldReceipt} from './gold-receipt.js';
 import type {AbilitySlot,ContentCatalog} from '../content/types.js';
 import type {Snapshot} from '../sim/types.js';
 import type {KeyboardBindings} from '../input/bindings.js';
 
-export function createHud(root:HTMLElement,catalog:ContentCatalog,onSkill:(slot:AbilitySlot)=>void,onBuy:(item:string)=>void,onLock:(locked:boolean)=>void,bindings?:Pick<KeyboardBindings,'label'>){
-  root.innerHTML='<div class="battle-status" data-status><strong data-objective></strong><span data-hint></span></div><div class="combat-panel"><div class="hero-panel" data-hero><div class="hero-heading"><strong data-name></strong><span data-level></span></div><div class="resource health"><i data-health-fill></i><span data-health></span></div><div class="resource mana"><i data-mana-fill></i><span data-mana></span></div><span class="gold" data-gold></span><span class="attack-status" data-attack></span></div><div class="skills" data-skills></div><div class="match"><span data-match></span><label><input type="checkbox" data-lock checked> Lock camera</label></div></div><details class="shop-panel"><summary>Equipment <span>Spend your gold</span></summary><div class="shop" data-shop></div></details><div role="status" data-message></div>';
+export function createHud(root:HTMLElement,catalog:ContentCatalog,onSkill:(slot:AbilitySlot)=>void,onBuy:(item:string)=>void,onLock:(locked:boolean)=>void,bindings?:Pick<KeyboardBindings,'label'>,goldReceipt?:Pick<GoldReceipt,'read'>){
+  root.innerHTML='<div class="battle-status" data-status><strong data-objective></strong><span data-hint></span></div><div class="combat-panel"><div class="hero-panel" data-hero><div class="hero-heading"><strong data-name></strong><span data-level></span></div><div class="resource health"><i data-health-fill></i><span data-health></span></div><div class="resource mana"><i data-mana-fill></i><span data-mana></span></div><span class="gold" data-gold></span>'+(goldReceipt?'<span class="gold gold-receipt" data-gold-receipt></span>':'')+'<span class="attack-status" data-attack></span></div><div class="skills" data-skills></div><div class="match"><span data-match></span><label><input type="checkbox" data-lock checked> Lock camera</label></div></div><details class="shop-panel"><summary>Equipment <span>Spend your gold</span></summary><div class="shop" data-shop></div></details><div role="status" data-message></div>';
   const find=(selector:string)=>{const node=root.querySelector<HTMLElement>(selector);if(!node)throw new Error('Missing HUD element');return node;};
-  const match=find('[data-match]'),heroText=find('[data-hero]'),skills=find('[data-skills]'),shop=find('[data-shop]'),message=find('[data-message]');
+  const match=find('[data-match]'),heroText=find('[data-hero]'),goldReceiptText=root.querySelector<HTMLElement>('[data-gold-receipt]'),skills=find('[data-skills]'),shop=find('[data-shop]'),message=find('[data-message]');
   // Keep the existing live region, but announce only actual text changes.
   const setMessage=(text:string)=>{if(message.textContent!==text)message.textContent=text;};
   const notices=createCommandNotice();let currentTime=0,matchEnded=false;
@@ -17,7 +19,13 @@ export function createHud(root:HTMLElement,catalog:ContentCatalog,onSkill:(slot:
   const skillButtons=new Map<AbilitySlot,HTMLButtonElement>();
   for(const slot of ['Q','W','E','R'] as const){const button=document.createElement('button');button.type='button';button.addEventListener('click',()=>onSkill(slot),{signal:abort.signal});skills.append(button);skillButtons.set(slot,button);}
   const itemButtons=new Map<string,HTMLButtonElement>();
-  for(const item of Object.values(catalog.items)){const button=document.createElement('button');button.type='button';button.textContent=`${item.name} · ${item.cost}g`;button.addEventListener('click',()=>onBuy(item.id),{signal:abort.signal});shop.append(button);itemButtons.set(item.id,button);}
+  for(const item of Object.values(catalog.items)){
+    const button=document.createElement('button');button.type='button';
+    const icon=equipmentIconUrl(item.id,'dark');
+    if(icon){const img=document.createElement('img');img.src=icon;img.alt='';img.width=18;img.height=18;button.append(img);}
+    const span=document.createElement('span');span.textContent=`${item.name} · ${item.cost}g`;button.append(span);
+    button.addEventListener('click',()=>onBuy(item.id),{signal:abort.signal});shop.append(button);itemButtons.set(item.id,button);
+  }
   function update(snapshot:Snapshot,playerId:number){
     const hero=snapshot.heroes.find(h=>h.id===playerId);if(!hero)return;
     const result=matchResult(snapshot,hero.team);
@@ -31,6 +39,7 @@ export function createHud(root:HTMLElement,catalog:ContentCatalog,onSkill:(slot:
     heroText.querySelector<HTMLElement>('[data-health]')!.textContent=`HP ${Math.ceil(hero.hp)} / ${hero.maxHp}`;
     heroText.querySelector<HTMLElement>('[data-mana]')!.textContent=`Mana ${Math.floor(hero.mana)} / ${hero.maxMana}`;
     heroText.querySelector<HTMLElement>('[data-gold]')!.textContent=`◆ ${Math.floor(hero.gold)} gold${hero.shield>0?` · Shield ${Math.ceil(hero.shield)}`:''}`;
+    if(goldReceiptText)goldReceiptText.textContent=goldReceipt!.read(snapshot.timeSeconds);
     heroText.querySelector<HTMLElement>('[data-health-fill]')!.style.width=`${Math.max(0,Math.min(100,hero.hp/hero.maxHp*100))}%`;
     heroText.querySelector<HTMLElement>('[data-mana-fill]')!.style.width=`${Math.max(0,Math.min(100,hero.mana/hero.maxMana*100))}%`;
     const objective=battleMessage(snapshot,hero,catalog);find('[data-status]').dataset['tone']=objective.tone;find('[data-objective]').textContent=objective.label;find('[data-hint]').textContent=objective.hint;
