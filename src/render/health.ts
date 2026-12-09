@@ -96,7 +96,7 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
   const allyUnitFillMaterial=new THREE.MeshBasicMaterial({color:0x86ccb0,depthTest:false,depthWrite:false});
   const enemyHeroFillMaterial=new THREE.MeshBasicMaterial({color:0xe84d5b,depthTest:false,depthWrite:false});
   const enemyUnitFillMaterial=new THREE.MeshBasicMaterial({color:0xde826c,depthTest:false,depthWrite:false});
-  const shieldMaterial=new THREE.MeshBasicMaterial({color:0x8ef7ff,depthTest:false,depthWrite:false});
+  const shieldMaterial=new THREE.MeshBasicMaterial({color:0xebfcff,depthTest:false,depthWrite:false});
   const manaMaterial=new THREE.MeshBasicMaterial({color:0x38b6ff,depthTest:false,depthWrite:false});
   const allyWindupMaterial=new THREE.MeshBasicMaterial({color:0xffdf5c,depthTest:false,depthWrite:false});
   const enemyWindupMaterial=new THREE.MeshBasicMaterial({color:0xff9652,depthTest:false,depthWrite:false});

@@ -103,13 +103,13 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
   scene.add(actors);const controls=own(createControlMarkers(scene,statusTexture!));const reach=own(createTowerReach(scene,catalog));const health=own(createHealthBars(scene,catalog));const effects=own(createEffects(scene,forestLane?6.25:4.3));const impacts=own(createImpacts(scene,combatTextures,forestLane?6.25:4.3));const targeting=own(createTargeting(scene));let targetingSlot:AbilitySlot|null=null;if(!capture)host.replaceChildren(renderer.domElement);renderer.domElement.tabIndex=0;
   const ray=new THREE.Raycaster(),plane=new THREE.Plane(new THREE.Vector3(0,1,0),0),hit=new THREE.Vector3();
   const cursor=new THREE.Vector2(0,0);let pointerInside=false;const cameraMode=createCameraFollow(cameraFollow);let snapshot:Snapshot|null=null;let playerId:number|null=null;
-  const marker=new THREE.Mesh(own(new THREE.RingGeometry(.65,.8,32)),own(new THREE.MeshBasicMaterial({color:'#d8fbff',side:THREE.DoubleSide,depthWrite:false})));
-  marker.name='player-ground-ring';marker.rotation.x=-Math.PI/2;marker.position.y=.04;scene.add(marker);
+  const marker=new THREE.Mesh(own(new THREE.RingGeometry(.65,.8,32)),own(new THREE.MeshBasicMaterial({color:'#d8fbff',transparent:true,opacity:1,side:THREE.DoubleSide,depthWrite:false})));
+  marker.name='player-ground-ring';marker.rotation.x=-Math.PI/2;marker.position.y=.04;marker.renderOrder=3;scene.add(marker);
   const facingIndicator=new THREE.Mesh(
     own(createFacingChevronGeometry()),
     own(new THREE.MeshBasicMaterial({color:'#d8fbff',transparent:true,opacity:.78,side:THREE.DoubleSide,depthWrite:false})),
   );
-  facingIndicator.name='player-facing-indicator';facingIndicator.position.y=.042;facingIndicator.visible=false;scene.add(facingIndicator);
+  facingIndicator.name='player-facing-indicator';facingIndicator.position.y=.042;facingIndicator.renderOrder=3;facingIndicator.visible=false;scene.add(facingIndicator);
   let facingFromYaw=0,facingToYaw=0,facingCurrentYaw=0,facingInitialized=false,wasPlayerAlive=false;
   let captureView:CaptureView|null=capture?copyCaptureView(capture):null,savedFocus:THREE.Vector3|null=null;
   cameraMode.setCapture(captureView!==null);
@@ -128,10 +128,17 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
   }
   const currentLightingState=()=>lightingState(lighting,frameSubmitted&&!renderer.getContext().isContextLost());
   function positionCamera(){if(captureView?.pose){applyCapturePose(camera,captureView.pose);return;}camera.position.set(focus.x,24,focus.z+18);camera.lookAt(focus);camera.updateMatrixWorld(true);}
-  function fit(){const width=captureView?.width??Math.max(host.clientWidth,1),height=captureView?.height??Math.max(host.clientHeight,1);renderer.setSize(width,height,false);camera.aspect=width/height;camera.updateProjectionMatrix();post?.resize(width,height,renderer.getPixelRatio());}
+  let lastClientX=0,lastClientY=0;
+  function updateCursorFromClient(){
+    const box=renderer.domElement.getBoundingClientRect();
+    if(box.width>0&&box.height>0){
+      cursor.set((lastClientX-box.left)/box.width*2-1,-(lastClientY-box.top)/box.height*2+1);
+    }
+  }
+  function fit(){const width=captureView?.width??Math.max(host.clientWidth,1),height=captureView?.height??Math.max(host.clientHeight,1);renderer.setSize(width,height,false);camera.aspect=width/height;camera.updateProjectionMatrix();post?.resize(width,height,renderer.getPixelRatio());if(pointerInside)updateCursorFromClient();}
   fit();positionCamera();
   const onResize=()=>fit();window.addEventListener('resize',onResize);lifetime.defer(()=>window.removeEventListener('resize',onResize));
-  function setPointer(clientX:number,clientY:number){const box=renderer.domElement.getBoundingClientRect();cursor.set((clientX-box.left)/box.width*2-1,-(clientY-box.top)/box.height*2+1);pointerInside=true;}
+  function setPointer(clientX:number,clientY:number){lastClientX=clientX;lastClientY=clientY;pointerInside=true;updateCursorFromClient();}
   const rayHits:THREE.Intersection[]=[];
   const reusableAimPoint:Vec2={x:0,z:0};
   const reusableAim:Aim={point:null,entityId:null};
@@ -142,38 +149,23 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
   };
   let cachedPlayerId:number|null=null;
   let cachedPlayerRoot:THREE.Object3D|null=null;
-  let lastPickCursorX=Number.NaN,lastPickCursorY=Number.NaN,lastPickCamX=Number.NaN,lastPickCamZ=Number.NaN,lastPickTick=-1;
-  let lastPickedEntityId:number|null=null;
   function resolvePlayerRoot(id:number|null):THREE.Object3D|null{
     if(id===null){cachedPlayerId=null;cachedPlayerRoot=null;return null;}
-    if(cachedPlayerId===id&&cachedPlayerRoot&&cachedPlayerRoot.parent!==null)return cachedPlayerRoot;
+    if(cachedPlayerId===id&&cachedPlayerRoot&&cachedPlayerRoot.parent===presentation.root)return cachedPlayerRoot;
     cachedPlayerId=id;
-    cachedPlayerRoot=presentation.root.getObjectByName(`hero-${id}`)??null;
+    const expected=`hero-${id}`;
+    cachedPlayerRoot=presentation.root.children.find(child=>child.name===expected)??null;
     return cachedPlayerRoot;
   }
-  function sampleAim(outAim:Aim,outPoint:Vec2,pickEntities=true,forcePick=false):Aim{
+  function sampleAim(outAim:Aim,outPoint:Vec2,pickEntities=true):Aim{
     ray.setFromCamera(cursor,camera);
     const point=ray.ray.intersectPlane(plane,hit);
     let entityId:number|null=null;
     if(pickEntities){
-      const tick=snapshot?.tick??-1;
-      if(
-        !forcePick&&
-        lastPickCursorX===cursor.x&&
-        lastPickCursorY===cursor.y&&
-        lastPickCamX===camera.position.x&&
-        lastPickCamZ===camera.position.z&&
-        lastPickTick===tick
-      ){
-        entityId=lastPickedEntityId;
-      }else{
-        rayHits.length=0;
-        ray.intersectObjects(actors.children,true,rayHits);
-        entityId=pickLivingEntity(rayHits,snapshot);
-        lastPickCursorX=cursor.x;lastPickCursorY=cursor.y;
-        lastPickCamX=camera.position.x;lastPickCamZ=camera.position.z;
-        lastPickTick=tick;lastPickedEntityId=entityId;
-      }
+      actors.updateMatrixWorld(false);
+      rayHits.length=0;
+      ray.intersectObjects(actors.children,true,rayHits);
+      entityId=pickLivingEntity(rayHits,snapshot);
     }
     if(point){outPoint.x=point.x;outPoint.z=point.z;outAim.point=outPoint;}
     else outAim.point=null;
@@ -181,7 +173,7 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
     return outAim;
   }
   function aim():Aim{
-    const sampled=sampleAim(reusableAim,reusableAimPoint,true,true);
+    const sampled=sampleAim(reusableAim,reusableAimPoint,true);
     return {point:sampled.point?{x:sampled.point.x,z:sampled.point.z}:null,entityId:sampled.entityId};
   }
   function sync(next:Snapshot,id:number){
@@ -218,7 +210,7 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
     // While playing, actions share the snapshot interpolation clock. After the
     // terminal snapshot, cosmetic tails may finish without advancing simulation.
     presentation.advance(seconds,snapshot?.status==='running'?alpha:undefined);battlefield.advance(seconds,alpha);effects.draw(alpha);impacts.draw(seconds);reach.draw(seconds);
-    const playerRoot=player?resolvePlayerRoot(player.id):null;
+    const playerRoot=resolvePlayerRoot(player?player.id:null);
     if(captureView?.pose)focus.set(captureView.pose.target.x,captureView.pose.target.y,captureView.pose.target.z);
     else if(cameraMode.following && playerRoot)focus.set(playerRoot.position.x,0,playerRoot.position.z);
     else if(pointerInside){const speed=24*seconds;if(cursor.x>.88)focus.x+=speed;if(cursor.x<-.88)focus.x-=speed;if(cursor.y>.88)focus.z-=speed;if(cursor.y<-.88)focus.z+=speed;}
@@ -277,10 +269,10 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
     effectState(){return effects.inspect();},
     motionState(){return presentation.motionState();},
     targetingState(){return targeting.inspect();},
-    setTargeting(slot:AbilitySlot|null){targetingSlot=slot;if(slot===null)targeting.update(null);},
+    setTargeting(slot:AbilitySlot|null){targetingSlot=slot;if(slot===null&&targeting.root.parent===scene)targeting.update(null);},
     cameraState(){return {locked:cameraMode.locked,temporaryFollow:cameraMode.held,position:{x:camera.position.x,y:camera.position.y,z:camera.position.z}};},
     leavePointer(){pointerInside=false;},setLocked(value:boolean){cameraMode.setLocked(value);},setFocusHeld(value:boolean){cameraMode.setHeld(value);},
-    groundPoint():Vec2|null{return aim().point;},
+    groundPoint():Vec2|null{const sampled=sampleAim(reusableAim,reusableAimPoint,false);return sampled.point?{x:sampled.point.x,z:sampled.point.z}:null;},
     dispose
   };
   }catch(error){dispose();throw error;}

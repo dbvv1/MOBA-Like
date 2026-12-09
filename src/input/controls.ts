@@ -33,18 +33,30 @@ export function createControls(
   const onSkillBlocked=typeof combatTrialOrBlocked==='function'?combatTrialOrBlocked:onSkillBlockedArg;
   const abort=new AbortController();const options={signal:abort.signal};let mode:Mode=null;let enabled=true;let lastPointer:{button:number;aim:Aim;command:SimCommand|null}|null=null;
   let heldFocus:{code:string;key:string}|null=null;
-  let aimMessage:string|null=null,blockedAimSlot:AbilitySlot|null=null,receiptCommand:SimCommand|null=null,bufferedCommand:SimCommand|null=null;
+  let aimMessage:string|null=null,aimNoticeLive=false,blockedAimSlot:AbilitySlot|null=null,receiptCommand:SimCommand|null=null,bufferedCommand:SimCommand|null=null;
   let wasCastingBeforeStep=false,wasAttackingBeforeStep=false,prevRejections=0;
 
-  function withdrawText(expected:string){
-    if(say.length<2&&typeof document!=='undefined'){
-      const scope=(world.canvas as unknown as {ownerDocument?:Document}).ownerDocument??document;
-      const live=[...scope.querySelectorAll('[data-message]')].at(-1);
+  function findOwnedMessageElement():Element|null{
+    if(typeof document==='undefined')return null;
+    let node:Element|null=(world.canvas as unknown as {parentElement?:Element|null}).parentElement??null;
+    while(node){
+      const found=node.querySelector('[data-message]');
+      if(found)return found;
+      node=node.parentElement;
+    }
+    const scope=(world.canvas as unknown as {ownerDocument?:Document}).ownerDocument??document;
+    const all=scope.querySelectorAll('[data-message]');
+    return all.length===1?all[0]!:null;
+  }
+  function replaceOwnedText(nextText:string,expected:string){
+    if(say.length<2){
+      const live=findOwnedMessageElement();
       if(live&&live.textContent!==expected)return;
     }
-    say('',expected);
+    say(nextText,expected);
   }
-  function sayAim(text:string){aimMessage=text;say(text);}
+  function withdrawText(expected:string){replaceOwnedText('',expected);}
+  function sayAim(text:string,live=false){aimMessage=text;aimNoticeLive=live;say(text);}
   const keyIdentity=(key:string)=>key===' '||key==='Space'?'space':key.toLowerCase();
   function releaseFocus(){if(heldFocus){heldFocus=null;focusHold?.(false);}}
   function setMode(next:Mode){
@@ -53,8 +65,8 @@ export function createControls(
     if(next?.kind!=='cast'||next.slot!==blockedAimSlot)blockedAimSlot=null;
     // A cancelled mode cannot still promise that the next click will cast/attack-move.
     if(endedAim&&aimMessage!==null){
-      const stale=aimMessage;aimMessage=null;
-      if(combatTrial)withdrawText(stale);
+      const stale=aimMessage;aimMessage=null;aimNoticeLive=false;
+      withdrawText(stale);
     }
   }
   function clearReceipt(){
@@ -74,10 +86,46 @@ export function createControls(
   function didAttackRelease(snapshot:Snapshot,hero:HeroSnapshot,targetId:number):boolean{
     return hero.targetId===targetId||snapshot.events.some(event=>event.type==='castStarted'&&event.action==='basicAttack'&&event.heroId===hero.id&&event.targetId===targetId);
   }
+  function syncAimState(snapshot:Snapshot,hero:HeroSnapshot){
+    // Input modes and submitted orders belong to the current life and match, not to a later respawn.
+    if(!hero.alive||snapshot.status!=='running'){
+      if(mode!==null)setMode(null);
+      if(combatTrial)clearReceipt();
+      return;
+    }
+    if(mode?.kind==='cast'&&aimNoticeLive&&aimMessage!==null){
+      const def=catalog.heroes[hero.definitionId];
+      const ability=def&&catalog.abilities[def.abilities[mode.slot]];
+      if(ability){
+        const keyLabel=bindings?.label(mode.slot)??mode.slot;
+        const cooldownTicks=hero.cooldowns[mode.slot];
+        let nextMessage:string;
+        if(cooldownTicks>0){
+          blockedAimSlot=mode.slot;
+          nextMessage=`${keyLabel} ${ability.name}: cooling down (${(cooldownTicks/catalog.rules.tickRate).toFixed(1)}s)`;
+        }else if(hero.mana<ability.manaCost){
+          blockedAimSlot=mode.slot;
+          const deficit=Math.max(1,Math.ceil(ability.manaCost-hero.mana));
+          nextMessage=`${keyLabel} ${ability.name}: need ${deficit} more mana`;
+        }else if(blockedAimSlot===mode.slot){
+          blockedAimSlot=null;
+          nextMessage=`${keyLabel} ${ability.name}: left-click ${ability.targetType==='enemyUnit'?'an enemy':'the ground'}; dashed lines show requested aim, not a guaranteed cast. Esc cancels.`;
+        }else{
+          return;
+        }
+        if(nextMessage!==aimMessage){
+          const prev=aimMessage;
+          aimMessage=nextMessage;
+          replaceOwnedText(nextMessage,prev);
+        }
+      }
+    }
+  }
   function sync(issued:readonly SimCommand[]=[]){
     if(abort.signal.aborted)return;
     const {snapshot,hero}=current();
     if(!combatTrial){
+      syncAimState(snapshot,hero);
       wasCastingBeforeStep=!hero.stunned&&hero.alive&&hero.castSlot!==null;
       wasAttackingBeforeStep=!hero.stunned&&hero.alive&&hero.basicAttack!==undefined;
       prevRejections=snapshot.diagnostics.commandRejections;
@@ -171,29 +219,7 @@ export function createControls(
       }
     }
 
-    // Input modes and submitted orders belong to the current life and match, not to a later respawn.
-    if(!hero.alive||snapshot.status!=='running'){
-      if(mode!==null)setMode(null);
-      clearReceipt();
-    }else if(mode?.kind==='cast'&&blockedAimSlot===mode.slot&&aimMessage!==null){
-      const def=catalog.heroes[hero.definitionId];
-      const ability=def&&catalog.abilities[def.abilities[mode.slot]];
-      if(ability){
-        const keyLabel=bindings?.label(mode.slot)??mode.slot;
-        const cooldownTicks=hero.cooldowns[mode.slot];
-        let nextMessage:string;
-        if(cooldownTicks>0){
-          nextMessage=`${keyLabel} ${ability.name}: cooling down (${(cooldownTicks/catalog.rules.tickRate).toFixed(1)}s)`;
-        }else if(hero.mana<ability.manaCost){
-          const deficit=Math.max(1,Math.ceil(ability.manaCost-hero.mana));
-          nextMessage=`${keyLabel} ${ability.name}: need ${deficit} more mana`;
-        }else{
-          blockedAimSlot=null;
-          nextMessage=`${keyLabel} ${ability.name}: left-click ${ability.targetType==='enemyUnit'?'an enemy':'the ground'}; dashed lines show requested aim, not a guaranteed cast. Esc cancels.`;
-        }
-        if(nextMessage!==aimMessage)sayAim(nextMessage);
-      }
-    }
+    syncAimState(snapshot,hero);
     wasCastingBeforeStep=!hero.stunned&&hero.alive&&hero.castSlot!==null;
     wasAttackingBeforeStep=!hero.stunned&&hero.alive&&hero.basicAttack!==undefined;
     prevRejections=snapshot.diagnostics.commandRejections;
@@ -208,14 +234,14 @@ export function createControls(
     if(cooldownTicks>0){
       const remaining=(cooldownTicks/catalog.rules.tickRate).toFixed(1);
       if(ability.targetType==='self'){setMode(null);say(`${keyLabel} ${ability.name}: cooling down (${remaining}s)`);}
-      else{blockedAimSlot=slot;setMode({kind:'cast',slot});sayAim(`${keyLabel} ${ability.name}: cooling down (${remaining}s)`);}
+      else{blockedAimSlot=slot;setMode({kind:'cast',slot});sayAim(`${keyLabel} ${ability.name}: cooling down (${remaining}s)`,true);}
       onSkillBlocked?.('cooldown',slot);
       return;
     }
     if(hero.mana<ability.manaCost){
       const deficit=Math.max(1,Math.ceil(ability.manaCost-hero.mana));
       if(ability.targetType==='self'){setMode(null);say(`${keyLabel} ${ability.name}: need ${deficit} more mana`);}
-      else{blockedAimSlot=slot;setMode({kind:'cast',slot});sayAim(`${keyLabel} ${ability.name}: need ${deficit} more mana`);}
+      else{blockedAimSlot=slot;setMode({kind:'cast',slot});sayAim(`${keyLabel} ${ability.name}: need ${deficit} more mana`,true);}
       onSkillBlocked?.('mana',slot);
       return;
     }
@@ -228,7 +254,7 @@ export function createControls(
       setMode(null);
     }else{
       setMode({kind:'cast',slot});
-      sayAim(`${keyLabel} ${ability.name}: left-click ${ability.targetType==='enemyUnit'?'an enemy':'the ground'}; dashed lines show requested aim, not a guaranteed cast. Esc cancels.`);
+      sayAim(`${keyLabel} ${ability.name}: left-click ${ability.targetType==='enemyUnit'?'an enemy':'the ground'}; dashed lines show requested aim, not a guaranteed cast. Esc cancels.`,true);
     }
   }
   world.canvas.addEventListener('contextmenu',event=>event.preventDefault(),options);

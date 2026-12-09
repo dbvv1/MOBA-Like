@@ -75,7 +75,7 @@ describe('Module 1: targeting preview auxiliary layer, readiness diagnostics & i
     expect(cdPlan).toMatchObject({ready:false,blockedBy:'cooldown'});
     targeting.update(cdPlan);
     const cdMat=targetLine.material as THREE.LineDashedMaterial;
-    expect(cdMat.color.getHex()).toBe(0xff9636);
+    expect(cdMat.color.getHex()).toBe(0xff5c26);
     expect(cdMat.depthWrite).toBe(false);
 
     const oomPlan=targetingPlan({...hero11,mana:5},'Q',{point:{x:hero11.position.x+4,z:hero11.position.z},entityId:null},snap11,simV11.catalog)!;

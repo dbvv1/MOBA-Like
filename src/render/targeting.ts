@@ -140,11 +140,37 @@ interface LineBuffer {
 
 export function createTargeting(scene:THREE.Scene){
   const root=new THREE.Group();root.name='skill-targeting-preview';root.visible=false;scene.add(root);
-  const material=new THREE.LineDashedMaterial({color:0xf5f0ae,dashSize:.28,gapSize:.18,depthTest:false,depthWrite:false,transparent:true,opacity:.85});
-  const danger=new THREE.LineDashedMaterial({color:0xffa36f,dashSize:.28,gapSize:.18,depthTest:false,depthWrite:false,transparent:true,opacity:.85});
-  const auxMaterial=new THREE.LineDashedMaterial({color:0xe5dfa2,dashSize:.22,gapSize:.16,depthTest:false,depthWrite:false,transparent:true,opacity:.68});
-  const cooldownMaterial=new THREE.LineDashedMaterial({color:0xff9636,dashSize:.28,gapSize:.16,depthTest:false,depthWrite:false,transparent:true,opacity:.92});
-  const manaMaterial=new THREE.LineDashedMaterial({color:0x5ec8ff,dashSize:.26,gapSize:.18,depthTest:false,depthWrite:false,transparent:true,opacity:.9});
+  const material=new THREE.LineDashedMaterial({color:0xfffce0,dashSize:.32,gapSize:.16,depthTest:false,depthWrite:false,transparent:true,opacity:.98});
+  const danger=new THREE.LineDashedMaterial({color:0xffa36f,dashSize:.28,gapSize:.18,depthTest:false,depthWrite:false,transparent:true,opacity:.95});
+  const auxMaterial=new THREE.LineDashedMaterial({color:0x9ef0ff,dashSize:.24,gapSize:.14,depthTest:false,depthWrite:false,transparent:true,opacity:.92});
+  const cooldownMaterial=new THREE.LineDashedMaterial({color:0xff5c26,dashSize:.34,gapSize:.14,depthTest:false,depthWrite:false,transparent:true,opacity:.98});
+  const manaMaterial=new THREE.LineDashedMaterial({color:0x5ec8ff,dashSize:.26,gapSize:.18,depthTest:false,depthWrite:false,transparent:true,opacity:.96});
+
+  const fillReady=new THREE.MeshBasicMaterial({color:0x072433,depthTest:true,depthWrite:false,transparent:true,opacity:.68,side:THREE.DoubleSide});
+  const fillDanger=new THREE.MeshBasicMaterial({color:0x361206,depthTest:true,depthWrite:false,transparent:true,opacity:.70,side:THREE.DoubleSide});
+  const fillCooldown=new THREE.MeshBasicMaterial({color:0x5c081c,depthTest:true,depthWrite:false,transparent:true,opacity:.74,side:THREE.DoubleSide});
+  const fillMana=new THREE.MeshBasicMaterial({color:0x071a3d,depthTest:true,depthWrite:false,transparent:true,opacity:.70,side:THREE.DoubleSide});
+
+  const rangeGeom=new THREE.RingGeometry(.986,1,48);
+  rangeGeom.rotateX(-Math.PI/2);
+  const rangeFill=new THREE.Mesh(rangeGeom,fillReady);
+  rangeFill.name='aim-range-fill';rangeFill.visible=false;rangeFill.frustumCulled=false;rangeFill.renderOrder=1;
+  root.add(rangeFill);
+
+  const corridorGeom=new THREE.BufferGeometry();
+  corridorGeom.setAttribute('position',new THREE.BufferAttribute(new Float32Array([
+    -1,0,0, 1,0,0, 1,0,1,
+    -1,0,0, 1,0,1, -1,0,1,
+  ]),3));
+  const corridorFill=new THREE.Mesh(corridorGeom,fillReady);
+  corridorFill.name='aim-corridor-fill';corridorFill.visible=false;corridorFill.frustumCulled=false;corridorFill.renderOrder=1;
+  root.add(corridorFill);
+
+  const discGeom=new THREE.CircleGeometry(1,48);
+  discGeom.rotateX(-Math.PI/2);
+  const discFill=new THREE.Mesh(discGeom,fillReady);
+  discFill.name='aim-disc-fill';discFill.visible=false;discFill.frustumCulled=false;discFill.renderOrder=1;
+  root.add(discFill);
 
   function make(name:string,maxVertices=120):LineBuffer{
     const posArray=new Float32Array(maxVertices*3);
@@ -233,19 +259,31 @@ export function createTargeting(scene:THREE.Scene){
       cOutside=plan.outside;cBlocked=plan.blockedBy;cDelay=plan.delay;cPierce=plan.pierce;cSector=sector;
 
       const blockedMat=plan.blockedBy==='cooldown'?cooldownMaterial:plan.blockedBy==='mana'?manaMaterial:null;
+      const rangeFillMat=plan.blockedBy==='cooldown'?fillCooldown:plan.blockedBy==='mana'?fillMana:fillReady;
       range.line.material=blockedMat??material;
       range.reset();
       writeRing(range,plan.origin.x,plan.origin.z,plan.range,48,.09);
       range.commit();
+      if(plan.range>0){
+        rangeFill.material=rangeFillMat;
+        rangeFill.position.set(plan.origin.x,.028,plan.origin.z);
+        rangeFill.scale.set(plan.range,1,plan.range);
+        rangeFill.visible=true;
+      }else{
+        rangeFill.visible=false;
+      }
 
       target.line.visible=hasPoint;
       auxiliary.line.visible=false;
+      corridorFill.visible=false;
+      discFill.visible=false;
       if(!plan.point){
         target.reset();target.commit();
         auxiliary.reset();auxiliary.commit();
         return;
       }
 
+      const fillMat=plan.blockedBy==='cooldown'?fillCooldown:plan.blockedBy==='mana'?fillMana:plan.outside?fillDanger:fillReady;
       const p=plan.point,o=plan.origin;
       target.reset();
       auxiliary.reset();
@@ -253,6 +291,13 @@ export function createTargeting(scene:THREE.Scene){
       if(plan.kind==='direction'){
         const len=Math.max(plan.length,1e-5);
         const dx=(p.x-o.x)/len,dz=(p.z-o.z)/len,w=plan.width;
+        if(w>0){
+          corridorFill.material=fillMat;
+          corridorFill.position.set(o.x,.030,o.z);
+          corridorFill.rotation.set(0,Math.atan2(dx,dz),0);
+          corridorFill.scale.set(w,1,len);
+          corridorFill.visible=true;
+        }
         const ax=o.x-dz*w,az=o.z+dx*w,bx=o.x+dz*w,bz=o.z-dx*w;
         const cx=p.x-dz*w,cz=p.z+dx*w,ddx=p.x+dz*w,ddz=p.z-dx*w;
         // Exact 12-vertex contract for requested-target on direction skills.
@@ -298,6 +343,10 @@ export function createTargeting(scene:THREE.Scene){
         }
       }else{
         const radius=Math.max(plan.width,.15);
+        discFill.material=fillMat;
+        discFill.position.set(p.x,.030,p.z);
+        discFill.scale.set(radius,1,radius);
+        discFill.visible=true;
         // Exact 96-vertex (or 100-vertex when outside) contract for requested-target.
         writeRing(target,p.x,p.z,radius,48,.09);
         if(plan.outside){
@@ -347,10 +396,11 @@ export function createTargeting(scene:THREE.Scene){
     inspect(){
       return {
         visible:root.parent===scene&&root.visible,
-        lines:root.children.map(object=>{
-          const line=object as THREE.LineSegments;
-          return {name:line.name,visible:line.visible,vertices:line.geometry.drawRange.count};
-        }),
+        lines:[range.line,target.line,auxiliary.line].map(line=>({
+          name:line.name,
+          visible:line.visible,
+          vertices:line.geometry.drawRange.count,
+        })),
       };
     },
     dispose(){
@@ -360,11 +410,18 @@ export function createTargeting(scene:THREE.Scene){
       range.line.geometry.dispose();
       target.line.geometry.dispose();
       auxiliary.line.geometry.dispose();
+      rangeGeom.dispose();
+      corridorGeom.dispose();
+      discGeom.dispose();
       material.dispose();
       danger.dispose();
       auxMaterial.dispose();
       cooldownMaterial.dispose();
       manaMaterial.dispose();
+      fillReady.dispose();
+      fillDanger.dispose();
+      fillCooldown.dispose();
+      fillMana.dispose();
     },
   };
 }
