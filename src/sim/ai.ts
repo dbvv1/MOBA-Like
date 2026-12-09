@@ -325,7 +325,7 @@ export class HeroBot {
       e &&
       this.canUse(hero, e) &&
       dist <= e.range &&
-      !this.hasOwnZoneNear(sim, hero, target.position)
+      (e.delivery !== 'zone' || !this.hasOwnZoneNear(sim, hero, target.position))
     ) {
       if (this.rng.next() < tuning.comboChance) {
         cast = this.castAtPoint(sim, hero, e, target);
@@ -353,6 +353,26 @@ export class HeroBot {
             slot: 'W',
             targetId: null,
             direction: this.aimDirection(sim, hero, target, w),
+            point: null,
+          };
+        }
+      } else if (
+        w.effects.some((effect) => effect.type === 'shield') &&
+        heroHpRatio < 0.78 &&
+        hero.shield <= 0 &&
+        !this.nearEnemyTower(sim, hero.position)
+      ) {
+        if (this.rng.next() < tuning.comboChance) {
+          const kite =
+            dist < 3.4
+              ? normalize(sub(hero.position, target.position))
+              : this.aimDirection(sim, hero, target, w);
+          cast = {
+            type: 'cast',
+            heroId: hero.id,
+            slot: 'W',
+            targetId: null,
+            direction: kite,
             point: null,
           };
         }

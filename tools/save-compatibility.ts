@@ -16,10 +16,11 @@ export function saveSourceFingerprint(root:string):string{
 }
 
 /** Only exact, hash-equivalent source revisions may keep a previous save identity.
- * Unknown changes remain incompatible; never broadly accept an old ID at decode time.
- * The command-envelope entry is populated only after old-source replay comparison.
+ * Unknown changes (including new v11/v12 hero definitions and simulation mechanics)
+ * remain distinct build identities per docs/local-save.md; never broadly accept an
+ * old ID at decode time or auto-update this table on rule/content expansions.
  */
-const COMPATIBLE_SOURCE_REVISIONS:Readonly<Record<string,string>>=Object.freeze({
+export const COMPATIBLE_SOURCE_REVISIONS:Readonly<Record<string,string>>=Object.freeze({
   // goldAwarded is a derived per-step presentation event: loading the 0811894
   // source as a separate baseline runtime and running
   // tools/check-gold-event-compatibility.ts --ticks 3600 --seed 1 matched every
@@ -35,7 +36,9 @@ const COMPATIBLE_SOURCE_REVISIONS:Readonly<Record<string,string>>=Object.freeze(
   '89ab269c54f1d38cba633ca64eaea42b072d0953e78ead0ad02a1328b72ec16a':
     '344653383010aa1167fb3ee4fda475581cf897ff0e1b38649bd46e8151284b7f',
 });
-export function saveCompatibility(root:string):string{
-  const fingerprint=saveSourceFingerprint(root);
+export function resolveSaveCompatibility(fingerprint:string):string{
   return COMPATIBLE_SOURCE_REVISIONS[fingerprint]??fingerprint;
+}
+export function saveCompatibility(root:string):string{
+  return resolveSaveCompatibility(saveSourceFingerprint(root));
 }

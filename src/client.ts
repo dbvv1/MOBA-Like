@@ -27,7 +27,7 @@ const contentVersion=new URLSearchParams(location.search).get('commands')==='buf
 const cameraPolicy=cameraFollowPolicy(location.search);
 let activeCameraPolicy=cameraPolicy;
 const bindings=new KeyboardBindings(()=>window.localStorage);
-const heroSelection=createHeroSelection(element<HTMLSelectElement>('hero-select'),element<HTMLElement>('hero-choice-details'),getContent(contentVersion),slot=>bindings.label(slot));
+const heroSelection=createHeroSelection(element<HTMLSelectElement>('hero-select'),element<HTMLElement>('hero-choice-details'),getContent(contentVersion),slot=>bindings.label(slot),document.getElementById('opponent-select') as HTMLSelectElement|null);
 const help=element<HTMLElement>('controls-help'),settingsTrigger=element<HTMLButtonElement>('keyboard-settings');
 const refreshHelp=()=>{help.textContent=controlsHelp(bindings,activeCameraPolicy==='hold-follow-v1');heroSelection.refresh();};refreshHelp();
 let cleanup:()=>void=()=>{};let saveBeforeLeave:()=>void=()=>{};let booting=false;let bootGeneration=0;let soundEnabled=true;

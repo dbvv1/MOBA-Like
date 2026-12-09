@@ -77,6 +77,8 @@ export interface AbilityDefinition {
   duration: number;
   tickInterval: number;
   effects: readonly CombatEffect[];
+  pierce?: boolean;
+  pierceFalloff?: number;
 }
 
 export interface HeroDefinition {

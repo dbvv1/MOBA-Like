@@ -158,6 +158,9 @@ export type Entity = HeroEntity | MinionEntity | StructureEntity;
 
 export interface ProjectileEntity {
   basicAttack?: { targetId: number; damage: number; source: DamageSource };
+  pierce?: boolean;
+  pierceFalloff?: number;
+  hitEntityIds?: number[];
   id: number;
   team: TeamId;
   sourceHeroId: number;

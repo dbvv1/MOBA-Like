@@ -83,10 +83,23 @@ function makeAbilityStats(): AbilityStats {
   return { casts: 0, hitCasts: 0, heroHits: 0, damage: 0, heroDamage: 0 };
 }
 
-function makeMatchStats(catalog: ContentCatalog): MatchStats {
+function makeMatchStats(
+  catalog: ContentCatalog,
+  heroIdsByTeam?: readonly [readonly string[], readonly string[]],
+): MatchStats {
+  const activeHeroes = new Set<string>(['veyra', 'morrow']);
+  if (heroIdsByTeam) {
+    for (const team of heroIdsByTeam) {
+      for (const heroId of team) {
+        activeHeroes.add(heroId);
+      }
+    }
+  }
   const abilities: Record<string, AbilityStats> = {};
-  for (const id of Object.keys(catalog.abilities)) {
-    abilities[id] = makeAbilityStats();
+  for (const [id, ability] of Object.entries(catalog.abilities)) {
+    if (activeHeroes.has(ability.heroId)) {
+      abilities[id] = makeAbilityStats();
+    }
   }
   return {
     abilities,
@@ -185,7 +198,7 @@ export class Simulation {
       projectiles: [],
       zones: [],
       delayedAreas: [],
-      stats: makeMatchStats(this.catalog),
+      stats: makeMatchStats(this.catalog, heroIdsByTeam),
       waveNumber: 0,
       nextWaveTick: Math.max(1, Math.round(this.catalog.rules.waves.firstWaveTime * this.tickRate)),
       diagnostics: { pathFailures: 0, commandRejections: 0, rejectionReasons: {}, stuckEvents: [] },
@@ -932,6 +945,13 @@ export class Simulation {
           effects: ability.effects,
           alive: true,
           hitTarget: false,
+          ...(ability.pierce
+            ? {
+                pierce: true,
+                pierceFalloff: ability.pierceFalloff ?? 1,
+                hitEntityIds: [],
+              }
+            : {}),
         };
         this.state.projectiles.push(projectile);
         return;
@@ -947,6 +967,31 @@ export class Simulation {
           hero.path = [];
           hero.pathIndex = 0;
           hero.moveGoal = null;
+          if (ability.effects.length > 0) {
+            const selfEffects = ability.effects.filter(
+              (effect) => effect.type === 'shield' || effect.type === 'speed',
+            );
+            if (selfEffects.length > 0) {
+              this.applyEffects(hero, hero, selfEffects, ability.id, cast.id);
+            }
+            const areaEffects = ability.effects.filter(
+              (effect) => effect.type !== 'shield' && effect.type !== 'speed',
+            );
+            if (ability.radius > 0 && areaEffects.length > 0) {
+              for (const entity of this.state.entities) {
+                if (
+                  !entity.alive ||
+                  entity.team === hero.team ||
+                  (entity.kind === 'structure' && entity.invulnerable)
+                ) {
+                  continue;
+                }
+                if (distance(destination, entity.position) <= ability.radius + entity.radius) {
+                  this.applyEffects(hero, entity, areaEffects, ability.id, cast.id);
+                }
+              }
+            }
+          }
           stats.hitCasts += 1;
         } else {
           this.cancelledCast(hero, cast, 'invalidDestination');
@@ -1052,6 +1097,54 @@ export class Simulation {
       );
       const from = projectile.position;
       const to = add(from, scale(projectile.direction, stepDistance));
+      if (projectile.pierce) {
+        const hitEntityIds = projectile.hitEntityIds ?? (projectile.hitEntityIds = []);
+        const hits: { entity: Entity; t: number }[] = [];
+        for (const entity of this.state.entities) {
+          if (
+            !entity.alive ||
+            entity.team === projectile.team ||
+            (entity.kind === 'structure' && entity.invulnerable) ||
+            hitEntityIds.includes(entity.id)
+          ) {
+            continue;
+          }
+          if (distanceToSegment(entity.position, from, to) <= projectile.width + entity.radius) {
+            hits.push({ entity, t: projectPointOnSegment(entity.position, from, to) });
+          }
+        }
+        hits.sort((a, b) => a.t - b.t || a.entity.id - b.entity.id);
+        projectile.position = to;
+        projectile.remainingDistance -= stepDistance;
+        for (const { entity } of hits) {
+          if (!entity.alive || (entity.kind === 'structure' && entity.invulnerable)) {
+            continue;
+          }
+          const damageScale = hitEntityIds.length === 0 ? 1 : (projectile.pierceFalloff ?? 1);
+          hitEntityIds.push(entity.id);
+          const tracker = { hit: false, hitHero: false };
+          this.applyEffects(
+            source,
+            entity,
+            projectile.effects,
+            projectile.abilityId,
+            projectile.castId,
+            tracker,
+            damageScale,
+          );
+          if (tracker.hit && !projectile.hitTarget) {
+            const stats = this.ensureAbilityStats(projectile.abilityId);
+            stats.hitCasts += 1;
+            projectile.hitTarget = true;
+          }
+        }
+        if (projectile.remainingDistance <= 0.0001) {
+          projectile.alive = false;
+          continue;
+        }
+        survivors.push(projectile);
+        continue;
+      }
       let hit: Entity | null = null;
       let hitT = Number.POSITIVE_INFINITY;
       for (const entity of this.state.entities) {
@@ -1176,6 +1269,7 @@ export class Simulation {
     abilityId: string | null,
     _castId: number | null,
     tracker?: { hit: boolean; hitHero: boolean },
+    damageScale = 1,
   ): void {
     if (!target.alive) {
       return;
@@ -1192,8 +1286,9 @@ export class Simulation {
       }
       switch (effect.type) {
         case 'damage': {
-          const amount =
+          const baseAmount =
             effect.amount + effect.perLevel * (level - 1) + effect.attackRatio * attackDamage;
+          const amount = damageScale === 1 ? baseAmount : baseAmount * damageScale;
           const actual = this.dealDamage(source, target, amount, effect.damageType, abilityId);
           if (actual > 0 && stats) {
             stats.damage += actual;

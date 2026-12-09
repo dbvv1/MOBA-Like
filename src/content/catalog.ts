@@ -265,6 +265,20 @@ const morrowBaseStats: UnitStats = {
   cooldownRate: 0,
 };
 
+const solenBaseStats: UnitStats = {
+  maxHp: 760,
+  maxMana: 350,
+  hpRegen: 3.4,
+  manaRegen: 8.5,
+  attackDamage: 52,
+  attackRange: 5.5,
+  attackInterval: 0.9,
+  armor: 18,
+  magicResist: 26,
+  moveSpeed: 6.9,
+  cooldownRate: 0,
+};
+
 function damageAbility(
   id: string,
   heroId: string,
@@ -294,6 +308,8 @@ function damageAbility(
     delay: values.delay ?? 0,
     duration: values.duration ?? 0,
     tickInterval: values.tickInterval ?? 0,
+    ...(values.pierce !== undefined ? { pierce: values.pierce } : {}),
+    ...(values.pierceFalloff !== undefined ? { pierceFalloff: values.pierceFalloff } : {}),
     effects: [
       ...(values.effects ?? []),
       {
@@ -542,6 +558,125 @@ const morrowR: AbilityDefinition = {
   ],
 };
 
+const solenQ = damageAbility(
+  'solen.q',
+  'solen',
+  'Q',
+  'Solar Lance',
+  'Fire a piercing lance of solar light that slows and damages enemies in a line, dealing reduced damage past the first target.',
+  'direction',
+  'projectile',
+  {
+    castTime: 0.15,
+    cooldown: 4.8,
+    manaCost: 42,
+    range: 11.2,
+    width: 1.05,
+    projectileSpeed: 24,
+    maxDistance: 11.2,
+    pierce: true,
+    pierceFalloff: 0.65,
+    damage: 54,
+    perLevel: 5.5,
+    attackRatio: 0.5,
+    effects: [{ type: 'slow', percent: 0.22, duration: 1.1 }],
+  },
+);
+
+const solenW: AbilityDefinition = {
+  id: 'solen.w',
+  heroId: 'solen',
+  slot: 'W',
+  name: 'Astral Surge',
+  description: 'Surge forward in a chosen direction, gaining an astral shield with brief haste and releasing a light pulse on arrival.',
+  targetType: 'direction',
+  delivery: 'dash',
+  castTime: 0,
+  cooldown: 10.5,
+  manaCost: 45,
+  range: 0,
+  radius: 2.2,
+  width: 0,
+  projectileSpeed: 0,
+  maxDistance: 5.2,
+  delay: 0,
+  duration: 0,
+  tickInterval: 0,
+  effects: [
+    { type: 'shield', amount: 75, perLevel: 12, maxHpRatio: 0.12, duration: 2.8 },
+    { type: 'speed', percent: 0.18, duration: 1.6 },
+    {
+      type: 'damage',
+      amount: 34,
+      perLevel: 4,
+      attackRatio: 0.3,
+      damageType: 'magic',
+    },
+  ],
+};
+
+const solenE: AbilityDefinition = {
+  id: 'solen.e',
+  heroId: 'solen',
+  slot: 'E',
+  name: 'Singularity Seal',
+  description: 'Inscribe a collapsing astral seal that detonates after a short delay, damaging and stunning enemies caught inside.',
+  targetType: 'point',
+  delivery: 'delayedArea',
+  castTime: 0.15,
+  cooldown: 11.5,
+  manaCost: 58,
+  range: 9.2,
+  radius: 2.8,
+  width: 0,
+  projectileSpeed: 0,
+  maxDistance: 0,
+  delay: 0.55,
+  duration: 0,
+  tickInterval: 0,
+  effects: [
+    {
+      type: 'damage',
+      amount: 68,
+      perLevel: 6.5,
+      attackRatio: 0.45,
+      damageType: 'magic',
+    },
+    { type: 'stun', duration: 0.95 },
+  ],
+};
+
+const solenR: AbilityDefinition = {
+  id: 'solen.r',
+  heroId: 'solen',
+  slot: 'R',
+  name: 'Eclipse Bastion',
+  description: 'Manifest a pulsing eclipse bastion for 3.5 seconds that repeatedly damages and heavily slows enemies inside.',
+  targetType: 'point',
+  delivery: 'zone',
+  castTime: 0.25,
+  cooldown: 52,
+  manaCost: 100,
+  range: 10.5,
+  radius: 3.6,
+  width: 0,
+  projectileSpeed: 0,
+  maxDistance: 0,
+  delay: 0,
+  duration: 3.5,
+  tickInterval: 0.5,
+  effects: [
+    {
+      type: 'damage',
+      amount: 22,
+      perLevel: 2.4,
+      attackRatio: 0.16,
+      damageType: 'magic',
+    },
+    { type: 'slow', percent: 0.35, duration: 0.75 },
+  ],
+};
+
 const veyra = (q: AbilityDefinition): HeroDefinition => ({
   id: 'veyra',
   name: 'Veyra',
@@ -574,6 +709,22 @@ const morrow: HeroDefinition = {
   itemBuild: ['warden_plate', 'sunsteel_blade', 'wayfarer_boots'],
 };
 
+const solen: HeroDefinition = {
+  id: 'solen',
+  name: 'Solen',
+  title: 'the Astral Warder',
+  baseStats: solenBaseStats,
+  growth: {
+    maxHp: 84,
+    maxMana: 30,
+    attackDamage: 4.4,
+    armor: 2.5,
+    magicResist: 1.4,
+  },
+  abilities: { Q: solenQ.id, W: solenW.id, E: solenE.id, R: solenR.id },
+  itemBuild: ['wayfarer_boots', 'sunsteel_blade', 'warden_plate'],
+};
+
 function catalog(version: ContentVersion): ContentCatalog {
   if (version === 1) {
     return {
@@ -597,7 +748,7 @@ function catalog(version: ContentVersion): ContentCatalog {
   if (version === 2 || version === 7 || version === 8 || version === 9 || version === 10 || version === 11 || version === 12) {
     return {
       version,
-      heroes: { veyra: veyra(veyraQProjectile), morrow },
+      heroes: version >= 11 ? { veyra: veyra(veyraQProjectile), morrow, solen } : { veyra: veyra(veyraQProjectile), morrow },
       abilities: {
         [veyraQProjectile.id]: veyraQProjectile,
         [veyraW.id]: veyraW,
@@ -607,12 +758,24 @@ function catalog(version: ContentVersion): ContentCatalog {
         [morrowW.id]: morrowW,
         [morrowE.id]: morrowE,
         [morrowR.id]: morrowR,
+        ...(version >= 11
+          ? {
+              [solenQ.id]: solenQ,
+              [solenW.id]: solenW,
+              [solenE.id]: solenE,
+              [solenR.id]: solenR,
+            }
+          : {}),
       },
       items,
       minions,
       map,
       ...(version >= 11 ? { basicAttacks: {
-        heroes: { veyra: { windupFraction: .25, projectileSpeed: 18 }, morrow: { windupFraction: .3, projectileSpeed: 18 } },
+        heroes: {
+          veyra: { windupFraction: .25, projectileSpeed: 18 },
+          morrow: { windupFraction: .3, projectileSpeed: 18 },
+          solen: { windupFraction: .26, projectileSpeed: 19 },
+        },
         minions: { melee: { windupFraction: .3, projectileSpeed: 0 }, ranged: { windupFraction: .3, projectileSpeed: 16 }, siege: { windupFraction: .3, projectileSpeed: 16 } },
         structures: { windupFraction: .25, projectileSpeed: 22 },
       } } : {}),
