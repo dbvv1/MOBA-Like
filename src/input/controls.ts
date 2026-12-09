@@ -33,7 +33,7 @@ export function createControls(
   const onSkillBlocked=typeof combatTrialOrBlocked==='function'?combatTrialOrBlocked:onSkillBlockedArg;
   const abort=new AbortController();const options={signal:abort.signal};let mode:Mode=null;let enabled=true;let lastPointer:{button:number;aim:Aim;command:SimCommand|null}|null=null;
   let heldFocus:{code:string;key:string}|null=null;
-  let aimMessage:string|null=null,receiptCommand:SimCommand|null=null,bufferedCommand:SimCommand|null=null;
+  let aimMessage:string|null=null,blockedAimSlot:AbilitySlot|null=null,receiptCommand:SimCommand|null=null,bufferedCommand:SimCommand|null=null;
   let wasCastingBeforeStep=false,wasAttackingBeforeStep=false,prevRejections=0;
 
   function withdrawText(expected:string){
@@ -50,6 +50,7 @@ export function createControls(
   function setMode(next:Mode){
     const endedAim=mode!==null&&next===null;
     mode=next;world.setTargeting(next?.kind==='cast'?next.slot:null);
+    if(next?.kind!=='cast'||next.slot!==blockedAimSlot)blockedAimSlot=null;
     // A cancelled mode cannot still promise that the next click will cast/attack-move.
     if(endedAim&&aimMessage!==null){
       const stale=aimMessage;aimMessage=null;
@@ -174,6 +175,24 @@ export function createControls(
     if(!hero.alive||snapshot.status!=='running'){
       if(mode!==null)setMode(null);
       clearReceipt();
+    }else if(mode?.kind==='cast'&&blockedAimSlot===mode.slot&&aimMessage!==null){
+      const def=catalog.heroes[hero.definitionId];
+      const ability=def&&catalog.abilities[def.abilities[mode.slot]];
+      if(ability){
+        const keyLabel=bindings?.label(mode.slot)??mode.slot;
+        const cooldownTicks=hero.cooldowns[mode.slot];
+        let nextMessage:string;
+        if(cooldownTicks>0){
+          nextMessage=`${keyLabel} ${ability.name}: cooling down (${(cooldownTicks/catalog.rules.tickRate).toFixed(1)}s)`;
+        }else if(hero.mana<ability.manaCost){
+          const deficit=Math.max(1,Math.ceil(ability.manaCost-hero.mana));
+          nextMessage=`${keyLabel} ${ability.name}: need ${deficit} more mana`;
+        }else{
+          blockedAimSlot=null;
+          nextMessage=`${keyLabel} ${ability.name}: left-click ${ability.targetType==='enemyUnit'?'an enemy':'the ground'}; dashed lines show requested aim, not a guaranteed cast. Esc cancels.`;
+        }
+        if(nextMessage!==aimMessage)sayAim(nextMessage);
+      }
     }
     wasCastingBeforeStep=!hero.stunned&&hero.alive&&hero.castSlot!==null;
     wasAttackingBeforeStep=!hero.stunned&&hero.alive&&hero.basicAttack!==undefined;
@@ -189,14 +208,14 @@ export function createControls(
     if(cooldownTicks>0){
       const remaining=(cooldownTicks/catalog.rules.tickRate).toFixed(1);
       if(ability.targetType==='self'){setMode(null);say(`${keyLabel} ${ability.name}: cooling down (${remaining}s)`);}
-      else{setMode({kind:'cast',slot});sayAim(`${keyLabel} ${ability.name}: cooling down (${remaining}s)`);}
+      else{blockedAimSlot=slot;setMode({kind:'cast',slot});sayAim(`${keyLabel} ${ability.name}: cooling down (${remaining}s)`);}
       onSkillBlocked?.('cooldown',slot);
       return;
     }
     if(hero.mana<ability.manaCost){
       const deficit=Math.max(1,Math.ceil(ability.manaCost-hero.mana));
       if(ability.targetType==='self'){setMode(null);say(`${keyLabel} ${ability.name}: need ${deficit} more mana`);}
-      else{setMode({kind:'cast',slot});sayAim(`${keyLabel} ${ability.name}: need ${deficit} more mana`);}
+      else{blockedAimSlot=slot;setMode({kind:'cast',slot});sayAim(`${keyLabel} ${ability.name}: need ${deficit} more mana`);}
       onSkillBlocked?.('mana',slot);
       return;
     }

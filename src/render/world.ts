@@ -140,19 +140,48 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
     kind:'direction',delivery:'projectile',origin:{x:0,z:0},range:0,point:null,
     width:0,length:0,outside:false,ready:true,blockedBy:null,delay:0,pierce:false,
   };
-  function sampleAim(outAim:Aim,outPoint:Vec2):Aim{
+  let cachedPlayerId:number|null=null;
+  let cachedPlayerRoot:THREE.Object3D|null=null;
+  let lastPickCursorX=Number.NaN,lastPickCursorY=Number.NaN,lastPickCamX=Number.NaN,lastPickCamZ=Number.NaN,lastPickTick=-1;
+  let lastPickedEntityId:number|null=null;
+  function resolvePlayerRoot(id:number|null):THREE.Object3D|null{
+    if(id===null){cachedPlayerId=null;cachedPlayerRoot=null;return null;}
+    if(cachedPlayerId===id&&cachedPlayerRoot&&cachedPlayerRoot.parent!==null)return cachedPlayerRoot;
+    cachedPlayerId=id;
+    cachedPlayerRoot=presentation.root.getObjectByName(`hero-${id}`)??null;
+    return cachedPlayerRoot;
+  }
+  function sampleAim(outAim:Aim,outPoint:Vec2,pickEntities=true,forcePick=false):Aim{
     ray.setFromCamera(cursor,camera);
     const point=ray.ray.intersectPlane(plane,hit);
-    rayHits.length=0;
-    ray.intersectObjects(actors.children,true,rayHits);
-    const entityId=pickLivingEntity(rayHits,snapshot);
+    let entityId:number|null=null;
+    if(pickEntities){
+      const tick=snapshot?.tick??-1;
+      if(
+        !forcePick&&
+        lastPickCursorX===cursor.x&&
+        lastPickCursorY===cursor.y&&
+        lastPickCamX===camera.position.x&&
+        lastPickCamZ===camera.position.z&&
+        lastPickTick===tick
+      ){
+        entityId=lastPickedEntityId;
+      }else{
+        rayHits.length=0;
+        ray.intersectObjects(actors.children,true,rayHits);
+        entityId=pickLivingEntity(rayHits,snapshot);
+        lastPickCursorX=cursor.x;lastPickCursorY=cursor.y;
+        lastPickCamX=camera.position.x;lastPickCamZ=camera.position.z;
+        lastPickTick=tick;lastPickedEntityId=entityId;
+      }
+    }
     if(point){outPoint.x=point.x;outPoint.z=point.z;outAim.point=outPoint;}
     else outAim.point=null;
     outAim.entityId=entityId;
     return outAim;
   }
   function aim():Aim{
-    const sampled=sampleAim(reusableAim,reusableAimPoint);
+    const sampled=sampleAim(reusableAim,reusableAimPoint,true,true);
     return {point:sampled.point?{x:sampled.point.x,z:sampled.point.z}:null,entityId:sampled.entityId};
   }
   function sync(next:Snapshot,id:number){
@@ -189,7 +218,7 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
     // While playing, actions share the snapshot interpolation clock. After the
     // terminal snapshot, cosmetic tails may finish without advancing simulation.
     presentation.advance(seconds,snapshot?.status==='running'?alpha:undefined);battlefield.advance(seconds,alpha);effects.draw(alpha);impacts.draw(seconds);reach.draw(seconds);
-    const playerRoot=player?presentation.root.getObjectByName(`hero-${player.id}`):null;
+    const playerRoot=player?resolvePlayerRoot(player.id):null;
     if(captureView?.pose)focus.set(captureView.pose.target.x,captureView.pose.target.y,captureView.pose.target.z);
     else if(cameraMode.following && playerRoot)focus.set(playerRoot.position.x,0,playerRoot.position.z);
     else if(pointerInside){const speed=24*seconds;if(cursor.x>.88)focus.x+=speed;if(cursor.x<-.88)focus.x-=speed;if(cursor.y>.88)focus.z-=speed;if(cursor.y<-.88)focus.z+=speed;}
@@ -207,7 +236,14 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
       facingIndicator.rotation.y=facingCurrentYaw;
     }
     health.draw(camera);controls.draw();
-    targeting.update(player&&snapshot&&pointerInside&&targetingSlot?targetingPlan(player,targetingSlot,sampleAim(reusableAim,reusableAimPoint),snapshot,catalog,reusablePlan,reusablePlanPoint):null);
+    if(player&&snapshot&&pointerInside&&targetingSlot){
+      const heroDef=catalog.heroes[player.definitionId];
+      const ability=heroDef?catalog.abilities[heroDef.abilities[targetingSlot]]:undefined;
+      const needsEntityPick=ability?.targetType==='enemyUnit';
+      targeting.update(targetingPlan(player,targetingSlot,sampleAim(reusableAim,reusableAimPoint,needsEntityPick),snapshot,catalog,reusablePlan,reusablePlanPoint));
+    }else{
+      targeting.update(null);
+    }
     placeSun();
     if(render)renderScene();
   }

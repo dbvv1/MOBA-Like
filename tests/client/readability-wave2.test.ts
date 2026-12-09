@@ -75,14 +75,14 @@ describe('Module 1: targeting preview auxiliary layer, readiness diagnostics & i
     expect(cdPlan).toMatchObject({ready:false,blockedBy:'cooldown'});
     targeting.update(cdPlan);
     const cdMat=targetLine.material as THREE.LineDashedMaterial;
-    expect(cdMat.color.getHex()).toBe(0xc89b54);
+    expect(cdMat.color.getHex()).toBe(0xff9636);
     expect(cdMat.depthWrite).toBe(false);
 
     const oomPlan=targetingPlan({...hero11,mana:5},'Q',{point:{x:hero11.position.x+4,z:hero11.position.z},entityId:null},snap11,simV11.catalog)!;
     expect(oomPlan).toMatchObject({ready:false,blockedBy:'mana'});
     targeting.update(oomPlan);
     const oomMat=targetLine.material as THREE.LineDashedMaterial;
-    expect(oomMat.color.getHex()).toBe(0x6ea8c9);
+    expect(oomMat.color.getHex()).toBe(0x5ec8ff);
     expect(oomMat.depthWrite).toBe(false);
 
     // Dispose cleans up all geometries and materials once.
@@ -131,6 +131,15 @@ describe('Module 1: targeting preview auxiliary layer, readiness diagnostics & i
     expect(messages.at(-1)).toBe('Q Rift Lancet: cooling down (2.1s)');
     expect(blocked.at(-1)).toEqual({reason:'cooldown',slot:'Q'});
     expect(world.setTargeting).toHaveBeenLastCalledWith('Q');
+
+    // Live cooldown sync keeps the blocked aim message aligned with HUD countdown and transitions to ready aim at 0.
+    heroState={...heroState,cooldowns:{...heroState.cooldowns,Q:24}};
+    controls.sync();
+    expect(messages.at(-1)).toBe('Q Rift Lancet: cooling down (0.8s)');
+    heroState={...heroState,cooldowns:{...heroState.cooldowns,Q:0},mana:100};
+    controls.sync();
+    expect(messages.at(-1)).toContain('Q Rift Lancet: left-click');
+    heroState={...heroState,cooldowns:{...heroState.cooldowns,Q:63},mana:40};
 
     // E Cinder Bloom costs 55 mana; hero has 40 -> needs 15 more mana.
     window.dispatchEvent(new KeyboardEvent('keydown',{key:'e',bubbles:true,cancelable:true}));
@@ -240,6 +249,12 @@ describe('Module 2: player facing arrow, overhead health/shield/mana/windup bars
     expect(r1).toBe(reusablePlan);
     expect(r1?.origin).toBe(reusableOrigin);
     expect(r1?.point).toBe(reusablePoint);
+
+    // Production world.ts draw() hot path caches playerRoot and skips actor raycasting for non-unit-targeted abilities.
+    const worldSrc=readFileSync('src/render/world.ts','utf8');
+    expect(worldSrc).toContain('function resolvePlayerRoot(');
+    expect(worldSrc).not.toContain('presentation.root.getObjectByName(`hero-${player.id}`)');
+    expect(worldSrc).toContain("const needsEntityPick=ability?.targetType==='enemyUnit';");
 
     freshBars1.dispose();
     restoredBars.dispose();

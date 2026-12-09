@@ -35,8 +35,8 @@ export function createHud(root:HTMLElement,catalog:ContentCatalog,onSkill:(slot:
   const itemButtons=new Map<string,HTMLButtonElement>();
   for(const item of Object.values(catalog.items)){
     const button=document.createElement('button');button.type='button';
-    const icon=equipmentIconUrl(item.id,'dark');
-    if(icon){const img=document.createElement('img');img.src=icon;img.alt='';img.width=18;img.height=18;button.append(img);}
+    const icon=equipmentIconUrl(item.id,'bright');
+    if(icon){const img=document.createElement('img');img.src=icon;img.alt='';img.width=28;img.height=28;button.append(img);}
     const span=document.createElement('span');span.textContent=`${item.name} · ${item.cost}g`;button.append(span);
     button.addEventListener('click',()=>onBuy(item.id),{signal:abort.signal});shop.append(button);itemButtons.set(item.id,button);
   }

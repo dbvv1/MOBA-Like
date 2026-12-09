@@ -143,8 +143,8 @@ export function createTargeting(scene:THREE.Scene){
   const material=new THREE.LineDashedMaterial({color:0xf5f0ae,dashSize:.28,gapSize:.18,depthTest:false,depthWrite:false,transparent:true,opacity:.85});
   const danger=new THREE.LineDashedMaterial({color:0xffa36f,dashSize:.28,gapSize:.18,depthTest:false,depthWrite:false,transparent:true,opacity:.85});
   const auxMaterial=new THREE.LineDashedMaterial({color:0xe5dfa2,dashSize:.22,gapSize:.16,depthTest:false,depthWrite:false,transparent:true,opacity:.68});
-  const cooldownMaterial=new THREE.LineDashedMaterial({color:0xc89b54,dashSize:.22,gapSize:.24,depthTest:false,depthWrite:false,transparent:true,opacity:.64});
-  const manaMaterial=new THREE.LineDashedMaterial({color:0x6ea8c9,dashSize:.2,gapSize:.26,depthTest:false,depthWrite:false,transparent:true,opacity:.66});
+  const cooldownMaterial=new THREE.LineDashedMaterial({color:0xff9636,dashSize:.28,gapSize:.16,depthTest:false,depthWrite:false,transparent:true,opacity:.92});
+  const manaMaterial=new THREE.LineDashedMaterial({color:0x5ec8ff,dashSize:.26,gapSize:.18,depthTest:false,depthWrite:false,transparent:true,opacity:.9});
 
   function make(name:string,maxVertices=120):LineBuffer{
     const posArray=new Float32Array(maxVertices*3);
