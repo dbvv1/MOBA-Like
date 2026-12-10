@@ -61,7 +61,8 @@ export function decodeMatchSave(raw:string,compatibilityId:string):MatchSave {
   if(!exact(recipe,['seed','contentVersion','heroIdsByTeam','maxMatchSeconds','botSeed','botDifficulty'])||!integer(recipe.seed,0,0xffffffff)||!integer(recipe.botSeed,0,0xffffffff)||!CONTENT_VERSIONS.includes(recipe.contentVersion as ContentVersion)||typeof recipe.botDifficulty!=='string'||!['low','normal','high'].includes(recipe.botDifficulty)||!integer(recipe.maxMatchSeconds,1,1200))return fail();
   const catalog=getContent(recipe.contentVersion as ContentVersion);
   const teamSize=Array.isArray(recipe.heroIdsByTeam)&&Array.isArray(recipe.heroIdsByTeam[0])?recipe.heroIdsByTeam[0].length:0;
-  if(value.tick>=recipe.maxMatchSeconds*catalog.rules.tickRate||!Array.isArray(recipe.heroIdsByTeam)||recipe.heroIdsByTeam.length!==2||teamSize<1||teamSize>3||!recipe.heroIdsByTeam.every(team=>Array.isArray(team)&&team.length===teamSize&&team.every(id=>typeof id==='string'&&Object.hasOwn(catalog.heroes,id))))return fail();
+  const validTeamSize=teamSize===1||teamSize===2||teamSize===3||teamSize===5;
+  if(value.tick>=recipe.maxMatchSeconds*catalog.rules.tickRate||!Array.isArray(recipe.heroIdsByTeam)||recipe.heroIdsByTeam.length!==2||!validTeamSize||!recipe.heroIdsByTeam.every(team=>Array.isArray(team)&&team.length===teamSize&&team.every(id=>typeof id==='string'&&Object.hasOwn(catalog.heroes,id))))return fail();
   let lastTick=0,count=0;
   for(const frame of value.inputs){
     if(!record(frame)||!exact(frame,['tick','commands'])||!integer(frame.tick,lastTick+1,value.tick)||!Array.isArray(frame.commands)||frame.commands.length<1||frame.commands.length>32||!frame.commands.every(validCommand))return fail();
@@ -84,8 +85,9 @@ export class LocalMatch {
   constructor(recipe:MatchRecipe,navigation:Navigation,readonly compatibilityId:string){
     this.recipe=structuredClone(recipe);
     const heroesPerTeam=this.recipe.heroIdsByTeam[0]?.length??0;
-    if(heroesPerTeam<1||heroesPerTeam>3||this.recipe.heroIdsByTeam[1]?.length!==heroesPerTeam){
-      throw new SaveError('invalid','Local match requires symmetric 1v1, 2v2, or 3v3 hero rosters.');
+    const validTeamSize=heroesPerTeam===1||heroesPerTeam===2||heroesPerTeam===3||heroesPerTeam===5;
+    if(!validTeamSize||this.recipe.heroIdsByTeam[1]?.length!==heroesPerTeam){
+      throw new SaveError('invalid','Local match requires symmetric 1v1, 2v2, 3v3, or 5v5 hero rosters.');
     }
     this.simulation=new Simulation({...this.recipe,navigation,heroesPerTeam});
     const hero=this.simulation.getHero(0,0);

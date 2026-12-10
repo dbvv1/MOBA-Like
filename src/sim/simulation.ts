@@ -497,15 +497,29 @@ export class Simulation {
     }
   }
 
+  private heroSpawnPoint(team: TeamId, slotIndex: number): Vec2 {
+    const preset = this.catalog.map.heroSpawns[team][slotIndex];
+    if (preset) {
+      return preset;
+    }
+    const sign = team === 0 ? 1 : -1;
+    if (slotIndex === 3) {
+      return { x: -96 * sign, z: -3.8 * sign };
+    }
+    if (slotIndex === 4) {
+      return { x: -92 * sign, z: -0.3 * sign };
+    }
+    const base = this.catalog.map.heroSpawns[team][0] ?? { x: -94 * sign, z: 0 };
+    const laneOffset = ((slotIndex % 5) - 2) * 1.9 * sign;
+    return { x: base.x + 2 * sign, z: clamp(laneOffset, -4.5, 4.5) };
+  }
+
   private createHero(team: TeamId, slotIndex: number, heroId: string): void {
     const def = this.catalog.heroes[heroId];
     if (!def) {
       throw new Error(`unknown hero definition: ${heroId}`);
     }
-    const spawn = this.catalog.map.heroSpawns[team][slotIndex] ?? {
-      x: this.catalog.map.heroSpawns[team][0]?.x ?? 0,
-      z: 0,
-    };
+    const spawn = this.heroSpawnPoint(team, slotIndex);
     const stats = this.computeHeroStats(def.id, 1, []);
     const entity: HeroEntity = {
       id: this.state.nextEntityId++,
@@ -2192,9 +2206,7 @@ export class Simulation {
       ) {
         continue;
       }
-      const spawn =
-        this.catalog.map.heroSpawns[entity.team][entity.slotIndex] ??
-        this.catalog.map.heroSpawns[entity.team][0] ?? { x: 0, z: 0 };
+      const spawn = this.heroSpawnPoint(entity.team, entity.slotIndex);
       entity.alive = true;
       entity.position = this.navigation.closestPoint(spawn) ?? copyVec(spawn);
       entity.facing = { x: entity.team === 0 ? 1 : -1, z: 0 };

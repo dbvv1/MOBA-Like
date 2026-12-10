@@ -111,10 +111,11 @@ export function createSquadBar(
 
   window.addEventListener('keydown',event=>{
     if(bar.hidden||event.altKey||event.ctrlKey||event.metaKey)return;
-    if(event.key!=='F2'&&event.key!=='F3')return;
+    const fMatch=/^F([2-5])$/.exec(event.key);
+    if(!fMatch)return;
     if(isInteractiveInputFocused())return;
-    const idx=event.key==='F2'?0:1;
-    if(idx<cards.length&&!cards[idx]!.card.hidden){
+    const idx=Number(fMatch[1])-2;
+    if(idx>=0&&idx<cards.length&&!cards[idx]!.card.hidden){
       event.preventDefault();
       focusIndex(idx);
     }
@@ -131,9 +132,11 @@ export function createSquadBar(
 
     if(allies.length===0){
       bar.hidden=true;
+      bar.dataset['compact']='false';
       return;
     }
     bar.hidden=false;
+    bar.dataset['compact']=allies.length>=3?'true':'false';
 
     for(let i=0;i<allies.length;i++){
       const ally=allies[i]!;

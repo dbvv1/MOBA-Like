@@ -347,6 +347,7 @@ export function createScoreboard(
     const result=matchResult(snapshot,playerTeam);
     const outcome=!result?'running':result.label==='VICTORY'?'victory':result.label==='DEFEAT'?'defeat':'draw';
     panel.dataset['outcome']=outcome;
+    panel.dataset['compact']=snapshot.heroes.length>6?'true':'false';
 
     const clockText=formatClock(snapshot.timeSeconds);
     if(result){

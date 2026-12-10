@@ -1513,6 +1513,14 @@ export class HeroBot {
   private formationOffset(sim: Simulation, hero: HeroEntity): { dx: number; dz: number } {
     if (sim.config.heroesPerTeam <= 1) return { dx: 0, dz: 0 };
     const forwardSign = this.team === 0 ? 1 : -1;
+    if (sim.config.heroesPerTeam > 3) {
+      const slotMod = hero.slotIndex % 5;
+      const laneBands = [0, -1.45, 1.45, -2.9, 2.9] as const;
+      const dz = laneBands[slotMod]! * forwardSign;
+      const baseDx = (hero.stats.attackRange < 3.5 ? 1.05 : -0.65) * forwardSign;
+      const staggerDx = slotMod >= 3 ? -0.45 * forwardSign : 0;
+      return { dx: baseDx + staggerDx, dz };
+    }
     const dx = (hero.stats.attackRange < 3.5 ? 0.85 : -0.55) * forwardSign;
     const slotMod = hero.slotIndex % 3;
     const dz = slotMod === 0 ? 0 : slotMod === 1 ? (this.team === 0 ? -2.1 : 2.1) : (this.team === 0 ? 2.1 : -2.1);

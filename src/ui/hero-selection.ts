@@ -1,6 +1,6 @@
 import type {AbilitySlot,ContentCatalog} from '../content/types.js';
 
-export type TeamSize=1|2|3;
+export type TeamSize=1|2|3|5;
 
 const COMPANION_PRIORITY=['kael','morrow','veyra','solen'] as const;
 
@@ -29,7 +29,7 @@ export function heroChoices(catalog:ContentCatalog,label:(slot:AbilitySlot)=>str
 export function matchHeroes(catalog:ContentCatalog,playerId:string,opponentId='veyra',teamSize:TeamSize=1):[string[],string[]]{
   if(!Object.hasOwn(catalog.heroes,playerId))throw new Error(`Unknown player hero: ${playerId}`);
   if(!Object.hasOwn(catalog.heroes,opponentId))throw new Error(`Unknown opponent hero: ${opponentId}`);
-  if(teamSize!==1&&teamSize!==2&&teamSize!==3)throw new Error(`Unsupported team size: ${String(teamSize)}`);
+  if(teamSize!==1&&teamSize!==2&&teamSize!==3&&teamSize!==5)throw new Error(`Unsupported team size: ${String(teamSize)}`);
   return [
     fillSquad(catalog,playerId,teamSize,COMPANION_PRIORITY),
     fillSquad(catalog,opponentId,teamSize,COMPANION_PRIORITY),
@@ -56,13 +56,14 @@ export function createHeroSelection(
       {value:'1',label:'1v1 Duel'},
       {value:'2',label:'2v2 Skirmish'},
       {value:'3',label:'3v3 Brawl'},
+      {value:'5',label:'5v5 ARAM'},
     ];
     modeSelect.replaceChildren(...modes.map(m=>{const opt=document.createElement('option');opt.value=m.value;opt.textContent=m.label;return opt;}));
     modeSelect.value='1';
   }
   const readSize=():TeamSize=>{
     const raw=Number(modeSelect?.value??'1');
-    return raw===2?2:raw===3?3:1;
+    return raw===2?2:raw===3?3:raw===5?5:1;
   };
   const update=()=>{
     const choices=heroChoices(catalog,label);

@@ -88,6 +88,19 @@
 .sb-actions{display:flex;gap:8px}
 .sb-actions[hidden]{display:none}
 .sb-play-again{background:#33594b;border-color:#e5c887;color:#fff7df;font-weight:600}
+.tactical-scoreboard[data-compact=true]{top:82px;max-height:calc(100vh - 332px);padding:10px 14px}
+.tactical-scoreboard[data-compact=true] .sb-header{padding-bottom:7px}
+.tactical-scoreboard[data-compact=true] .sb-teams{gap:9px;margin:8px 0}
+.tactical-scoreboard[data-compact=true] .sb-team-card{padding:8px 9px}
+.tactical-scoreboard[data-compact=true] .sb-team-head{margin-bottom:6px}
+.tactical-scoreboard[data-compact=true] .sb-roster{gap:4px;margin-bottom:7px}
+.tactical-scoreboard[data-compact=true] .sb-hero-row{padding:5px 8px;gap:4px}
+.tactical-scoreboard[data-compact=true] .sb-hero-name-line strong{font-size:12px}
+.tactical-scoreboard[data-compact=true] .sb-hero-title{display:none}
+.tactical-scoreboard[data-compact=true] .sb-item-slot{width:22px;height:22px}
+.tactical-scoreboard[data-compact=true] .sb-item-slot img{width:18px;height:18px}
+.tactical-scoreboard[data-compact=true] .sb-fort-chip{padding:3px 6px}
+.tactical-scoreboard[data-compact=true] .sb-footer{padding-top:6px}
 @media(max-width:820px){.scoreboard-pill{display:none}.sb-teams{grid-template-columns:minmax(0,1fr)}.tactical-scoreboard{top:72px;max-height:calc(100vh - 200px)}}
 /* Zero-GC 3D-Projected Floating Combat Numbers & Gold Popups */
 .combat-popups-layer{position:fixed;inset:0;z-index:8;pointer-events:none;overflow:hidden}
@@ -98,9 +111,15 @@
 .combat-popup[data-kind=gold]{font-size:13px;color:#ffe694;background:#172419db;border:1px solid #ebd07aa8;box-shadow:0 2px 10px #0008}
 .combat-popup[data-kind=shield]{font-size:12px;color:#93f2ff;background:#08202ad6;border:1px solid #6ce7ff99}
 .combat-popup[data-kind=taken]{font-size:13px;color:#ff9b8a;background:#240c0cd6;border:1px solid #ff7d6b88}
-/* Allied Squad Status & F2/F3 Quick-Focus Bar (2v2 & 3v3 Team Brawl) */
+/* Allied Squad Status & F2-F5 Quick-Focus Bar (2v2, 3v3 & 5v5 ARAM) */
 .squad-bar{position:fixed;left:18px;top:220px;z-index:10;display:flex;flex-direction:column;gap:7px;pointer-events:auto}
 .squad-bar[hidden],.squad-bar[data-capture=true]{display:none}
+.squad-bar[data-compact=true]{top:220px;gap:5px}
+.squad-bar[data-compact=true] .squad-ally-card{width:154px;padding:5px 8px;gap:3px}
+.squad-bar[data-compact=true] .squad-ally-name{font-size:11px}
+.squad-bar[data-compact=true] .squad-mini-bar{height:5px}
+.squad-bar[data-compact=true] .squad-mana{height:3px}
+.squad-bar[data-compact=true] .squad-ally-state{font-size:9px}
 .squad-ally-card{width:162px;padding:7px 9px;border-radius:8px;text-align:left;background:linear-gradient(145deg,#132e30eb,#0c1e24eb);border:1px solid #587872;border-left:3px solid #4ec4eb;box-shadow:0 6px 20px #0008;display:flex;flex-direction:column;gap:4px}
 .squad-ally-card[hidden]{display:none}
 .squad-ally-card[data-alive=false]{opacity:.68;border-left-color:#87615a;border-style:dashed}

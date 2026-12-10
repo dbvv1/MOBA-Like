@@ -175,4 +175,89 @@ describe('Waves 12-13: Milestone B 2v2/3v3 Team Brawl, Multi-Hero Synergy Save/R
 
     squad.dispose();
   });
+
+  it('supports Wave 14 5v5 ARAM with 10 distinct non-overlapping spawns, deterministic save/restore, and F2-F5 compact squad bar',async()=>{
+    const nav=await testNavigation();
+    const catalog=getContent(11);
+
+    const r5=matchHeroes(catalog,'kael','solen',5);
+    expect(r5[0]).toHaveLength(5);
+    expect(r5[1]).toHaveLength(5);
+    expect(new Set(r5[0]).size).toBe(4);
+    expect(new Set(r5[1]).size).toBe(4);
+
+    const heroSel=document.createElement('select');
+    const oppSel=document.createElement('select');
+    const modeSel=document.createElement('select');
+    const details=document.createElement('div');
+    const sel=createHeroSelection(heroSel,details,catalog,s=>s,oppSel,modeSel);
+    modeSel.value='5';
+    modeSel.dispatchEvent(new Event('change'));
+    expect(sel.read()[0]).toHaveLength(5);
+    expect(sel.read()[1]).toHaveLength(5);
+    expect(details.textContent).toContain('5v5');
+
+    // Reject unsupported 4v4 roster
+    expect(()=>new LocalMatch({
+      seed:7,contentVersion:11,heroIdsByTeam:[['kael','morrow','veyra','solen'],['solen','kael','morrow','veyra']],
+      maxMatchSeconds:600,botSeed:1004,botDifficulty:'normal',
+    },nav,'aram-id')).toThrow(/symmetric 1v1, 2v2, 3v3, or 5v5/);
+
+    const m5=new LocalMatch({
+      seed:7,contentVersion:11,heroIdsByTeam:r5,
+      maxMatchSeconds:catalog.rules.maxMatchSeconds,botSeed:5050,botDifficulty:'normal',
+    },nav,'aram-id');
+    const snap5=m5.simulation.snapshot();
+    expect(snap5.heroes).toHaveLength(10);
+
+    // Every teammate on each side starts with clean separation (> 1.8m)
+    for(const team of [0,1] as const){
+      const teamHeroes=snap5.heroes.filter(h=>h.team===team);
+      expect(teamHeroes).toHaveLength(5);
+      for(let i=0;i<teamHeroes.length;i++){
+        for(let j=i+1;j<teamHeroes.length;j++){
+          const dx=teamHeroes[i]!.position.x-teamHeroes[j]!.position.x;
+          const dz=teamHeroes[i]!.position.z-teamHeroes[j]!.position.z;
+          expect(Math.hypot(dx,dz)).toBeGreaterThan(1.8);
+        }
+      }
+    }
+
+    const playerBot=new HeroBot({team:0,slotIndex:0,difficulty:'high',seed:9055});
+    for(let t=0;t<360&&!m5.simulation.isComplete();t++){
+      m5.step(playerBot.think(m5.simulation));
+    }
+    const saved=decodeMatchSave(JSON.stringify(m5.checkpoint({cameraLocked:false})),'aram-id');
+    const restored=await restoreMatch(saved,nav,'aram-id');
+    expect(restored.simulation.finalHash()).toBe(m5.simulation.finalHash());
+    expect(restored.simulation.snapshot().heroes).toHaveLength(10);
+
+    // Compact F2-F5 squad bar for 4 allied teammates
+    const host=document.createElement('div');
+    const canvas=document.createElement('canvas');
+    canvas.tabIndex=0;
+    host.append(canvas);
+    document.body.append(host);
+    canvas.focus();
+
+    const focused:Array<{x:number;z:number}>=[];
+    const squad=createSquadBar(host,catalog,{onFocusAlly:(x,z)=>focused.push({x,z})});
+    const liveSnap=m5.simulation.snapshot();
+    const player=liveSnap.heroes[0]!;
+    const allies=liveSnap.heroes.filter(h=>h.team===player.team&&h.id!==player.id);
+    expect(allies).toHaveLength(4);
+    squad.update(liveSnap,player.id);
+    expect(squad.element.hidden).toBe(false);
+    expect(squad.element.dataset['compact']).toBe('true');
+
+    const cards=[...squad.element.querySelectorAll<HTMLButtonElement>('.squad-ally-card')].filter(c=>!c.hidden);
+    expect(cards).toHaveLength(4);
+    expect(cards.map(c=>c.querySelector('.squad-ally-key')?.textContent)).toEqual(['F2','F3','F4','F5']);
+
+    for(let idx=0;idx<4;idx++){
+      window.dispatchEvent(new KeyboardEvent('keydown',{key:`F${idx+2}`,bubbles:true,cancelable:true}));
+      expect(focused[idx]).toEqual({x:allies[idx]!.position.x,z:allies[idx]!.position.z});
+    }
+    squad.dispose();
+  });
 });
