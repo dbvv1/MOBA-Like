@@ -2,7 +2,8 @@ import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import * as THREE from 'three';
 import {describe,expect,it} from 'vitest';
-import {applyHeroRimLight,buildToroidalPbrBuffers} from '../../src/render/aaa-atmosphere.js';
+import {applyArcaneTerrainSplat,applyHeroRimLight,buildToroidalPbrBuffers} from '../../src/render/aaa-atmosphere.js';
+import {createTowerRuins} from '../../src/render/ruin-towers.js';
 
 describe('Wave 16 AAA atmosphere & Arcane HUD contract',()=>{
   it('generates neutral OpenGL +Y normals and calibrated roughness for flat albedo',()=>{
@@ -77,5 +78,30 @@ describe('Wave 16 AAA atmosphere & Arcane HUD contract',()=>{
     const outsideDrawer=html.replace(drawerMatch![0],'');
     expect(outsideDrawer).not.toMatch(/<select\b/i);
     expect(html).toContain('.match-setup-drawer:not([open]) .match-setup-body{display:none}');
+  });
+
+  it('patches terrain materials with world-space Arcane splat shader idempotently',()=>{
+    const roadMat=new THREE.MeshStandardMaterial({color:0xffffff});
+    expect(applyArcaneTerrainSplat(roadMat,'road')).toBe(true);
+    expect(applyArcaneTerrainSplat(roadMat,'road')).toBe(false);
+    expect(roadMat.customProgramCacheKey()).toContain('arcane-splat-road');
+    const shader={
+      vertexShader:'#include <common>\n#include <worldpos_vertex>\n',
+      fragmentShader:'#include <common>\n#include <map_fragment>\n',
+    };
+    roadMat.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms,{} as THREE.WebGLRenderer);
+    expect(shader.vertexShader).toContain('vArcaneWorldPos');
+    expect(shader.fragmentShader).toContain('coolMossEdge');
+    roadMat.dispose();
+  });
+
+  it('attaches orbiting Arcane rune halo ring onto tower ruin crystals on selective bloom layer',()=>{
+    const ruins=createTowerRuins('forest-light-v1');
+    const host=new THREE.Group();
+    const attached=ruins.attach(host,0);
+    const halo=attached.getObjectByName('tower-arcane-halo') as THREE.Mesh|undefined;
+    expect(halo).toBeDefined();
+    expect(halo!.position.y).toBeCloseTo(6.72,2);
+    ruins.dispose();
   });
 });

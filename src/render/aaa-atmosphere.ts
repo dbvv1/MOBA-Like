@@ -242,3 +242,62 @@ export function applyHeroRimLight(root:THREE.Object3D,rimColorHex:number,rimStre
   });
   return patched;
 }
+
+/**
+ * Injects world-space multi-frequency Arcane splatmap & biome variation onto
+ * terrain MeshStandardMaterials to break up tile repetition with zero extra
+ * texture lookups (warm worn stone furrow vs damp mossy road edges & forest patches).
+ */
+export function applyArcaneTerrainSplat(material:THREE.MeshStandardMaterial,kind:'road'|'forest'):boolean{
+  const tag=`arcane-splat-${kind}`;
+  if(material.userData['arcaneSplatTag']===tag)return false;
+  material.userData['arcaneSplatTag']=tag;
+  const prevCompile=material.onBeforeCompile;
+  const prevKey=material.customProgramCacheKey?.bind(material);
+  material.customProgramCacheKey=()=>`${prevKey?prevKey():''}|${tag}`;
+  const isRoad=kind==='road';
+  material.onBeforeCompile=(shader,renderer)=>{
+    prevCompile?.call(material,shader,renderer);
+    shader.vertexShader=shader.vertexShader.replace(
+      '#include <common>',
+      '#include <common>\nvarying vec3 vArcaneWorldPos;',
+    );
+    shader.vertexShader=shader.vertexShader.replace(
+      '#include <worldpos_vertex>',
+      '#include <worldpos_vertex>\nvArcaneWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+    );
+    shader.fragmentShader=shader.fragmentShader.replace(
+      '#include <common>',
+      '#include <common>\nvarying vec3 vArcaneWorldPos;',
+    );
+    const splatChunk=isRoad
+      ? `
+      {
+        vec2 wp = vArcaneWorldPos.xz;
+        vec2 f1 = abs(fract(wp * vec2(0.0135, 0.022) + vec2(wp.y * 0.008, -wp.x * 0.006)) - 0.5) * 4.0 - 1.0;
+        vec2 f2 = abs(fract(wp * vec2(0.068, 0.059) + vec2(wp.y * 0.046, -wp.x * 0.081)) - 0.5) * 4.0 - 1.0;
+        float macro = clamp((f1.x + f1.y) * 0.5, -1.0, 1.0);
+        float grain = f2.x * f2.y;
+        float edgeWear = smoothstep(2.1, 4.4, abs(wp.y));
+        vec3 warmStone = vec3(1.045, 1.018, 0.962);
+        vec3 coolMossEdge = vec3(0.895, 0.965, 0.910);
+        vec3 tint = mix(warmStone, coolMossEdge, edgeWear * (0.58 + 0.22 * macro));
+        diffuseColor.rgb *= tint * (1.0 + 0.045 * macro + 0.025 * grain);
+      }
+      #include <map_fragment>`
+      : `
+      {
+        vec2 wp = vArcaneWorldPos.xz;
+        vec2 f1 = abs(fract(wp * vec2(0.0115, 0.015) + vec2(wp.y * 0.007, wp.x * 0.005)) - 0.5) * 4.0 - 1.0;
+        float macro = clamp((f1.x + f1.y) * 0.5, -1.0, 1.0);
+        float patchMask = smoothstep(-0.25, 0.65, macro);
+        vec3 deepMoss = vec3(0.905, 0.972, 0.925);
+        vec3 sunlitLichen = vec3(1.045, 1.028, 0.955);
+        diffuseColor.rgb *= mix(deepMoss, sunlitLichen, patchMask * 0.72);
+      }
+      #include <map_fragment>`;
+    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',splatChunk);
+  };
+  material.needsUpdate=true;
+  return true;
+}

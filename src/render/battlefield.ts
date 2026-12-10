@@ -177,6 +177,15 @@ export function createBattlefield(catalog:ContentCatalog,assets:BattleAssets,lig
         const time=(distance/actor.walkNominalSpeed)%actor.actions.get('walk')!.getClip().duration;
         for(const {bone,sample} of actor.wheelSamples)bone.quaternion.fromArray(sample.evaluate(time));
       }
+      if(actor.kind==='structure'){
+        const halo=actor.root.getObjectByName('tower-arcane-halo');
+        if(halo){
+          const dt=terminal?0:Math.max(0,seconds);
+          halo.rotation.z+=dt*0.75;
+          halo.rotation.y+=dt*0.42;
+          halo.position.y=6.72+Math.sin(actor.visualTime*1.85+id)*0.09;
+        }
+      }
     }
   }},dispose(){for(const id of actors.keys())remove(id);for(const resource of owned)resource.dispose();towerRuins?.dispose();root.clear();}};
 }

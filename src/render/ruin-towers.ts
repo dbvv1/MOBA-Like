@@ -154,6 +154,15 @@ export function createTowerRuins(lighting:LightingStyle):TowerRuins{
     if(material instanceof THREE.MeshStandardMaterial){material.roughness=.85;material.metalness=0;}
     return material;
   });
+  // Orbiting Arcane Rune Halo encircling the floating tower energy crystal
+  const haloGeometry=new THREE.TorusGeometry(1.12,.042,6,24);
+  const halos=[0,1].map(team=>{
+    const tint=team===0?{color:'#67f2ff',glow:'#3de5ff'}:{color:'#ffb070',glow:'#ff7c44'};
+    const material=surfaceMaterial(lighting,{color:tint.color});
+    material.emissive.set(tint.glow);material.emissiveIntensity=.85;
+    if(material instanceof THREE.MeshStandardMaterial){material.roughness=.25;material.metalness=.35;}
+    return material;
+  });
   let disposed=false;
   return {
     attach(root,team){
@@ -163,9 +172,12 @@ export function createTowerRuins(lighting:LightingStyle):TowerRuins{
       const crystal=new THREE.Mesh(crystalGeometryValue,crystals[team]!);crystal.name='tower-energy-crystal';
       crystal.position.y=5.76;crystal.castShadow=false;crystal.receiveShadow=false;crystal.raycast=()=>{};
       crystal.layers.enable(CRYSTAL_BLOOM_LAYER);
+      const halo=new THREE.Mesh(haloGeometry,halos[team]!);halo.name='tower-arcane-halo';
+      halo.position.y=6.72;halo.rotation.set(Math.PI*.38,0,.22);halo.castShadow=false;halo.receiveShadow=false;halo.raycast=()=>{};
+      halo.layers.enable(CRYSTAL_BLOOM_LAYER);
       const band=new THREE.Mesh(bandGeometry,bands[team]!);band.name='tower-team-band';band.position.y=5.28;band.raycast=()=>{};
-      group.add(stone,band,crystal);root.add(group);return group;
+      group.add(stone,band,crystal,halo);root.add(group);return group;
     },
-    dispose(){if(disposed)return;disposed=true;stoneGeometry.dispose();crystalGeometryValue.dispose();stoneMaterial.dispose();for(const material of crystals)material.dispose();bandGeometry.dispose();for(const material of bands)material.dispose();}
+    dispose(){if(disposed)return;disposed=true;stoneGeometry.dispose();crystalGeometryValue.dispose();stoneMaterial.dispose();for(const material of crystals)material.dispose();bandGeometry.dispose();for(const material of bands)material.dispose();haloGeometry.dispose();for(const material of halos)material.dispose();}
   };
 }

@@ -1,6 +1,6 @@
 import {bindQuietGround,groundHeightAt,type QuietTextures,ROAD_SURFACE_Y,roadDistance,roadShoulderWidth,SHOULDER_FALLOFF,shoulderBankHeight,walkableRamp,WALKABLE_HALF_DEPTH} from './quiet-family.js';
 import {surfaceMaterial,type LightingStyle} from './lighting-style.js';
-import {derivePbrMapsFromAlbedo} from './aaa-atmosphere.js';
+import {applyArcaneTerrainSplat,derivePbrMapsFromAlbedo} from './aaa-atmosphere.js';
 import * as THREE from 'three';
 import layout from '../../asset-pipeline/terrain-composition/source/layout.json';
 
@@ -102,6 +102,7 @@ function createForestLaneTerrain(textures:TerrainTextures,lighting:LightingStyle
     if(quiet)bindQuietGround(material,quiet);
     if(material instanceof THREE.MeshStandardMaterial){
       const isRoad=name==='ContinuousRoadAndClearings';
+      applyArcaneTerrainSplat(material,isRoad?'road':'forest');
       const pbr=derivePbrMapsFromAlbedo(texture,{
         normalStrength:isRoad?1.75:1.45,
         minRough:isRoad?0.76:0.82,
