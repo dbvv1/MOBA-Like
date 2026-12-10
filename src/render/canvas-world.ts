@@ -32,7 +32,7 @@ export function createCanvasWorld(host:HTMLElement,catalog:ContentCatalog){
   return {canvas,aim,groundPoint:()=>aim().point,setPointer(x:number,y:number){const r=canvas.getBoundingClientRect();pointer={x:(x-r.left)*canvas.width/Math.max(1,r.width),z:(y-r.top)*canvas.height/Math.max(1,r.height)};inside=true;},leavePointer(){inside=false;},
     sync(value:Snapshot,id:number){snapshot=value;playerId=id;},draw:(seconds:number,_alpha?:number)=>draw(seconds),
     setLocked(value:boolean){locked=value;},setFocusHeld(_value:boolean){},setTargeting(value:AbilitySlot|null){slot=value;},
-    panCamera(worldX:number,worldZ:number){locked=false;focus={x:Math.max(catalog.map.world.minX,Math.min(catalog.map.world.maxX,worldX)),z:Math.max(catalog.map.world.minZ,Math.min(catalog.map.world.maxZ,worldZ))};},focusPoint:():Vec2=>({...focus}),
+    panCamera(worldX:number,worldZ:number){locked=false;focus={x:Math.max(catalog.map.world.minX,Math.min(catalog.map.world.maxX,worldX)),z:Math.max(catalog.map.world.minZ,Math.min(catalog.map.world.maxZ,worldZ))};},focusPoint:():Vec2=>({...focus}),projectToScreen(worldX:number,_worldY:number,worldZ:number,out:{x:number;y:number;visible:boolean}):boolean{const s=scale(),x=canvas.width/2+(worldX-focus.x)*s,y=canvas.height/2+(worldZ-focus.z)*s,vis=x>=-40&&x<=canvas.width+40&&y>=-40&&y<=canvas.height+40;out.x=x;out.y=y;out.visible=vis;return vis;},
     cameraState:()=>({locked,temporaryFollow:false,position:{x:focus.x,y:0,z:focus.z}}),lightingState:()=>({style:'canvas2d-recovery'}),materialState:()=>({requested:null,configured:'canvas2d-recovery',active:null}),effectState:()=>({}),targetingState:()=>({slot}),motionState:()=>({}),
     dispose(){window.removeEventListener('resize',fit);canvas.remove();snapshot=null;}
   };

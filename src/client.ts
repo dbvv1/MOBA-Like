@@ -18,6 +18,7 @@ import {createHud} from './ui/hud.js';
 import {createGoldReceipt} from './ui/gold-receipt.js';
 import {createCombatFeed} from './ui/combat-feed.js';
 import {createScoreboard} from './ui/scoreboard.js';
+import {createCombatPopups} from './ui/combat-popups.js';
 import {KeyboardBindings} from './input/bindings.js';
 import {controlsHelp,createKeyboardSettings} from './ui/keyboard-settings.js';
 
@@ -89,6 +90,11 @@ async function boot(mode:'prompt'|'new'='prompt'){
       ?createScoreboard(stage.parentElement,sim.catalog,{onRestart:()=>void boot('new'),captureMode:new URLSearchParams(location.search).has('capture')})
       :null;
     if(scoreboard)lifetime.defer(()=>scoreboard.dispose());
+    const searchParams=new URLSearchParams(location.search);
+    const combatPopups=typeof createCombatPopups==='function'&&stage.parentElement
+      ?createCombatPopups(stage.parentElement,(wx,wy,wz,out)=>'projectToScreen' in world&&typeof world.projectToScreen==='function'?world.projectToScreen(wx,wy,wz,out):false,{captureMode:searchParams.has('capture'),forceEnable:searchParams.get('popups')==='1'})
+      :null;
+    if(combatPopups)lifetime.defer(()=>combatPopups.dispose());
     const player=()=>{const hero=snapshot.heroes.find(value=>value.id===playerId);if(!hero)throw new Error('Player snapshot missing');return {snapshot,hero};};
     const commands:SimCommand[]=[];let controls:ReturnType<typeof createControls>;lifetime.defer(()=>{controls?.discardQueued?.(commands);commands.length=0;});
     let settingsOpen=false;
@@ -171,13 +177,13 @@ async function boot(mode:'prompt'|'new'='prompt'){
                 queuedSlot=null;
               }
             }
-            controls.sync(issued);goldReceipt.consume(snapshot.events,snapshot.timeSeconds);combatFeed?.sync(snapshot,playerId);world.sync(snapshot,playerId);hud.update(snapshot,playerId,queuedSlot,readCameraView());scoreboard?.update(snapshot,playerId);sound.sync(snapshot,playerId);
+            controls.sync(issued);goldReceipt.consume(snapshot.events,snapshot.timeSeconds);combatFeed?.sync(snapshot,playerId);combatPopups?.sync(snapshot,playerId);world.sync(snapshot,playerId);hud.update(snapshot,playerId,queuedSlot,readCameraView());scoreboard?.update(snapshot,playerId);sound.sync(snapshot,playerId);
             uiCues?.syncResults(results,playerId);uiCues?.syncSnapshot(snapshot,playerId);
             if((sim.isComplete()&&!terminalCleared)||(!sim.isComplete()&&snapshot.tick-lastAttemptTick>=300))save();
             const rejection=results.find(result=>result.command.heroId===playerId&&!result.accepted);
             if(rejection)hud.reject(rejection.reason??'unknown reason');
           });
-          world.draw(Math.min(delta,.25),sim.isComplete()?1:alpha);
+          const clampedDelta=Math.min(delta,.25);world.draw(clampedDelta,sim.isComplete()?1:alpha);combatPopups?.draw(clampedDelta);
         }else clock.reset();
         showDiagnostic(readMinimumState());animation=requestAnimationFrame(frame);
       }catch(error){if(audioPolicy==='critical-v1')sound.setPaused(true);uiCues?.setPaused(true);stopped=true;notice.setAttribute('data-recovery','false');saving=false;panel.button.disabled=true;settings.dispose();controls.dispose();hud.disable();notice.hidden=false;notice.textContent=`Client stopped: ${error instanceof Error?error.message:String(error)}. The previous checkpoint is unchanged.`;showDiagnostic(readMinimumState());}

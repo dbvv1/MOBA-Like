@@ -279,6 +279,24 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
     panCamera(worldX:number,worldZ:number){if(captureView?.pose)return;cameraMode.setLocked(false);focus.set(THREE.MathUtils.clamp(worldX,catalog.map.world.minX,catalog.map.world.maxX),0,THREE.MathUtils.clamp(worldZ,catalog.map.world.minZ,catalog.map.world.maxZ));positionCamera();placeSun();},
     focusPoint():Vec2{return {x:focus.x,z:focus.z};},
     spawnOrderRipple(point:Vec2,kind:'move'|'attackMove'='move'){if(!standards)impacts.spawnOrderRipple(point,kind);},
+    projectToScreen(worldX:number,worldY:number,worldZ:number,out:{x:number;y:number;visible:boolean}):boolean{
+      const vi=camera.matrixWorldInverse.elements,pr=camera.projectionMatrix.elements;
+      const cx=vi[0]!*worldX+vi[4]!*worldY+vi[8]!*worldZ+vi[12]!;
+      const cy=vi[1]!*worldX+vi[5]!*worldY+vi[9]!*worldZ+vi[13]!;
+      const cz=vi[2]!*worldX+vi[6]!*worldY+vi[10]!*worldZ+vi[14]!;
+      const cw=vi[3]!*worldX+vi[7]!*worldY+vi[11]!*worldZ+vi[15]!;
+      const clipW=pr[3]!*cx+pr[7]!*cy+pr[11]!*cz+pr[15]!*cw;
+      if(!(clipW>.25)||!Number.isFinite(clipW)){out.visible=false;return false;}
+      const nx=(pr[0]!*cx+pr[4]!*cy+pr[8]!*cz+pr[12]!*cw)/clipW;
+      const ny=(pr[1]!*cx+pr[5]!*cy+pr[9]!*cz+pr[13]!*cw)/clipW;
+      if(nx<-1.15||nx>1.15||ny<-1.15||ny>1.15){out.visible=false;return false;}
+      const vw=host.clientWidth||renderer.domElement.clientWidth||1280;
+      const vh=host.clientHeight||renderer.domElement.clientHeight||900;
+      out.x=(nx*.5+.5)*vw;
+      out.y=(-.5*ny+.5)*vh;
+      out.visible=true;
+      return true;
+    },
     groundPoint():Vec2|null{const sampled=sampleAim(reusableAim,reusableAimPoint,false);return sampled.point?{x:sampled.point.x,z:sampled.point.z}:null;},
     dispose
   };
