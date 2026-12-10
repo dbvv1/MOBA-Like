@@ -207,3 +207,29 @@ v11 是待真实键鼠及非作者并排复评的候选；CPU 测试不能代替
   - **已验证（CPU / DOM / 无头仿真）**：`102` 个测试文件 Vitest 单测全绿、`v1`–`v10` 历史黄金回放哈希零漂移、9 组固定随机种子 76 场三英雄无头仿真（`0` 报错 / `0` 超时 / `0` 卡死 / `0` 非法指令拒绝）。
   - **已验证（本机 Chromium WebGL2 软件光栅化 Smoke）**：通过 `npm run smoke`（`WebGL 2.0` via `ANGLE Vulkan SwiftShader`，`rendererClass: "software"`）在干净构建上跑通 `legacy-v10`、默认 `/`（`forest-lane-v1` + `quiet-family-v1` + `forest-light-v1`）、`320px–1280px` 8 档视口宽度 HUD 技能条无越界/无裁剪、右键移动与 `S` 急停、自由镜头滚屏与 `Space` 回锁、`Q=12` / `E>=96` 瞄准线几何切换与 `Esc` 取消、英雄切换重开、改键与 `Save match → reload → Continue saved match` 断点续局，零控制台/页面/网络报错且浏览器进程与预览端口完整退出。
   - **未验证（明确标注「未验证」）**：按本文第 106 行感知验收规范，自动化测试与无头软件渲染 smoke 仅作工程合入门槛，不能替代感知验收——**物理独立显卡 / 核显硬件 GPU WebGL2 着色器实机渲染与帧率表现（未验证，本次无头会话为 SwiftShader 软件渲染）**、**真实扬声器 / 耳机外放混音听感平衡（未验证）**、**非作者真人键鼠正常游玩手感盲评（未验证）**。
+
+### 4. Waves 5–8 3A 级战场 HUD、双层对比 3D 可读性、第四英雄 Kael 与打击感视听深化
+- **交互式战术小地图与 HUD 瞬时状态反馈（Wave 5）**：
+  - 右下角独立 `<canvas>` 战术小地图（`src/ui/minimap.ts`）：实时投影单线边界、双方基地与防御塔存活比分（`4:4`）、小兵与英雄阵营方位及当前相机视锥框；支持鼠标左键点击与按住拖拽直接解除锁定并平移世界相机（`320px–1360px` 自适应避让，不遮挡 `#hud` 或展开后的 `.shop-panel`）。
+  - 主 HUD 生命与技能微反馈：血条内置 `180ms` 受击停留 + 指数衰减残影层（`[data-health-ghost]`）与零过渡延迟的护盾叠加条（`[data-shield-fill]`）；技能槽引入 `--cd-angle` 顺时针暗幕 + `3.5deg` 锻金指针前沿径向冷却扫描与 `0.28s` 冷却就绪高光（`data-ready-flash`）；阻塞技能提示按 `0.1s` 实时倒计时刷新并将多词驼峰拒绝码（如 `alreadyCasting`、`notEnoughGold`）映射为玩家可读英文短语；商店已购装备实时切换 `Equipped` 徽章。
+- **3D 战场反遮挡血条、双层对比瞄准、星盘领域与地面波纹（Wave 6 & 视觉盲评闭环）**：
+  - 保留 `cast-range` / `requested-target` / `aim-auxiliary` 顶点契约与热路径零分配，在地面 `LineSegments` 下方垫入深色对比托底带（`skill-targeting-backdrop`），解决明亮石径上的冷却琥珀色与瞄准走廊低对比度问题。
+  - 英雄与建筑 3D 血条统一接入深色斜角外框（`health-bezel`）、受击残影层（`health-ghost-fill`）及英雄 `250-HP` / 建筑 `500-HP` 刻度分割线（`health-ticks`，每 4 格主刻度加粗），玩家/英雄/建筑采用 `48 / 40 / 24` `renderOrder` 反遮挡分层，并抬高兵营与基地 `visualHeight` 锚点避开等距视角后侧屋脊投影。
+  - 48 槽零 GC 爆发池新增右键移动（翠青双环）/ 攻击移动（赤金双环）地面确认波纹（`depthTest: false, renderOrder: 14/15`）；`v11+` 持续领域（`Eclipse Bastion`、`Cinder Bloom`、`Rootsong`）升级为深色外缘托底 + 八辐双环旋转星盘；`morrow.q`、`solen.q`、`kael.q` 补齐严格按已观测位移伸展的方向尾迹。
+- **第四名近战重装先锋英雄 Kael（the Iron Vanguard）与 4×4 全英雄矩阵（Wave 7）**：
+  - 仅在 `contentVersion >= 11` 注册近战英雄 `kael`（`attackRange: 2.35`、`920 HP`、`armor: 36`），保持 `v1`–`v10` 目录及 `seed=1` Veyra 镜像黄金回放哈希 `17c2da33c6a3b263` 逐位不变：
+    - **Q `Sundering Cleave`**：宽幅穿透重斩冲击波（首目标 100% 物理伤害、后续目标 `70%` 衰减 + `24%` 减速）；
+    - **W `Aegis Temper`**：瞬发熔炉护盾（`155 + 0.55 AP`）+ `24%` 突进移速加成；
+    - **E `Vaultbreaker`**：`5.4m` 破阵冲锋并在落点造成 `2.35m` 范围物理震击与 `0.65s` 眩晕；
+    - **R `Anvil Cataclysm`**：`0.50s` 蓄力铁砧天崩范围重击（高额物理爆发 + `1.0s` 团控眩晕 + `35%` 减速）。
+  - Utility AI 新增近战重装战术分支（仅对 `hero.stats.attackRange < 3.5` 生效）：侧翼贴近 1 刀残血兵补刀、开 `W` 护盾顶线切入、`E` 突进接 `R` 延迟团控连招与防御塔仇恨安全脱离。
+- **打击感相机微冲量、互质音高微变与权威战况播报（Wave 8）**：
+  - 权威事件驱动 `Trauma^3` 阻尼微震动（`src/render/camera-trauma.ts`）：仅响应本地英雄大招释放、重击受创、英雄击杀与防御塔倒塌，空闲/自由视角/无障碍 `prefers-reduced-motion` / `?capture=` 模式下严格零偏移且绝不污染射线拾取相机状态。
+  - 战斗音效（`src/audio/battle.ts`）引入确定性 5 档互质步进 `detune` 微音高变化消除连发机械感，并在建筑摧毁时叠加低通轰鸣反馈；战况播报状态机（`src/ui/combat-feed.ts`）由权威 `goldAwarded` 与存活状态推导 `FIRST BLOOD`、连杀阶梯（`KILLING SPREE` / `DOMINATING` / `UNSTOPPABLE`）、`SHUT DOWN` 与 `TOWER DESTROYED`。
+- **126 场 4×4 全英雄对阵矩阵 + 高低难度无头仿真量化证据**：
+  - **规模与稳定性**：覆盖 `veyra`、`morrow`、`solen`、`kael` 全部 `4×4 = 16` 组配对 × 6 种子（`96` 场 `normal/normal`）+ 3 组跨定位 `high vs low` × 10 场（`30` 场），合计 **`126 / 126` 场 100% 自然完赛**，`0` 报错、`0` 超时、`0` 卡死（`stuckEvents=0`）、`0` 非法指令拒绝（`commandRejections=0`）、`57 / 57` 场回放哈希一致，`seed=1` 黄金基准哈希仍为 `17c2da33c6a3b263`；
+  - **对局节奏与平衡**：96 场常规对局蓝方 **44 胜** / 红方 **52 胜**（蓝方胜率 `45.83%`），中位完赛时长 **`480.6s`（`8m 00.6s`）**、均值 **`551.1s`（`9m 11.1s`）**；
+  - **零作弊 AI 区分度**：30 场 `high vs low`（`solen vs veyra`、`veyra vs morrow`、`kael vs veyra`）高难度胜率 **`30 / 30`（`100.0%`）**。
+- **更新后验证边界声明**：
+  - **已验证**：`106` 个测试文件全量 Vitest 单测（含 4 英雄选人/图标/存档续局闭环）、`npm run build` + `npm run build:web` 生产构建、126 场 4×4 全英雄矩阵无头仿真、真实 Chromium WebGL2（SwiftShader 软件光栅化）`1280×900` 100% 原始实机截图与独立子代理视觉盲评闭环。
+  - **未验证（明确标注「未验证」）**：**物理独立显卡 / 核显硬件 GPU 实机渲染与高刷帧率表现（未验证）**、**真实扬声器 / 耳机物理外放混音听感（未验证）**、**非作者真人键鼠整局游玩主观手感盲评（未验证）**。

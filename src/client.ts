@@ -16,6 +16,7 @@ import {createLifetime} from './render/lifetime.js';
 import {createControls} from './input/controls.js';
 import {createHud} from './ui/hud.js';
 import {createGoldReceipt} from './ui/gold-receipt.js';
+import {createCombatFeed} from './ui/combat-feed.js';
 import {KeyboardBindings} from './input/bindings.js';
 import {controlsHelp,createKeyboardSettings} from './ui/keyboard-settings.js';
 
@@ -82,13 +83,15 @@ async function boot(mode:'prompt'|'new'='prompt'){
     let snapshot={...sim.snapshot(),events:[] as ReturnType<typeof sim.snapshot>['events']};const playerId=snapshot.heroes.find(hero=>hero.team===0)?.id;
     if(playerId===undefined)throw new Error('No player hero in snapshot');
     const goldReceipt=createGoldReceipt(playerId);
+    const combatFeed=typeof createCombatFeed==='function'?createCombatFeed(playerId):null;
     const player=()=>{const hero=snapshot.heroes.find(value=>value.id===playerId);if(!hero)throw new Error('Player snapshot missing');return {snapshot,hero};};
     const commands:SimCommand[]=[];let controls:ReturnType<typeof createControls>;lifetime.defer(()=>{controls?.discardQueued?.(commands);commands.length=0;});
     let settingsOpen=false;
     let queuedSlot:AbilitySlot|null=null;
     const enqueue=(command:SimCommand)=>{if(!settingsOpen&&commands.length<32&&snapshot.status==='running'){commands.push(command);return true;}return false;};
     // Activating a HUD skill returns input ownership to the playable canvas, including Escape.
-    const hud=createHud(hudRoot,sim.catalog,slot=>{controls.skill(slot);world.canvas.focus();},itemId=>enqueue({type:'buyItem',heroId:playerId,itemId}),locked=>{if(!settingsOpen)world.setLocked(locked);},bindings,goldReceipt);
+    const readCameraView=()=>{const cs=world.cameraState() as {locked?:boolean;position?:{x:number;z:number}};const fp='focusPoint' in world&&typeof world.focusPoint==='function'?world.focusPoint():(cs.position??player().hero.position);return {x:fp.x,z:fp.z,locked:Boolean(cs.locked)};};
+    const hud=createHud(hudRoot,sim.catalog,slot=>{controls.skill(slot);world.canvas.focus();},itemId=>enqueue({type:'buyItem',heroId:playerId,itemId}),locked=>{if(!settingsOpen)world.setLocked(locked);},bindings,goldReceipt,{onPanCamera:(worldX,worldZ)=>{if(!settingsOpen){world.setLocked(false);hud.setLocked(false);if('panCamera' in world&&typeof world.panCamera==='function')world.panCamera(worldX,worldZ);world.canvas.focus();}},heraldText:()=>{const banner=combatFeed?.read(snapshot.timeSeconds).activeBanner??null;return banner?`★ ${banner.headline} — ${banner.detail}`:'';}});
     hud.setLocked(saved?.view.cameraLocked??true);
     lifetime.defer(()=>hud.dispose());
     controls=createControls(world,sim.catalog,player,enqueue,(text,onlyIfCurrent)=>hud.say(text,onlyIfCurrent),()=>{world.setLocked(true);hud.setLocked(true);},bindings,rendered.cameraPolicy==='hold-follow-v1'?held=>world.setFocusHeld(held):undefined,reason=>{uiCues?.notifyDenied(reason);});
@@ -104,7 +107,7 @@ async function boot(mode:'prompt'|'new'='prompt'){
     },open=>{
       settingsOpen=open;if(audioPolicy==='critical-v1')sound.setPaused(open||document.hidden);uiCues?.setPaused(open||document.hidden);controls.discardQueued?.(commands);commands.length=0;controls.setEnabled(!open&&!document.hidden&&!stopped&&snapshot.status==='running');
       world.leavePointer();clock.reset();previous=performance.now();
-    },()=>{refreshHelp();hud.update(snapshot,playerId,queuedSlot);});
+    },()=>{refreshHelp();hud.update(snapshot,playerId,queuedSlot,readCameraView());});
     lifetime.defer(()=>settings.dispose());
     const lifecycle=new AbortController();lifetime.defer(()=>lifecycle.abort());
     lifetime.defer(()=>{stopped=true;cancelAnimationFrame(animation);});
@@ -130,7 +133,7 @@ async function boot(mode:'prompt'|'new'='prompt'){
     // Start on the recovered hero even when the saved preference is free camera.
     // A zero-time draw uses the existing camera path without advancing gameplay.
     world.sync(snapshot,playerId);world.draw(0,1);world.setLocked(saved?.view.cameraLocked??true);
-    hud.update(snapshot,playerId,queuedSlot);uiCues?.syncSnapshot(snapshot,playerId);notice.hidden=!rendered.fallbackReason;notice.setAttribute('data-recovery',String(Boolean(rendered.fallbackReason)));if(rendered.fallbackReason)notice.textContent=rendered.backend==='canvas2d'?'3D is unavailable. The match can continue in 2D.':'Some visual settings could not load. The match can continue with fallback rendering.';restart.disabled=false;
+    hud.update(snapshot,playerId,queuedSlot,readCameraView());uiCues?.syncSnapshot(snapshot,playerId);notice.hidden=!rendered.fallbackReason;notice.setAttribute('data-recovery',String(Boolean(rendered.fallbackReason)));if(rendered.fallbackReason)notice.textContent=rendered.backend==='canvas2d'?'3D is unavailable. The match can continue in 2D.':'Some visual settings could not load. The match can continue with fallback rendering.';restart.disabled=false;
     window.addEventListener('blur',()=>{controls.discardQueued?.(commands);commands.length=0;},{signal:lifecycle.signal});
     const readMinimumState=()=>({ready:!stopped,backend:rendered.backend,fallbackReason:rendered.fallbackReason,acceptance:{requiredTicks:MINIMUM_ACCEPTANCE_TICKS,initialTick,advancedTicks:snapshot.tick-initialTick,reached:snapshot.tick-initialTick>=MINIMUM_ACCEPTANCE_TICKS},contentVersion,tick:snapshot.tick,status:snapshot.status});
     showDiagnostic(readMinimumState());lifetime.defer(()=>showDiagnostic({ready:false,phase:'disposed'}));
@@ -149,8 +152,11 @@ async function boot(mode:'prompt'|'new'='prompt'){
               if(res.command.heroId!==playerId||!res.accepted)continue;
               if(res.queued){
                 queuedSlot=res.command.type==='cast'?res.command.slot:null;
-              }else if(res.command.type==='stop'){
-                queuedSlot=null;
+              }else{
+                if(res.command.type==='stop')queuedSlot=null;
+                else if((res.command.type==='move'||res.command.type==='attackMove')&&'spawnOrderRipple' in world&&typeof world.spawnOrderRipple==='function'){
+                  world.spawnOrderRipple(res.command.point,res.command.type);
+                }
               }
             }
             if(queuedSlot!==null){
@@ -160,7 +166,7 @@ async function boot(mode:'prompt'|'new'='prompt'){
                 queuedSlot=null;
               }
             }
-            controls.sync(issued);goldReceipt.consume(snapshot.events,snapshot.timeSeconds);world.sync(snapshot,playerId);hud.update(snapshot,playerId,queuedSlot);sound.sync(snapshot,playerId);
+            controls.sync(issued);goldReceipt.consume(snapshot.events,snapshot.timeSeconds);combatFeed?.sync(snapshot,playerId);world.sync(snapshot,playerId);hud.update(snapshot,playerId,queuedSlot,readCameraView());sound.sync(snapshot,playerId);
             uiCues?.syncResults(results,playerId);uiCues?.syncSnapshot(snapshot,playerId);
             if((sim.isComplete()&&!terminalCleared)||(!sim.isComplete()&&snapshot.tick-lastAttemptTick>=300))save();
             const rejection=results.find(result=>result.command.heroId===playerId&&!result.accepted);

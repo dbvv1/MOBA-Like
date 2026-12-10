@@ -1,3 +1,4 @@
+import {createCameraTrauma} from './camera-trauma.js';
 import {createLifetime} from './lifetime.js';
 import {createCameraFollow,type CameraFollowPolicy} from './camera-follow.js';
 import {createContentStandards} from '../capture/content-standards.js';
@@ -69,7 +70,9 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
   if(forestLane){scene.background=new THREE.Color('#294536');scene.fog=new THREE.Fog('#2d4a3b',42,155);}
   else{scene.background=new THREE.Color('#304c49');scene.fog=new THREE.Fog('#304c49',75,160);}
   const camera=new THREE.PerspectiveCamera(45,1,.1,200);
-  const focus=new THREE.Vector3(0,0,0);
+  const focus=new THREE.Vector3(0,0,0),lookTarget=new THREE.Vector3(0,0,0);
+  const trauma=typeof createCameraTrauma==='function'?createCameraTrauma():null,traumaOffset={x:0,z:0};
+  const reducedMotion=()=>typeof window!=='undefined'&&typeof window.matchMedia==='function'&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   addEnvironmentLighting(scene,lighting,forestLane);
   // The reviewed sun follows the focus from the south-east. The forest lane brings it
   // from the north-west, so projected tree shadows run diagonally across the shoulders
@@ -104,12 +107,12 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
   const ray=new THREE.Raycaster(),plane=new THREE.Plane(new THREE.Vector3(0,1,0),0),hit=new THREE.Vector3();
   const cursor=new THREE.Vector2(0,0);let pointerInside=false;const cameraMode=createCameraFollow(cameraFollow);let snapshot:Snapshot|null=null;let playerId:number|null=null;
   const marker=new THREE.Mesh(own(new THREE.RingGeometry(.65,.8,32)),own(new THREE.MeshBasicMaterial({color:'#d8fbff',transparent:true,opacity:1,side:THREE.DoubleSide,depthWrite:false})));
-  marker.name='player-ground-ring';marker.rotation.x=-Math.PI/2;marker.position.y=.04;marker.renderOrder=3;scene.add(marker);
+  marker.name='player-ground-ring';marker.rotation.x=-Math.PI/2;marker.position.y=.04;marker.renderOrder=10;scene.add(marker);
   const facingIndicator=new THREE.Mesh(
     own(createFacingChevronGeometry()),
     own(new THREE.MeshBasicMaterial({color:'#d8fbff',transparent:true,opacity:.78,side:THREE.DoubleSide,depthWrite:false})),
   );
-  facingIndicator.name='player-facing-indicator';facingIndicator.position.y=.042;facingIndicator.renderOrder=3;facingIndicator.visible=false;scene.add(facingIndicator);
+  facingIndicator.name='player-facing-indicator';facingIndicator.position.y=.042;facingIndicator.renderOrder=10;facingIndicator.visible=false;scene.add(facingIndicator);
   let facingFromYaw=0,facingToYaw=0,facingCurrentYaw=0,facingInitialized=false,wasPlayerAlive=false;
   let captureView:CaptureView|null=capture?copyCaptureView(capture):null,savedFocus:THREE.Vector3|null=null;
   cameraMode.setCapture(captureView!==null);
@@ -127,7 +130,7 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
     frameSubmitted=!renderer.getContext().isContextLost()&&renderer.info.render.frame>before;
   }
   const currentLightingState=()=>lightingState(lighting,frameSubmitted&&!renderer.getContext().isContextLost());
-  function positionCamera(){if(captureView?.pose){applyCapturePose(camera,captureView.pose);return;}camera.position.set(focus.x,24,focus.z+18);camera.lookAt(focus);camera.updateMatrixWorld(true);}
+  function positionCamera(){if(captureView?.pose){applyCapturePose(camera,captureView.pose);return;}camera.position.set(focus.x+traumaOffset.x,24,focus.z+18+traumaOffset.z);lookTarget.set(focus.x+traumaOffset.x,0,focus.z+traumaOffset.z);camera.lookAt(lookTarget);camera.updateMatrixWorld(true);}
   let lastClientX=0,lastClientY=0;
   function updateCursorFromClient(){
     const box=renderer.domElement.getBoundingClientRect();
@@ -179,7 +182,7 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
   function sync(next:Snapshot,id:number){
     if(standards){snapshot=next;playerId=id;return;}
     snapshot=next;playerId=id;
-    presentation.sync(next);battlefield.sync(next);effects.sync(next);impacts.sync(next);health.sync(next,actors,id);reach.sync(next,id);controls.sync(next,actors);
+    presentation.sync(next);battlefield.sync(next);effects.sync(next);impacts.sync(next);health.sync(next,actors,id);reach.sync(next,id);controls.sync(next,actors);trauma?.sync(next,id);
     const player=findHeroById(next.heroes,id);
     if(player){
       marker.visible=player.alive;
@@ -216,6 +219,7 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
     else if(pointerInside){const speed=24*seconds;if(cursor.x>.88)focus.x+=speed;if(cursor.x<-.88)focus.x-=speed;if(cursor.y>.88)focus.z-=speed;if(cursor.y<-.88)focus.z+=speed;}
     focus.x=THREE.MathUtils.clamp(focus.x,catalog.map.world.minX,catalog.map.world.maxX);
     focus.z=THREE.MathUtils.clamp(focus.z,catalog.map.world.minZ,catalog.map.world.maxZ);
+    if(trauma)trauma.sample(seconds,traumaOffset,captureView!==null||standards!==null||reducedMotion());else{traumaOffset.x=0;traumaOffset.z=0;}
     positionCamera();
     if(player?.alive){
       const px=playerRoot?playerRoot.position.x:player.position.x;
@@ -257,7 +261,7 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
       captureView=next;cameraMode.setCapture(next!==null);
       if(!next){if(savedFocus)focus.copy(savedFocus);savedFocus=null;}
       if(!next?.pose)camera.fov=45;
-      renderer.setPixelRatio(next?.pixelRatio??Math.min(window.devicePixelRatio,2));fit();positionCamera();
+      trauma?.reset();traumaOffset.x=0;traumaOffset.z=0;renderer.setPixelRatio(next?.pixelRatio??Math.min(window.devicePixelRatio,2));fit();positionCamera();
     },
     renderOnly(){renderScene();},
     captureContext(){return renderer.getContext();},
@@ -271,7 +275,10 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
     targetingState(){return targeting.inspect();},
     setTargeting(slot:AbilitySlot|null){targetingSlot=slot;if(slot===null&&targeting.root.parent===scene)targeting.update(null);},
     cameraState(){return {locked:cameraMode.locked,temporaryFollow:cameraMode.held,position:{x:camera.position.x,y:camera.position.y,z:camera.position.z}};},
-    leavePointer(){pointerInside=false;},setLocked(value:boolean){cameraMode.setLocked(value);},setFocusHeld(value:boolean){cameraMode.setHeld(value);},
+    leavePointer(){pointerInside=false;},setLocked(value:boolean){cameraMode.setLocked(value);trauma?.reset();traumaOffset.x=0;traumaOffset.z=0;},setFocusHeld(value:boolean){cameraMode.setHeld(value);},
+    panCamera(worldX:number,worldZ:number){if(captureView?.pose)return;cameraMode.setLocked(false);focus.set(THREE.MathUtils.clamp(worldX,catalog.map.world.minX,catalog.map.world.maxX),0,THREE.MathUtils.clamp(worldZ,catalog.map.world.minZ,catalog.map.world.maxZ));positionCamera();placeSun();},
+    focusPoint():Vec2{return {x:focus.x,z:focus.z};},
+    spawnOrderRipple(point:Vec2,kind:'move'|'attackMove'='move'){if(!standards)impacts.spawnOrderRipple(point,kind);},
     groundPoint():Vec2|null{const sampled=sampleAim(reusableAim,reusableAimPoint,false);return sampled.point?{x:sampled.point.x,z:sampled.point.z}:null;},
     dispose
   };

@@ -1,7 +1,7 @@
 import type {AbilitySlot} from '../content/types.js';
 import type {PresentationEvent,Snapshot} from '../sim/types.js';
 
-export type BattleCueSemantic='default'|'skill-q'|'skill-w'|'skill-e'|'skill-r'|'hero-kill';
+export type BattleCueSemantic='default'|'skill-q'|'skill-w'|'skill-e'|'skill-r'|'hero-kill'|'structure-fall';
 export type BattleCue={
   kind:'swing'|'cast'|'hit'|'shield';
   strength:number;
@@ -20,11 +20,30 @@ export interface CueVoiceProfile {
   filterGainDb:number;
 }
 
+const COPRIME_PITCH_BINS=[-0.032,-0.015,0,0.016,0.031] as const;
+
+/**
+ * Deterministic 5-bin coprime pitch micro-variation (`index = (stepIndex * 3) % 5`).
+ * Because gcd(3, 5) === 1, adjacent triggers never select the same pitch bin.
+ */
+export function coprimePitchDetune(stepIndex:number):number{
+  const step=Math.trunc(stepIndex);
+  const index=(((step*3)%5)+5)%5;
+  return COPRIME_PITCH_BINS[index]!;
+}
+
 /** Cosmetic routing only: no hit inferred from an attack or a disappearing projectile. */
 export function battleCue(event:PresentationEvent,snapshot:Snapshot,playerId:number):BattleCue|null{
   if(event.type==='minionDied')return null; // no invented minion death sound
   const player=snapshot.heroes.find(hero=>hero.id===playerId);if(!player)return null;
   if(event.type==='goldAwarded'){
+    if(event.reason==='structureLastHit'){
+      const distance=Math.hypot(event.position.x-player.position.x,event.position.z-player.position.z);
+      if(distance>28&&event.recipientId!==playerId)return null;
+      const strength=Math.max(.38,1-Math.min(distance,28)/36);
+      const pan=Math.max(-.8,Math.min(.8,(event.position.x-player.position.x)/16));
+      return {kind:'hit',strength:Math.min(1,strength*.98),pan,semantic:'structure-fall'};
+    }
     if(event.reason!=='heroKill')return null;
     const distance=Math.hypot(event.position.x-player.position.x,event.position.z-player.position.z);
     if(distance>24&&event.recipientId!==playerId&&event.targetId!==playerId)return null;
@@ -70,6 +89,9 @@ export function voiceProfileForCue(cue:BattleCue,policy:AudioPolicy):CueVoicePro
   if(cue.semantic==='hero-kill'){
     return {semantic:'hero-kill',playbackRate:1.18,filterType:'peaking',filterHz:1650,filterQ:1.4,filterGainDb:4};
   }
+  if(cue.semantic==='structure-fall'){
+    return {semantic:'structure-fall',playbackRate:.68,filterType:'lowpass',filterHz:620,filterQ:1.35,filterGainDb:0};
+  }
   if(cue.kind==='cast'){
     switch(cue.skillSlot){
       case 'Q':return {semantic:'skill-q',playbackRate:1.16,filterType:'highshelf',filterHz:2400,filterQ:.9,filterGainDb:3.5};
@@ -108,10 +130,25 @@ export interface AudioDecision {
   reason:string;
 }
 const priority={hit:4,shield:3,cast:2,swing:1};
+function landmarkWeight(cue:BattleCue):number{
+  return cue.semantic==='structure-fall'?.55:cue.semantic==='hero-kill'?.5:0;
+}
 function criticalEvent(event:PresentationEvent,playerId:number){
-  if(event.type==='goldAwarded')return event.reason==='heroKill'&&(event.recipientId===playerId||event.targetId===playerId);
+  if(event.type==='goldAwarded'){
+    if(event.reason==='heroKill')return event.recipientId===playerId||event.targetId===playerId;
+    if(event.reason==='structureLastHit')return event.recipientId===playerId||event.targetId===playerId;
+    return false;
+  }
   return event.type==='castResolved'?event.action!=='basicAttack'&&event.heroId===playerId:
     (event.type==='basicAttackHit'||event.type==='heroDamaged')&&(event.sourceId===playerId||event.targetId===playerId);
+}
+
+type DetunableVoice='swing'|'hit'|'skill-q';
+function detunableVoiceKey(cue:BattleCue,profile:CueVoiceProfile):DetunableVoice|null{
+  if(profile.semantic==='skill-q')return 'skill-q';
+  if(cue.kind==='swing'&&profile.semantic==='default')return 'swing';
+  if(cue.kind==='hit'&&profile.semantic==='default')return 'hit';
+  return null;
 }
 
 /** Licensed sample palette. Audio unlock is gesture-only; it cannot stop the game. */
@@ -119,6 +156,9 @@ export function createBattleAudio(initiallyEnabled=true,policy:AudioPolicy='base
   let context:AudioContext|null=null,master:GainNode|null=null;
   let enabled=initiallyEnabled,disposed=false,lastTick=-1,lastOrdinal=-1,lastSound=-Infinity;
   let paused=false;
+  // Step 4 mod 5 selects the neutral 0-detune bin first, then cycles all 4 non-zero
+  // coprime bins on repeated triggers without ever repeating adjacent bins.
+  const voiceSteps:Record<DetunableVoice,number>={swing:4,hit:4,'skill-q':4};
   const decisions:AudioDecision[]=[],scheduled=new Map<AudioBufferSourceNode,{at:number;decision:AudioDecision}>();
   function record(decision:AudioDecision){decisions.push(decision);if(decisions.length>64)decisions.shift();}
   function cancel(reason:string){
@@ -174,11 +214,21 @@ export function createBattleAudio(initiallyEnabled=true,policy:AudioPolicy='base
     }else if(now-lastSound<.025){drop('density');return;}
     lastSound=at;
     const profile=voiceProfileForCue(cue,policy);
+    let playbackRate=profile.playbackRate;
+    if(policy==='critical-v1'){
+      const voiceKey=detunableVoiceKey(cue,profile);
+      if(voiceKey!==null){
+        const detune=coprimePitchDetune(voiceSteps[voiceKey]++);
+        if(detune!==0){
+          playbackRate=Number((profile.playbackRate*(1+detune)).toFixed(6));
+        }
+      }
+    }
     const gain=context.createGain(),pan=context.createStereoPanner(),source=context.createBufferSource();
     source.buffer=buffer;pan.pan.value=cue.pan;
-    if(profile.playbackRate!==1&&source.playbackRate){
-      if(typeof source.playbackRate.setValueAtTime==='function')source.playbackRate.setValueAtTime(profile.playbackRate,at);
-      else source.playbackRate.value=profile.playbackRate;
+    if(playbackRate!==1&&source.playbackRate){
+      if(typeof source.playbackRate.setValueAtTime==='function')source.playbackRate.setValueAtTime(playbackRate,at);
+      else source.playbackRate.value=playbackRate;
     }
     let filter:BiquadFilterNode|null=null;
     const maybeCtx=context as Partial<AudioContext>;
@@ -210,7 +260,7 @@ export function createBattleAudio(initiallyEnabled=true,policy:AudioPolicy='base
       source.disconnect();filter?.disconnect();gain.disconnect();pan.disconnect();
     };
     if(decision){
-      const accepted={...decision,sample:actual,semantic:profile.semantic,playbackRate:profile.playbackRate,plannedAt:at,reason:'scheduled'};
+      const accepted={...decision,sample:actual,semantic:profile.semantic,playbackRate,plannedAt:at,reason:'scheduled'};
       scheduled.set(source,{at,decision:accepted});
       record(accepted);
     }
@@ -257,7 +307,7 @@ export function createBattleAudio(initiallyEnabled=true,policy:AudioPolicy='base
         entries.push({cue,decision});
       }
       // Stable weighted ranking preserves ties in event order. Baseline still picks one.
-      entries.sort((a,b)=>(priority[b.cue.kind]+(b.cue.semantic==='hero-kill'?.5:0))*b.cue.strength-(priority[a.cue.kind]+(a.cue.semantic==='hero-kill'?.5:0))*a.cue.strength);
+      entries.sort((a,b)=>(priority[b.cue.kind]+landmarkWeight(b.cue))*b.cue.strength-(priority[a.cue.kind]+landmarkWeight(a.cue))*a.cue.strength);
       if(policy==='baseline'){if(entries[0])play(entries[0].cue);return;}
       const retained=entries.filter((e,index)=>e.decision.critical||index===0);
       for(const entry of entries)if(!retained.includes(entry))record({...entry.decision,reason:'coalesced'});
