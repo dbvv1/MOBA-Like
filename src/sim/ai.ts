@@ -139,6 +139,10 @@ export class HeroBot {
         throw new Error(`unhandled intent ${String(exhaustive)}`);
       }
     }
+    if (hero.stats.attackRange < 3.5 && sim.catalog.version === 12 && hero.basicAttack) {
+      const hasCast = commands.some((c) => c.type === 'cast');
+      return commands.filter((c) => c.type === 'buyItem' || (hasCast ? c.type === 'cast' : c.type !== 'attack'));
+    }
     return commands;
   }
   private isTactical(sim: Simulation): boolean {
@@ -540,6 +544,35 @@ export class HeroBot {
           executeBonus +
           ccBonus -
           towerPenalty;
+      if (hero.stats.attackRange < 3.5) {
+        const enemyDist = distance(hero.position, bestEnemy.position);
+        const hasSpeedStatus = hero.statuses.some((s) => s.kind === 'speed' && s.expiresTick > tick);
+        let hasDashWindow = false;
+        let hasBulwarkSpeed = hasSpeedStatus;
+        for (const slot of ABILITY_SLOTS) {
+          const ab = this.ability(sim, hero, slot);
+          if (!ab || !this.canUse(hero, ab))
+            continue;
+          if (ab.delivery === 'dash' && ab.radius > 0 && enemyDist <= ab.maxDistance + ab.radius * 0.65 + 1.4) {
+            hasDashWindow = true;
+          }
+          if (ab.targetType === 'self' && this.hasEffect(ab, 'speed') && enemyDist <= 8.2) {
+            hasBulwarkSpeed = true;
+          }
+        }
+        if (hasDashWindow && !targetUnderEnemyTower && effHpRatio >= 0.45) {
+          fight += 0.32;
+        }
+        else if (!hasDashWindow &&
+          !hasBulwarkSpeed &&
+          enemyDist > 5.4 &&
+          !canExecuteEnemy &&
+          bestEnemyHpRatio >= 0.4 &&
+          !bestEnemyCc.stunned &&
+          !bestEnemyCc.slowed) {
+          fight -= safeMinions.length > 0 ? 0.85 : 0.42;
+        }
+      }
     }
     let farm = -0.5;
     if (safeMinions.length > 0) {
@@ -726,8 +759,15 @@ export class HeroBot {
       if (!hasShield)
         continue;
       if (ability.targetType === 'self' && hero.shield <= 10) {
-        const inTradeWindow = dist <= Math.max(hero.stats.attackRange + 2.0, target.stats.attackRange + 1.4);
-        const incomingThreat = heroHpRatio < 0.88 ||
+        const isMelee = hero.stats.attackRange < 3.5;
+        const inTradeWindow = isMelee
+          ? dist <= Math.max(8.2, target.stats.attackRange + 1.4) &&
+            (!this.wouldEngageTriggerEnemyTower(sim, hero, target) || isDiveExecute)
+          : dist <= Math.max(hero.stats.attackRange + 2.0, target.stats.attackRange + 1.4);
+        const incomingThreat = (isMelee &&
+          ((this.hasEffect(ability, 'speed') && dist > hero.stats.attackRange + 0.45) ||
+            dist <= hero.stats.attackRange + target.radius + 0.85)) ||
+          heroHpRatio < 0.88 ||
           target.cast !== null || target.basicAttack?.targetId === hero.id || imminentArea !== null;
         if (inTradeWindow && incomingThreat) {
           cast = {
@@ -768,6 +808,40 @@ export class HeroBot {
       }
     }
     const allowOffensiveCast = this.rng.next() >= tuning.castSkipChance;
+    // 1b. Melee Vanguard Offensive Engage Dash (e.g. Vaultbreaker E: dash + arrival AoE stun/damage)
+    if (!cast &&
+      allowOffensiveCast &&
+      hero.stats.attackRange < 3.5 &&
+      (!this.wouldEngageTriggerEnemyTower(sim, hero, target) || isDiveExecute)) {
+      for (const ability of usable) {
+        if (ability.delivery !== 'dash' ||
+          ability.targetType !== 'direction' ||
+          this.hasEffect(ability, 'shield') ||
+          ability.radius <= 0 ||
+          (!this.hasEffect(ability, 'stun') && !this.hasEffect(ability, 'damage'))) {
+          continue;
+        }
+        const inEngageWindow = dist > hero.stats.attackRange + 0.5 &&
+          dist <= ability.maxDistance + ability.radius * 0.65;
+        const healthyToEngage = heroHpRatio >= 0.42 ||
+          isBurstKill ||
+          (targetHpRatio < 0.35 && heroHpRatio >= targetHpRatio);
+        if (inEngageWindow && healthyToEngage) {
+          const dashDir = this.computeMeleeEngageDashDirection(sim, hero, target, ability, tick, imminentArea);
+          if (dashDir && this.rng.next() < Math.min(1, tuning.comboChance + 0.15)) {
+            cast = {
+              type: 'cast',
+              heroId: hero.id,
+              slot: ability.slot,
+              targetId: null,
+              direction: dashDir,
+              point: null,
+            };
+            break;
+          }
+        }
+      }
+    }
     // 2. High-Priority Combo Follow-Up: DelayedArea when enemy is already Stunned or Slowed
     if (!cast && allowOffensiveCast && isTargetControlled) {
       for (const ability of usable) {
@@ -908,12 +982,22 @@ export class HeroBot {
         }
         const shouldDodge = imminentArea !== null;
         const shouldKiteBack = dist < 2.4 && heroHpRatio < 0.48 && heroHpRatio < targetHpRatio - 0.1;
-        const shouldChaseKill = (isBurstKill || (targetHpRatio < 0.28 && heroHpRatio >= targetHpRatio + 0.12)) &&
-          dist > hero.stats.attackRange + 0.6 && dist <= ability.maxDistance + hero.stats.attackRange * 0.9;
+        const isMeleeEngageDash = hero.stats.attackRange < 3.5 &&
+          ability.radius > 0 &&
+          (this.hasEffect(ability, 'stun') || this.hasEffect(ability, 'damage'));
+        const shouldChaseKill = isMeleeEngageDash
+          ? (!this.wouldEngageTriggerEnemyTower(sim, hero, target) || isDiveExecute) &&
+            dist > hero.stats.attackRange + 0.5 &&
+            dist <= ability.maxDistance + ability.radius * 0.65 &&
+            (heroHpRatio >= 0.42 || isBurstKill || (targetHpRatio < 0.35 && heroHpRatio >= targetHpRatio))
+          : (isBurstKill || (targetHpRatio < 0.28 && heroHpRatio >= targetHpRatio + 0.12)) &&
+            dist > hero.stats.attackRange + 0.6 && dist <= ability.maxDistance + hero.stats.attackRange * 0.9;
         if (shouldDodge || shouldKiteBack || (shouldChaseKill && allowOffensiveCast)) {
           const dashDir = shouldDodge || shouldKiteBack
             ? this.computeEscapeDashDirection(sim, hero, target, ability, imminentArea)
-            : this.computeTacticalDashDirection(sim, hero, target, ability, null, false);
+            : isMeleeEngageDash
+              ? this.computeMeleeEngageDashDirection(sim, hero, target, ability, tick, imminentArea)
+              : this.computeTacticalDashDirection(sim, hero, target, ability, null, false);
           if (dashDir && (shouldDodge || shouldKiteBack || this.rng.next() < tuning.comboChance)) {
             cast = {
               type: 'cast',
@@ -1425,7 +1509,21 @@ export class HeroBot {
   private estimateImmediateBurst(sim: Simulation, hero: HeroEntity, target: HeroEntity, tick: number): number {
     let total = 0;
     const dist = distance(hero.position, target.position);
-    if (dist <= hero.stats.attackRange + target.radius + 1.0 && hero.attackCooldown <= 8) {
+    let effectiveDist = dist;
+    if (hero.stats.attackRange < 3.5) {
+      for (const slot of ABILITY_SLOTS) {
+        const dash = this.ability(sim, hero, slot);
+        if (dash &&
+          dash.delivery === 'dash' &&
+          dash.radius > 0 &&
+          hero.cooldowns[slot] <= 0 &&
+          hero.mana >= dash.manaCost &&
+          dist <= dash.maxDistance + dash.radius * 0.65 + target.radius) {
+          effectiveDist = Math.min(effectiveDist, Math.abs(dist - dash.maxDistance));
+        }
+      }
+    }
+    if (effectiveDist <= hero.stats.attackRange + target.radius + 1.0 && hero.attackCooldown <= 8) {
       total += this.effectiveBasicDamage(hero, target);
     }
     let manaLeft = hero.mana;
@@ -1433,8 +1531,11 @@ export class HeroBot {
       const ability = this.ability(sim, hero, slot);
       if (!ability || hero.cooldowns[slot] > 0 || manaLeft < ability.manaCost)
         continue;
-      const maxReach = Math.max(ability.range, ability.maxDistance) + target.radius;
-      if (dist > maxReach)
+      const maxReach = hero.stats.attackRange < 3.5 && ability.delivery === 'dash' && ability.radius > 0
+        ? ability.maxDistance + ability.radius * 0.65 + target.radius
+        : Math.max(ability.range, ability.maxDistance) + target.radius;
+      const checkDist = hero.stats.attackRange < 3.5 && ability.delivery !== 'dash' ? effectiveDist : dist;
+      if (checkDist > maxReach)
         continue;
       if (ability.delivery === 'projectile' && ability.targetType === 'direction' && !this.isPiercing(ability)) {
         const aim = this.tacticalAimProjectile(sim, hero, target, ability, tick, false);
@@ -1758,6 +1859,44 @@ export class HeroBot {
       }
     }
     return bestDir;
+  }
+  private computeMeleeEngageDashDirection(sim: Simulation, hero: HeroEntity, target: HeroEntity, ability: AbilityDefinition, tick: number, imminentArea: DelayedAreaEntity | null): Vec2 | null {
+    const predicted = this.predictTactical(sim, target, Math.max(0.05, ability.castTime), tick);
+    const toTarget = this.safeDirection(hero.position, predicted, hero);
+    const angles = [0, 0.22, -0.22, 0.48, -0.48, 0.8, -0.8];
+    const hitReach = Math.max(hero.stats.attackRange, ability.radius) + target.radius - 0.1;
+    let bestDir: Vec2 | null = null;
+    let bestScore = Number.NEGATIVE_INFINITY;
+    for (const angle of angles) {
+      const dir = angle === 0 ? toTarget : rotate(toTarget, angle);
+      const rawDest = this.clampToWorld(sim, add(hero.position, scale(dir, ability.maxDistance)));
+      const dest = sim.navigation.closestPoint(rawDest);
+      if (!dest)
+        continue;
+      if (this.isPointInUnsafeEnemyTower(sim, hero, dest))
+        continue;
+      if (imminentArea && distance(dest, imminentArea.position) <= imminentArea.radius + hero.radius + 0.25) {
+        continue;
+      }
+      const dToTarget = distance(dest, predicted);
+      if (dToTarget > hitReach)
+        continue;
+      const score = -dToTarget - Math.abs(dest.z) * 0.05;
+      if (score > bestScore) {
+        bestScore = score;
+        bestDir = this.safeDirection(hero.position, dest, hero);
+      }
+    }
+    if (!bestDir)
+      return null;
+    const tuning = sim.catalog.difficulty[this.difficulty];
+    const aimedDir = rotate(bestDir, (this.rng.next() * 2 - 1) * tuning.aimErrorRadians);
+    const landingRaw = this.clampToWorld(sim, add(hero.position, scale(aimedDir, ability.maxDistance)));
+    const landingPoint = sim.navigation.closestPoint(landingRaw) ?? landingRaw;
+    if (this.isPointInUnsafeEnemyTower(sim, hero, landingPoint)) {
+      return bestDir;
+    }
+    return aimedDir;
   }
   private computeEscapeDashDirection(sim: Simulation, hero: HeroEntity, threat: Entity, ability: AbilityDefinition, imminentArea: DelayedAreaEntity | null): Vec2 | null {
     const baseGoal = this.ownBase(sim)?.position ?? { x: this.team === 0 ? -95 : 95, z: 0 };

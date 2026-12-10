@@ -27,7 +27,7 @@ describe('three-hero selection, HUD icon sync, AI opponent selection, and save/c
   it('populates player and optional opponent dropdowns with veyra, morrow and solen while keeping default veyra compatibility', () => {
     const catalog = getContent(11);
     const choices = heroChoices(catalog);
-    expect(choices.map((choice) => choice.id)).toEqual(['veyra', 'morrow', 'solen']);
+    expect(choices.map((choice) => choice.id)).toEqual(['veyra', 'morrow', 'solen', 'kael']);
 
     // Default 2-argument call remains 100% compatible with existing tests and smoke checks.
     expect(matchHeroes(catalog, 'solen')).toEqual([['solen'], ['veyra']]);
@@ -50,8 +50,8 @@ describe('three-hero selection, HUD icon sync, AI opponent selection, and save/c
       opponentSelect,
     );
 
-    expect([...playerSelect.options].map((opt) => opt.value)).toEqual(['veyra', 'morrow', 'solen']);
-    expect([...opponentSelect.options].map((opt) => opt.value)).toEqual(['veyra', 'morrow', 'solen']);
+    expect([...playerSelect.options].map((opt) => opt.value)).toEqual(['veyra', 'morrow', 'solen', 'kael']);
+    expect([...opponentSelect.options].map((opt) => opt.value)).toEqual(['veyra', 'morrow', 'solen', 'kael']);
     expect(playerSelect.value).toBe('veyra');
     expect(opponentSelect.value).toBe('veyra');
     expect(selection.read()).toEqual([['veyra'], ['veyra']]);
@@ -121,12 +121,21 @@ describe('three-hero selection, HUD icon sync, AI opponent selection, and save/c
           'persistent-effect',
         ],
       },
+      kael: {
+        names: ['Sundering Cleave', 'Aegis Temper', 'Vaultbreaker', 'Anvil Cataclysm'],
+        semantics: [
+          'directional-projectile',
+          'self-shield',
+          'displacement',
+          'control',
+        ],
+      },
     };
 
     const root = document.createElement('section');
     const hud = createHud(root, catalog, () => {}, () => {}, () => {}, bindings);
     try {
-      for (const heroId of ['veyra', 'morrow', 'solen'] as const) {
+      for (const heroId of ['veyra', 'morrow', 'solen', 'kael'] as const) {
         const sim = new Simulation({
           seed: 3,
           contentVersion: 11,
@@ -163,6 +172,7 @@ describe('three-hero selection, HUD icon sync, AI opponent selection, and save/c
   it.each([
     { contentVersion: 11 as const, roster: [['solen'], ['morrow']] as const },
     { contentVersion: 12 as const, roster: [['veyra'], ['solen']] as const },
+    { contentVersion: 11 as const, roster: [['kael'], ['solen']] as const },
   ])(
     'restores mid-match checkpoint (Continue saved match) on v$contentVersion for $roster with identical cooldowns, AI memory and terminal state hash',
     async ({ contentVersion, roster }) => {

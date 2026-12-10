@@ -279,6 +279,20 @@ const solenBaseStats: UnitStats = {
   cooldownRate: 0,
 };
 
+const kaelBaseStats: UnitStats = {
+  maxHp: 920,
+  maxMana: 320,
+  hpRegen: 5.1,
+  manaRegen: 7.6,
+  attackDamage: 61,
+  attackRange: 2.35,
+  attackInterval: 0.88,
+  armor: 25,
+  magicResist: 32,
+  moveSpeed: 7.15,
+  cooldownRate: 0,
+};
+
 function damageAbility(
   id: string,
   heroId: string,
@@ -677,6 +691,127 @@ const solenR: AbilityDefinition = {
   ],
 };
 
+const kaelQ: AbilityDefinition = {
+  id: 'kael.q',
+  heroId: 'kael',
+  slot: 'Q',
+  name: 'Sundering Cleave',
+  description: 'Unleash a wide piercing shockwave cleave that deals physical damage and slows enemies in a short line, dealing reduced damage past the first target.',
+  targetType: 'direction',
+  delivery: 'projectile',
+  castTime: 0.16,
+  cooldown: 5.0,
+  manaCost: 42,
+  range: 5.4,
+  radius: 0,
+  width: 0.98,
+  projectileSpeed: 17.5,
+  maxDistance: 5.4,
+  delay: 0,
+  duration: 0,
+  tickInterval: 0,
+  pierce: true,
+  pierceFalloff: 0.72,
+  effects: [
+    { type: 'slow', percent: 0.24, duration: 1.4 },
+    {
+      type: 'damage',
+      amount: 54,
+      perLevel: 6,
+      attackRatio: 0.58,
+      damageType: 'physical',
+    },
+  ],
+};
+
+const kaelW: AbilityDefinition = {
+  id: 'kael.w',
+  heroId: 'kael',
+  slot: 'W',
+  name: 'Aegis Temper',
+  description: 'Temper your iron bulwark, gaining an instant shield and a surge of movement speed to shrug off ranged fire and close distance.',
+  targetType: 'self',
+  delivery: 'self',
+  castTime: 0,
+  cooldown: 10.5,
+  manaCost: 50,
+  range: 0,
+  radius: 0,
+  width: 0,
+  projectileSpeed: 0,
+  maxDistance: 0,
+  delay: 0,
+  duration: 0,
+  tickInterval: 0,
+  effects: [
+    { type: 'shield', amount: 86, perLevel: 14, maxHpRatio: 0.11, duration: 2.8 },
+    { type: 'speed', percent: 0.24, duration: 1.75 },
+  ],
+};
+
+const kaelE: AbilityDefinition = {
+  id: 'kael.e',
+  heroId: 'kael',
+  slot: 'E',
+  name: 'Vaultbreaker',
+  description: 'Leap forward and slam the landing zone, dealing physical damage and briefly stunning nearby enemies on impact.',
+  targetType: 'direction',
+  delivery: 'dash',
+  castTime: 0.1,
+  cooldown: 11.0,
+  manaCost: 56,
+  range: 5.4,
+  radius: 2.35,
+  width: 0,
+  projectileSpeed: 0,
+  maxDistance: 5.4,
+  delay: 0,
+  duration: 0,
+  tickInterval: 0,
+  effects: [
+    {
+      type: 'damage',
+      amount: 46,
+      perLevel: 5.5,
+      attackRatio: 0.48,
+      damageType: 'physical',
+    },
+    { type: 'stun', duration: 0.65 },
+  ],
+};
+
+const kaelR: AbilityDefinition = {
+  id: 'kael.r',
+  heroId: 'kael',
+  slot: 'R',
+  name: 'Anvil Cataclysm',
+  description: 'Shatter the earth at a target point after a brief tectonic delay, dealing heavy tectonic magic damage while stunning and slowing enemies in the crater.',
+  targetType: 'point',
+  delivery: 'delayedArea',
+  castTime: 0.2,
+  cooldown: 35,
+  manaCost: 90,
+  range: 6.6,
+  radius: 3.15,
+  width: 0,
+  projectileSpeed: 0,
+  maxDistance: 0,
+  delay: 0.5,
+  duration: 0,
+  tickInterval: 0,
+  effects: [
+    {
+      type: 'damage',
+      amount: 124,
+      perLevel: 11.5,
+      attackRatio: 0.65,
+      damageType: 'magic',
+    },
+    { type: 'stun', duration: 1.0 },
+    { type: 'slow', percent: 0.35, duration: 2.0 },
+  ],
+};
+
 const veyra = (q: AbilityDefinition): HeroDefinition => ({
   id: 'veyra',
   name: 'Veyra',
@@ -725,6 +860,22 @@ const solen: HeroDefinition = {
   itemBuild: ['wayfarer_boots', 'sunsteel_blade', 'warden_plate'],
 };
 
+const kael: HeroDefinition = {
+  id: 'kael',
+  name: 'Kael',
+  title: 'the Iron Vanguard',
+  baseStats: kaelBaseStats,
+  growth: {
+    maxHp: 104,
+    maxMana: 26,
+    attackDamage: 5.2,
+    armor: 3.4,
+    magicResist: 2.0,
+  },
+  abilities: { Q: kaelQ.id, W: kaelW.id, E: kaelE.id, R: kaelR.id },
+  itemBuild: ['wayfarer_boots', 'warden_plate', 'sunsteel_blade'],
+};
+
 function catalog(version: ContentVersion): ContentCatalog {
   if (version === 1) {
     return {
@@ -748,7 +899,7 @@ function catalog(version: ContentVersion): ContentCatalog {
   if (version === 2 || version === 7 || version === 8 || version === 9 || version === 10 || version === 11 || version === 12) {
     return {
       version,
-      heroes: version >= 11 ? { veyra: veyra(veyraQProjectile), morrow, solen } : { veyra: veyra(veyraQProjectile), morrow },
+      heroes: version >= 11 ? { veyra: veyra(veyraQProjectile), morrow, solen, kael } : { veyra: veyra(veyraQProjectile), morrow },
       abilities: {
         [veyraQProjectile.id]: veyraQProjectile,
         [veyraW.id]: veyraW,
@@ -764,6 +915,10 @@ function catalog(version: ContentVersion): ContentCatalog {
               [solenW.id]: solenW,
               [solenE.id]: solenE,
               [solenR.id]: solenR,
+              [kaelQ.id]: kaelQ,
+              [kaelW.id]: kaelW,
+              [kaelE.id]: kaelE,
+              [kaelR.id]: kaelR,
             }
           : {}),
       },
@@ -775,6 +930,7 @@ function catalog(version: ContentVersion): ContentCatalog {
           veyra: { windupFraction: .25, projectileSpeed: 18 },
           morrow: { windupFraction: .3, projectileSpeed: 18 },
           solen: { windupFraction: .26, projectileSpeed: 19 },
+          kael: { windupFraction: .24, projectileSpeed: 0 },
         },
         minions: { melee: { windupFraction: .3, projectileSpeed: 0 }, ranged: { windupFraction: .3, projectileSpeed: 16 }, siege: { windupFraction: .3, projectileSpeed: 16 } },
         structures: { windupFraction: .25, projectileSpeed: 22 },
