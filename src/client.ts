@@ -17,6 +17,7 @@ import {createControls} from './input/controls.js';
 import {createHud} from './ui/hud.js';
 import {createGoldReceipt} from './ui/gold-receipt.js';
 import {createCombatFeed} from './ui/combat-feed.js';
+import {createScoreboard} from './ui/scoreboard.js';
 import {KeyboardBindings} from './input/bindings.js';
 import {controlsHelp,createKeyboardSettings} from './ui/keyboard-settings.js';
 
@@ -84,6 +85,10 @@ async function boot(mode:'prompt'|'new'='prompt'){
     if(playerId===undefined)throw new Error('No player hero in snapshot');
     const goldReceipt=createGoldReceipt(playerId);
     const combatFeed=typeof createCombatFeed==='function'?createCombatFeed(playerId):null;
+    const scoreboard=typeof createScoreboard==='function'&&stage.parentElement
+      ?createScoreboard(stage.parentElement,sim.catalog,{onRestart:()=>void boot('new'),captureMode:new URLSearchParams(location.search).has('capture')})
+      :null;
+    if(scoreboard)lifetime.defer(()=>scoreboard.dispose());
     const player=()=>{const hero=snapshot.heroes.find(value=>value.id===playerId);if(!hero)throw new Error('Player snapshot missing');return {snapshot,hero};};
     const commands:SimCommand[]=[];let controls:ReturnType<typeof createControls>;lifetime.defer(()=>{controls?.discardQueued?.(commands);commands.length=0;});
     let settingsOpen=false;
@@ -133,7 +138,7 @@ async function boot(mode:'prompt'|'new'='prompt'){
     // Start on the recovered hero even when the saved preference is free camera.
     // A zero-time draw uses the existing camera path without advancing gameplay.
     world.sync(snapshot,playerId);world.draw(0,1);world.setLocked(saved?.view.cameraLocked??true);
-    hud.update(snapshot,playerId,queuedSlot,readCameraView());uiCues?.syncSnapshot(snapshot,playerId);notice.hidden=!rendered.fallbackReason;notice.setAttribute('data-recovery',String(Boolean(rendered.fallbackReason)));if(rendered.fallbackReason)notice.textContent=rendered.backend==='canvas2d'?'3D is unavailable. The match can continue in 2D.':'Some visual settings could not load. The match can continue with fallback rendering.';restart.disabled=false;
+    hud.update(snapshot,playerId,queuedSlot,readCameraView());scoreboard?.update(snapshot,playerId);uiCues?.syncSnapshot(snapshot,playerId);notice.hidden=!rendered.fallbackReason;notice.setAttribute('data-recovery',String(Boolean(rendered.fallbackReason)));if(rendered.fallbackReason)notice.textContent=rendered.backend==='canvas2d'?'3D is unavailable. The match can continue in 2D.':'Some visual settings could not load. The match can continue with fallback rendering.';restart.disabled=false;
     window.addEventListener('blur',()=>{controls.discardQueued?.(commands);commands.length=0;},{signal:lifecycle.signal});
     const readMinimumState=()=>({ready:!stopped,backend:rendered.backend,fallbackReason:rendered.fallbackReason,acceptance:{requiredTicks:MINIMUM_ACCEPTANCE_TICKS,initialTick,advancedTicks:snapshot.tick-initialTick,reached:snapshot.tick-initialTick>=MINIMUM_ACCEPTANCE_TICKS},contentVersion,tick:snapshot.tick,status:snapshot.status});
     showDiagnostic(readMinimumState());lifetime.defer(()=>showDiagnostic({ready:false,phase:'disposed'}));
@@ -166,7 +171,7 @@ async function boot(mode:'prompt'|'new'='prompt'){
                 queuedSlot=null;
               }
             }
-            controls.sync(issued);goldReceipt.consume(snapshot.events,snapshot.timeSeconds);combatFeed?.sync(snapshot,playerId);world.sync(snapshot,playerId);hud.update(snapshot,playerId,queuedSlot,readCameraView());sound.sync(snapshot,playerId);
+            controls.sync(issued);goldReceipt.consume(snapshot.events,snapshot.timeSeconds);combatFeed?.sync(snapshot,playerId);world.sync(snapshot,playerId);hud.update(snapshot,playerId,queuedSlot,readCameraView());scoreboard?.update(snapshot,playerId);sound.sync(snapshot,playerId);
             uiCues?.syncResults(results,playerId);uiCues?.syncSnapshot(snapshot,playerId);
             if((sim.isComplete()&&!terminalCleared)||(!sim.isComplete()&&snapshot.tick-lastAttemptTick>=300))save();
             const rejection=results.find(result=>result.command.heroId===playerId&&!result.accepted);

@@ -24,4 +24,69 @@
 [data-binding-defaults]{margin-right:auto}
 [data-binding-save]{border-color:#e6ca8b;background:#36554b}
 @media(max-width:420px){#keyboard-dialog{padding:16px}.binding-row{font-size:12px;gap:8px}.binding-actions button{font-size:12px}}
+/* Tactical [Tab] Scoreboard & Post-Match Battle Summary */
+.scoreboard-host[data-capture=true] .scoreboard-pill{display:none}
+.scoreboard-pill{position:fixed;top:54px;left:50%;transform:translateX(-50%);z-index:11;padding:3px 13px;border-radius:999px;font-size:11px;font-weight:600;letter-spacing:.4px;color:#f1e3bc;background:linear-gradient(180deg,#183839eb,#0e2226eb);border:1px solid #6c877a;border-top-color:#d4ba7f;box-shadow:0 4px 16px #0008}
+.scoreboard-pill[data-active=true]{background:linear-gradient(180deg,#2c5247f5,#173332f5);border-color:#e8cb8a;color:#fff6dc}
+.tactical-scoreboard{position:fixed;top:86px;left:50%;transform:translateX(-50%);z-index:15;width:min(760px,94vw);max-height:calc(100vh - 236px);overflow:auto;padding:16px 18px;border-radius:12px;color:#edf4e9;background:linear-gradient(145deg,#132d2ff7,#0b1c22f7);border:1px solid #6d8579;border-top:2px solid #d4ba7f;box-shadow:0 18px 64px #000b;pointer-events:auto}
+.tactical-scoreboard[hidden]{display:none}
+.tactical-scoreboard[data-outcome=victory]{border-top-color:#7be8b5;box-shadow:0 18px 64px #000b,0 0 28px #3ecf8e33}
+.tactical-scoreboard[data-outcome=defeat]{border-top-color:#ff8469;box-shadow:0 18px 64px #000b,0 0 28px #e84d5b33}
+.sb-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:11px;border-bottom:1px solid #355049;flex-wrap:wrap}
+.sb-banner-block{display:flex;flex-direction:column;gap:2px}
+.sb-headline{font:700 15px Georgia,serif;letter-spacing:1.3px;color:#f4e6c1}
+.tactical-scoreboard[data-outcome=victory] .sb-headline{color:#9ff5cd}
+.tactical-scoreboard[data-outcome=defeat] .sb-headline{color:#ffab96}
+.sb-subline{font-size:11px;color:#acc0b5}
+.sb-summary-pills{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:700}
+.sb-team-score{padding:3px 9px;border-radius:999px;border:1px solid #48645c;background:#0d1f23}
+.sb-blue{color:#8ce8d5;border-color:#3d7a70}
+.sb-red{color:#ffb097;border-color:#7d473d}
+.sb-vs{font-size:10px;color:#93a89d;letter-spacing:1px}
+.sb-close{padding:3px 9px;font-size:11px}
+.sb-teams{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
+.sb-team-card{padding:11px 12px;border-radius:9px;background:#0d1e22cc;border:1px solid #354f48}
+.sb-team-card[data-sb-team="0"]{border-top:2px solid #4cc9b0}
+.sb-team-card[data-sb-team="1"]{border-top:2px solid #e4715a}
+.sb-team-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:9px}
+.sb-team-head strong{font-size:11px;letter-spacing:1.4px;color:#e7d9b0}
+.sb-team-card[data-sb-team="0"] .sb-team-head strong{color:#93ecda}
+.sb-team-card[data-sb-team="1"] .sb-team-head strong{color:#ffb29c}
+.sb-team-head span{font-size:10px;color:#9eb3a8}
+.sb-roster{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+.sb-hero-row{display:grid;grid-template-columns:minmax(0,1.2fr) auto;gap:8px;padding:9px 10px;border-radius:7px;background:#142b2fcc;border:1px solid #3c5851}
+.sb-hero-row[data-you=true]{border-color:#d4ba7f;box-shadow:inset 0 0 12px #d4ba7f24}
+.sb-hero-row[data-alive=false]{opacity:.72;border-style:dashed}
+.sb-hero-name-line{display:flex;align-items:center;gap:6px}
+.sb-hero-name-line strong{font:700 14px Georgia,serif;color:#f5ead0}
+.sb-you-badge{padding:1px 5px;border-radius:4px;font-size:9px;font-weight:700;letter-spacing:.7px;background:#d4ba7f;color:#0b1c20}
+.sb-hero-title{display:block;font-size:10px;color:#9fb6aa;margin-top:1px}
+.sb-hero-stats{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:600;justify-content:flex-end}
+.sb-stat-lv{color:#c9d9cf;padding:2px 6px;border-radius:4px;background:#0c1c20}
+.sb-stat-kd{color:#f0e5c7}
+.sb-stat-gold{color:#eccb7e}
+.sb-hero-vitals{grid-column:1 / 2;display:flex;flex-direction:column;gap:3px;justify-content:center}
+.sb-vitals-bar{position:relative;height:7px;border-radius:3px;background:#081518;border:1px solid #3e5b53;overflow:hidden}
+.sb-vitals-bar i{position:absolute;inset:0 auto 0 0;background:linear-gradient(90deg,#2f8a70,#8adbb9)}
+.sb-team-card[data-sb-team="1"] .sb-vitals-bar i{background:linear-gradient(90deg,#a8413a,#ef8a73)}
+.sb-vitals-bar u{position:absolute;top:0;bottom:0;text-decoration:none;background:#74e7ff}
+.sb-vitals-text{font-size:10px;color:#b8cbc1}
+.sb-hero-items{grid-column:2 / 3;display:flex;align-items:center;gap:5px;justify-content:flex-end}
+.sb-item-slot{width:28px;height:28px;border-radius:5px;background:#0a181c;border:1px solid #3c564f;display:flex;align-items:center;justify-content:center}
+.sb-item-slot[data-filled=true]{border-color:#cdb276;background:#1a3634}
+.sb-item-slot img{width:24px;height:24px;display:block}
+.sb-forts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.sb-fort-chip{padding:5px 7px;border-radius:5px;background:#102327;border:1px solid #2f4741}
+.sb-fort-chip[data-alive=false]{opacity:.54;background:#141a1d;border-color:#493434}
+.sb-fort-top{display:flex;justify-content:space-between;font-size:10px;margin-bottom:3px;color:#b8cac0}
+.sb-fort-top strong{color:#e6d8b4}
+.sb-fort-chip[data-alive=false] .sb-fort-top strong{color:#df8573}
+.sb-fort-bar{height:4px;border-radius:2px;background:#081316;overflow:hidden}
+.sb-fort-bar i{display:block;height:100%;background:#63cbb3}
+.sb-team-card[data-sb-team="1"] .sb-fort-bar i{background:#e37d64}
+.sb-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:9px;border-top:1px solid #304942;font-size:11px;color:#9fb4a9;flex-wrap:wrap}
+.sb-actions{display:flex;gap:8px}
+.sb-actions[hidden]{display:none}
+.sb-play-again{background:#33594b;border-color:#e5c887;color:#fff7df;font-weight:600}
+@media(max-width:820px){.scoreboard-pill{display:none}.sb-teams{grid-template-columns:minmax(0,1fr)}.tactical-scoreboard{top:72px;max-height:calc(100vh - 200px)}}
 </style></head><body><header><h1>ASHEN FURROW</h1><label for="hero-select">Next match hero</label><select id="hero-select" aria-describedby="hero-choice-details" disabled></select><label for="opponent-select">Opponent</label><select id="opponent-select" aria-describedby="hero-choice-details" disabled></select><button id="sound-toggle" type="button" aria-pressed="true">Sound on</button><button id="restart" disabled>Restart</button></header><div id="hero-choice-details" role="status"></div><aside class="runtime-status" tabindex="0" aria-label="Runtime and save status"><div id="notice" role="alert">Loading simulation and 3D assets…</div></aside><main id="stage"></main><section id="hud"></section><footer><details><summary>Controls &amp; help</summary><p id="controls-help">Right-click enemy: chase/attack · Right-click ground: move · Skill keys Q/W/E/R: left-click for aimed skills; self-cast skills activate immediately · A then left-click: attack-move · S: stop · Esc: cancel aim · Space: lock camera. Unlock camera to scroll at edges. Choose your next-match hero above, then Restart to begin a fresh match.</p><button id="keyboard-settings" type="button" disabled>Keyboard settings</button></details><details id="diagnostics" hidden><summary>Runtime diagnostics</summary><pre id="debug-state" style="white-space:pre-wrap;overflow-wrap:anywhere">{"ready":false,"phase":"loading"}</pre></details></footer><dialog id="keyboard-dialog"></dialog><script type="module" src="/src/client.ts"></script></body></html>
