@@ -4,10 +4,13 @@ import type {HeroSnapshot,Snapshot} from '../sim/types.js';
 
 interface BarEntry {
   group:THREE.Group;
+  bezel:THREE.Mesh|null;
   frame:THREE.Mesh|null;
   back:THREE.Mesh;
+  ghostFill:THREE.Mesh|null;
   fill:THREE.Mesh;
   shieldFill:THREE.Mesh|null;
+  ticks:THREE.Group|null;
   manaBack:THREE.Mesh|null;
   manaFill:THREE.Mesh|null;
   windupBack:THREE.Mesh|null;
@@ -18,9 +21,18 @@ interface BarEntry {
   castSlot:AbilitySlot|null;
   castId:number;
   castStartTick:number;
+  lastRatio:number;
+  ghostRatio:number;
+  ghostHoldUntil:number;
+  lastTimeSeconds:number;
 }
 
 const TARGET_SIDES=[-1,1] as const;
+const MAX_HERO_HP_TICKS=12;
+const HERO_HP_TICK_STEP=250;
+const STRUCTURE_HP_TICK_STEP=500;
+const GHOST_HOLD_SECONDS=.16;
+const GHOST_DECAY_RATE=8.5;
 
 function findHero(heroes:readonly HeroSnapshot[],id:number|undefined):HeroSnapshot|undefined{
   if(id===undefined)return undefined;
@@ -89,23 +101,29 @@ function computeCastWindupProgress(hero:HeroSnapshot,slot:AbilitySlot,snapshot:S
 /** Geometry-only HUD markers in the real Three scene; no alternate renderer. */
 export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
   const geometry=new THREE.PlaneGeometry(1,1);
-  const background=new THREE.MeshBasicMaterial({color:0x172026,depthTest:false,depthWrite:false});
-  const subBackground=new THREE.MeshBasicMaterial({color:0x10181d,depthTest:false,depthWrite:false});
-  const playerFrameMaterial=new THREE.MeshBasicMaterial({color:0xe8c97a,depthTest:false,depthWrite:false});
-  const playerFillMaterial=new THREE.MeshBasicMaterial({color:0x3ecf8e,depthTest:false,depthWrite:false});
-  const allyUnitFillMaterial=new THREE.MeshBasicMaterial({color:0x86ccb0,depthTest:false,depthWrite:false});
-  const enemyHeroFillMaterial=new THREE.MeshBasicMaterial({color:0xe84d5b,depthTest:false,depthWrite:false});
-  const enemyUnitFillMaterial=new THREE.MeshBasicMaterial({color:0xde826c,depthTest:false,depthWrite:false});
-  const shieldMaterial=new THREE.MeshBasicMaterial({color:0xebfcff,depthTest:false,depthWrite:false});
-  const manaMaterial=new THREE.MeshBasicMaterial({color:0x38b6ff,depthTest:false,depthWrite:false});
-  const allyWindupMaterial=new THREE.MeshBasicMaterial({color:0xffdf5c,depthTest:false,depthWrite:false});
-  const enemyWindupMaterial=new THREE.MeshBasicMaterial({color:0xff9652,depthTest:false,depthWrite:false});
-  const targetMaterial=new THREE.MeshBasicMaterial({color:0xffe4a3,depthTest:false,depthWrite:false});
+  const background=new THREE.MeshBasicMaterial({color:0x172026,depthTest:false,depthWrite:false,toneMapped:false});
+  const subBackground=new THREE.MeshBasicMaterial({color:0x10181d,depthTest:false,depthWrite:false,toneMapped:false});
+  const playerFrameMaterial=new THREE.MeshBasicMaterial({color:0xf0cf7b,depthTest:false,depthWrite:false,toneMapped:false});
+  const allyBezelMaterial=new THREE.MeshBasicMaterial({color:0x0c2420,depthTest:false,depthWrite:false,toneMapped:false});
+  const enemyBezelMaterial=new THREE.MeshBasicMaterial({color:0x140a0e,depthTest:false,depthWrite:false,toneMapped:false});
+  const playerFillMaterial=new THREE.MeshBasicMaterial({color:0x3ecf8e,depthTest:false,depthWrite:false,toneMapped:false});
+  const allyUnitFillMaterial=new THREE.MeshBasicMaterial({color:0x86ccb0,depthTest:false,depthWrite:false,toneMapped:false});
+  const enemyHeroFillMaterial=new THREE.MeshBasicMaterial({color:0xe84d5b,depthTest:false,depthWrite:false,toneMapped:false});
+  const enemyUnitFillMaterial=new THREE.MeshBasicMaterial({color:0xde826c,depthTest:false,depthWrite:false,toneMapped:false});
+  const allyGhostMaterial=new THREE.MeshBasicMaterial({color:0xffdfb8,depthTest:false,depthWrite:false,toneMapped:false});
+  const enemyGhostMaterial=new THREE.MeshBasicMaterial({color:0xffb899,depthTest:false,depthWrite:false,toneMapped:false});
+  const shieldMaterial=new THREE.MeshBasicMaterial({color:0x6ce7ff,depthTest:false,depthWrite:false,toneMapped:false});
+  const manaMaterial=new THREE.MeshBasicMaterial({color:0x4eb5ea,depthTest:false,depthWrite:false,toneMapped:false});
+  const allyWindupMaterial=new THREE.MeshBasicMaterial({color:0xffe57f,depthTest:false,depthWrite:false,toneMapped:false});
+  const enemyWindupMaterial=new THREE.MeshBasicMaterial({color:0xff9e4a,depthTest:false,depthWrite:false,toneMapped:false});
+  const tickMaterial=new THREE.MeshBasicMaterial({color:0x0b1317,transparent:true,opacity:.72,depthTest:false,depthWrite:false,toneMapped:false});
+  const targetMaterial=new THREE.MeshBasicMaterial({color:0xffe4a3,depthTest:false,depthWrite:false,toneMapped:false});
 
   const allMaterials=[
-    background,subBackground,playerFrameMaterial,playerFillMaterial,allyUnitFillMaterial,
-    enemyHeroFillMaterial,enemyUnitFillMaterial,shieldMaterial,manaMaterial,
-    allyWindupMaterial,enemyWindupMaterial,targetMaterial,
+    background,subBackground,playerFrameMaterial,allyBezelMaterial,enemyBezelMaterial,
+    playerFillMaterial,allyUnitFillMaterial,enemyHeroFillMaterial,enemyUnitFillMaterial,
+    allyGhostMaterial,enemyGhostMaterial,shieldMaterial,manaMaterial,
+    allyWindupMaterial,enemyWindupMaterial,tickMaterial,targetMaterial,
   ];
   const bars=new Map<number,BarEntry>();
   const seen=new Set<number>();
@@ -115,22 +133,34 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
     const player=findHero(snapshot.heroes,playerId);
     const active=!!player?.alive&&snapshot.status==='running';
     const selected=active?player.targetId:null;
+    const tickRate=catalog?.rules.tickRate??30;
+    const now=Number.isFinite(snapshot.timeSeconds)&&snapshot.timeSeconds>0?snapshot.timeSeconds:snapshot.tick/tickRate;
 
     for(let i=0;i<snapshot.entities.length;i++){
       const entity=snapshot.entities[i]!;
       if(!entity.alive)continue;
       const isHero=entity.kind==='hero';
+      const isStructure=entity.kind==='structure';
+      const hasGhost=isHero||isStructure;
       const anchor=root.getObjectByName(`${isHero?'hero':'entity'}-${entity.id}`);
       if(!anchor)continue;
       seen.add(entity.id);
       let bar=bars.get(entity.id);
       const isPlayer=entity.id===playerId;
-      const width=isHero?2.1:entity.kind==='minion'?.9:1.65;
-      const thickness=isHero?.22:entity.kind==='minion'?.105:.15;
-      const order=isPlayer?32:isHero?25:entity.kind==='minion'?10:15;
-      const height=typeof anchor.userData['visualHeight']==='number'
-        ?anchor.userData['visualHeight']+.35
+      const width=isHero?2.12:entity.kind==='minion'?.9:1.78;
+      const inner=isHero?2.03:width-.07;
+      const thickness=isHero?.25:entity.kind==='minion'?.105:.18;
+      const fillHeight=thickness-.055;
+      const order=isPlayer?48:isHero?40:entity.kind==='minion'?18:24;
+      const rawVisualHeight=anchor.userData['visualHeight'];
+      const height=typeof rawVisualHeight==='number'
+        ?(isStructure&&entity.structureKind==='barracks'
+          ?Math.max(rawVisualHeight,4.85)
+          :isStructure&&entity.structureKind==='base'
+            ?Math.max(rawVisualHeight,7.15)
+            :rawVisualHeight)+.35
         :isHero?2.5:entity.radius*(entity.kind==='minion'?.75:entity.structureKind==='barracks'?.5:1)+.5;
+      const ratio=THREE.MathUtils.clamp(entity.hp/Math.max(entity.maxHp,1),0,1);
 
       if(!bar){
         const group=new THREE.Group();group.name=`health-${entity.id}`;
@@ -144,12 +174,35 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
           target.add(mark);
         }
 
+        let bezel:THREE.Mesh|null=null;
         let frame:THREE.Mesh|null=null;
+        let ghostFill:THREE.Mesh|null=null;
         let shieldFill:THREE.Mesh|null=null;
-        let manaBack:THREE.Mesh|null=null;
-        let manaFill:THREE.Mesh|null=null;
-        let windupBack:THREE.Mesh|null=null;
-        let windupFill:THREE.Mesh|null=null;
+        let ticks:THREE.Group|null=null;
+        let manaBack:THREE.Mesh|null;
+        let manaFill:THREE.Mesh|null;
+        let windupBack:THREE.Mesh|null;
+        let windupFill:THREE.Mesh|null;
+        manaBack=null;manaFill=null;windupBack=null;windupFill=null;
+
+        if(hasGhost){
+          ghostFill=new THREE.Mesh(geometry,entity.team===0?allyGhostMaterial:enemyGhostMaterial);
+          ghostFill.name='health-ghost-fill';
+          ghostFill.visible=false;
+
+          bezel=new THREE.Mesh(geometry,entity.team===0?allyBezelMaterial:enemyBezelMaterial);
+          bezel.name='health-bezel';
+          bezel.visible=true;
+
+          ticks=new THREE.Group();
+          ticks.name='health-ticks';
+          for(let t=0;t<MAX_HERO_HP_TICKS;t++){
+            const divider=new THREE.Mesh(geometry,tickMaterial);
+            divider.name=`health-tick-${t+1}`;
+            divider.visible=false;
+            ticks.add(divider);
+          }
+        }
 
         if(isHero){
           frame=new THREE.Mesh(geometry,playerFrameMaterial);
@@ -174,13 +227,19 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
           windupFill.name='cast-windup-fill';
           windupFill.visible=false;
 
-          group.add(frame,back,fill,shieldFill,manaBack,manaFill,windupBack,windupFill,target);
+          group.add(bezel!,frame,back,ghostFill!,fill,shieldFill,ticks!,manaBack,manaFill,windupBack,windupFill,target);
+        }else if(ghostFill&&bezel&&ticks){
+          group.add(bezel,back,ghostFill,fill,ticks,target);
         }else{
           group.add(back,fill,target);
         }
 
         scene.add(group);
-        bar={group,frame,back,fill,shieldFill,manaBack,manaFill,windupBack,windupFill,anchor,height,target,castSlot:null,castId:-1,castStartTick:snapshot.tick};
+        bar={
+          group,bezel,frame,back,ghostFill,fill,shieldFill,ticks,manaBack,manaFill,windupBack,windupFill,
+          anchor,height,target,castSlot:null,castId:-1,castStartTick:snapshot.tick,
+          lastRatio:ratio,ghostRatio:ratio,ghostHoldUntil:now,lastTimeSeconds:now,
+        };
         bars.set(entity.id,bar);
       }
 
@@ -190,77 +249,148 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
       bar.target.visible=active&&entity.id===selected&&entity.team!==player!.team&&!entity.invulnerable;
       for(let c=0;c<bar.target.children.length;c++){
         const child=bar.target.children[c]!;
-        child.position.set(child.userData['side']*(width/2+.10),0,.025);
-        child.scale.set(.07,thickness+.12,1);
-        child.renderOrder=order+3;
+        child.position.set(child.userData['side']*(width/2+.11),0,.025);
+        child.scale.set(.072,thickness+.12,1);
+        child.renderOrder=order+4;
       }
 
       bar.back.scale.set(width,thickness,1);
       bar.back.renderOrder=order;
-      bar.fill.renderOrder=order+1;
+      bar.fill.renderOrder=order+2;
       bar.group.userData['priority']=isPlayer?'player':entity.kind;
 
-      const ratio=THREE.MathUtils.clamp(entity.hp/Math.max(entity.maxHp,1),0,1);
-      const inner=width-.07;
-      bar.fill.scale.set(inner*ratio,thickness-.055,1);
+      bar.fill.scale.set(inner*ratio,fillHeight,1);
       bar.fill.position.set(-inner/2+inner/2*ratio,0,.01);
+
+      if(bar.ghostFill){
+        const dt=now>bar.lastTimeSeconds?now-bar.lastTimeSeconds:0;
+        bar.lastTimeSeconds=now;
+        if(ratio>=bar.ghostRatio||ratio>bar.lastRatio+.015){
+          bar.ghostRatio=ratio;
+          bar.ghostHoldUntil=now;
+        }else if(ratio<bar.lastRatio-1e-5){
+          if(bar.lastRatio>bar.ghostRatio)bar.ghostRatio=bar.lastRatio;
+          bar.ghostHoldUntil=now+GHOST_HOLD_SECONDS;
+        }
+        if(bar.ghostRatio>ratio&&now>bar.ghostHoldUntil&&dt>0){
+          const decayStart=bar.ghostHoldUntil>now-dt?bar.ghostHoldUntil:now-dt;
+          const decayDt=now-decayStart;
+          if(decayDt>0){
+            bar.ghostRatio=ratio+(bar.ghostRatio-ratio)*Math.exp(-decayDt*GHOST_DECAY_RATE);
+            if(bar.ghostRatio-ratio<.002)bar.ghostRatio=ratio;
+          }
+        }
+        bar.lastRatio=ratio;
+
+        bar.ghostFill.material=isPlayer||entity.team===0?allyGhostMaterial:enemyGhostMaterial;
+        if(bar.ghostRatio>ratio+.001){
+          bar.ghostFill.visible=true;
+          bar.ghostFill.scale.set(inner*bar.ghostRatio,fillHeight,1);
+          bar.ghostFill.position.set(-inner/2+inner/2*bar.ghostRatio,0,.006);
+          bar.ghostFill.renderOrder=order+1;
+        }else{
+          bar.ghostFill.visible=false;
+        }
+      }
+
+      if(bar.ticks){
+        const maxHp=Math.max(entity.maxHp,1);
+        const step=isHero?HERO_HP_TICK_STEP:STRUCTURE_HP_TICK_STEP;
+        const activeTicks=Math.min(MAX_HERO_HP_TICKS,Math.max(0,Math.floor((maxHp-1)/step)));
+        for(let t=0;t<MAX_HERO_HP_TICKS;t++){
+          const divider=bar.ticks.children[t] as THREE.Mesh;
+          if(t<activeTicks){
+            const k=t+1;
+            const frac=(step*k)/maxHp;
+            const isMajor=k%4===0;
+            const tickH=isMajor?fillHeight:fillHeight*.62;
+            const tickY=isMajor?0:(fillHeight-tickH)*.5;
+            divider.visible=true;
+            divider.scale.set(isMajor?.026:.018,tickH,1);
+            divider.position.set(-inner/2+inner*frac,tickY,.02);
+            divider.renderOrder=order+4;
+          }else{
+            divider.visible=false;
+          }
+        }
+      }
+
+      if(isStructure&&bar.bezel){
+        bar.bezel.visible=true;
+        bar.bezel.material=entity.team===0?allyBezelMaterial:enemyBezelMaterial;
+        bar.bezel.scale.set(width+.11,thickness+.075,1);
+        bar.bezel.position.set(0,0,-.008);
+        bar.bezel.renderOrder=order-2;
+      }
 
       if(isHero){
         const hero=findHero(snapshot.heroes,entity.id);
         const showMana=Boolean(isPlayer&&hero&&hero.maxMana>0);
+        const activeSlot=hero?.castSlot??null;
+        const showWindup=Boolean(activeSlot!==null&&hero);
+        const manaY=-(thickness/2+.046);
+        const windupY=thickness/2+.052;
+        const stackTop=showWindup?windupY+.045:thickness/2;
+        const stackBottom=showMana?manaY-.041:-thickness/2;
+        const stackHeight=stackTop-stackBottom;
+        const stackCenterY=(stackTop+stackBottom)*.5;
+
+        if(bar.bezel){
+          bar.bezel.visible=true;
+          bar.bezel.material=entity.team===0?allyBezelMaterial:enemyBezelMaterial;
+          bar.bezel.scale.set(2.24,stackHeight+.09,1);
+          bar.bezel.position.set(0,stackCenterY,-.008);
+          bar.bezel.renderOrder=order-2;
+        }
         if(bar.frame){
           bar.frame.visible=isPlayer;
-          const manaExtra=showMana?.135:0;
-          bar.frame.scale.set(width+.08,thickness+.08+manaExtra,1);
-          bar.frame.position.set(0,-manaExtra/2,-.005);
+          bar.frame.scale.set(2.19,stackHeight+.055,1);
+          bar.frame.position.set(0,stackCenterY,-.005);
           bar.frame.renderOrder=order-1;
         }
         if(bar.shieldFill){
           const shieldAmount=hero?.shield??0;
           if(shieldAmount>0){
             const shieldRatio=THREE.MathUtils.clamp(shieldAmount/Math.max(entity.maxHp,1),0,1);
-            const shieldSpan=Math.max(.14,inner*shieldRatio);
+            const shieldSpan=Math.max(.02,inner*shieldRatio);
             const hpEnd=-inner/2+inner*ratio;
             const start=Math.min(hpEnd,inner/2-shieldSpan);
             bar.shieldFill.visible=true;
-            bar.shieldFill.scale.set(shieldSpan,thickness-.025,1);
-            bar.shieldFill.position.set(start+shieldSpan/2,0,.022);
-            bar.shieldFill.renderOrder=order+2;
+            bar.shieldFill.scale.set(shieldSpan,fillHeight,1);
+            bar.shieldFill.position.set(start+shieldSpan/2,0,.016);
+            bar.shieldFill.renderOrder=order+3;
           }else{
             bar.shieldFill.visible=false;
           }
         }
         if(bar.manaBack&&bar.manaFill){
           if(showMana&&hero){
-            const manaY=-(thickness/2+.075);
             const manaRatio=THREE.MathUtils.clamp(hero.mana/Math.max(hero.maxMana,1),0,1);
             bar.manaBack.visible=true;
-            bar.manaBack.scale.set(width,.11,1);
+            bar.manaBack.scale.set(width,.082,1);
             bar.manaBack.position.set(0,manaY,0);
             bar.manaBack.renderOrder=order;
             bar.manaFill.visible=true;
-            bar.manaFill.scale.set(inner*manaRatio,.08,1);
+            bar.manaFill.scale.set(inner*manaRatio,.060,1);
             bar.manaFill.position.set(-inner/2+inner/2*manaRatio,manaY,.01);
-            bar.manaFill.renderOrder=order+1;
+            bar.manaFill.renderOrder=order+2;
           }else{
             bar.manaBack.visible=false;
             bar.manaFill.visible=false;
           }
         }
         if(bar.windupBack&&bar.windupFill){
-          const activeSlot=hero?.castSlot??null;
           if(activeSlot!==null&&hero){
             const progress=computeCastWindupProgress(hero,activeSlot,snapshot,bar,catalog);
-            const windupY=thickness/2+.085;
             bar.windupBack.visible=true;
-            bar.windupBack.scale.set(width,.105,1);
+            bar.windupBack.scale.set(width,.090,1);
             bar.windupBack.position.set(0,windupY,0);
             bar.windupBack.renderOrder=order;
             bar.windupFill.visible=true;
             bar.windupFill.material=isPlayer||entity.team===0?allyWindupMaterial:enemyWindupMaterial;
-            bar.windupFill.scale.set(inner*progress,.075,1);
+            bar.windupFill.scale.set(inner*progress,.066,1);
             bar.windupFill.position.set(-inner/2+inner/2*progress,windupY,.012);
-            bar.windupFill.renderOrder=order+2;
+            bar.windupFill.renderOrder=order+3;
           }else{
             bar.castSlot=null;
             bar.castId=-1;

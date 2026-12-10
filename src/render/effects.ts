@@ -8,6 +8,9 @@ type Visual={
   trail?:THREE.Mesh;
   travelled?:number;
   progress?:THREE.Mesh;
+  rune?:THREE.Mesh;
+  spinFrom?:number;
+  spinTo?:number;
   radius?:number;
   totalTicks?:number;
   fracFrom?:number;
@@ -103,6 +106,76 @@ function createSolenSolarCoreGeometry():THREE.BufferGeometry{
   return geometry;
 }
 
+function createKaelCleaveBodyGeometry():THREE.BufferGeometry{
+  // Wide amber-steel tectonic crescent shockwave blade inside unit collision disc.
+  const positions:number[]=[];
+  const pushTri=(ax:number,ay:number,az:number,bx:number,by:number,bz:number,cx:number,cy:number,cz:number)=>{
+    positions.push(ax,ay,az,bx,by,bz,cx,cy,cz);
+  };
+  const steps=10;
+  for(let i=0;i<steps;i++){
+    const t0=-1+i/steps*2,t1=-1+(i+1)/steps*2;
+    const outerZ0=1.02-.72*t0*t0,outerZ1=1.02-.72*t1*t1;
+    const innerZ0=.36-.88*t0*t0,innerZ1=.36-.88*t1*t1;
+    const ox0=t0*.96,ox1=t1*.96;
+    const ix0=t0*.72,ix1=t1*.72;
+    const ry0=.18*(1-.55*t0*t0),ry1=.18*(1-.55*t1*t1);
+    pushTri(ox0,0,outerZ0, ox1,0,outerZ1, ix1,ry1,innerZ1);
+    pushTri(ox0,0,outerZ0, ix1,ry1,innerZ1, ix0,ry0,innerZ0);
+    pushTri(ox0,0,outerZ0, ix1,-ry1*.7,innerZ1, ox1,0,outerZ1);
+    pushTri(ox0,0,outerZ0, ix0,-ry0*.7,innerZ0, ix1,-ry1*.7,innerZ1);
+  }
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function createKaelCleaveCrestGeometry():THREE.BufferGeometry{
+  // Forward forged-gold tectonic leading shock edge.
+  const vertices=new Float32Array([
+    -.88,.05,.24,  -.38,.09,.92,  -.32,.04,.58,
+    -.38,.09,.92,     0,.11,1.08,    0,.05,.68,
+    -.38,.09,.92,     0,.05,.68,  -.32,.04,.58,
+       0,.11,1.08,  .38,.09,.92,   .32,.04,.58,
+       0,.11,1.08,  .32,.04,.58,     0,.05,.68,
+     .38,.09,.92,   .88,.05,.24,   .32,.04,.58,
+  ]);
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.BufferAttribute(vertices,3));
+  return geometry;
+}
+
+function createAstrolabeZoneRuneGeometry():THREE.BufferGeometry{
+  // Dual concentric arcane rings (.48..535 and .74..785) bridged by 8 compass spokes so AoE zones read unmistakably.
+  const positions:number[]=[];
+  const pushQuad=(ax:number,ay:number,bx:number,by:number,cx:number,cy:number,dx:number,dy:number)=>{
+    positions.push(ax,ay,0, bx,by,0, cx,cy,0, ax,ay,0, cx,cy,0, dx,dy,0);
+  };
+  const ring=(rIn:number,rOut:number,segs:number)=>{
+    for(let i=0;i<segs;i++){
+      const a0=i/segs*Math.PI*2,a1=(i+1)/segs*Math.PI*2;
+      const c0=Math.cos(a0),s0=Math.sin(a0),c1=Math.cos(a1),s1=Math.sin(a1);
+      pushQuad(c0*rIn,s0*rIn, c0*rOut,s0*rOut, c1*rOut,s1*rOut, c1*rIn,s1*rIn);
+    }
+  };
+  ring(.48,.535,36);
+  ring(.74,.785,44);
+  for(let k=0;k<8;k++){
+    const angle=k/8*Math.PI*2;
+    const isCardinal=k%2===0;
+    const r0=isCardinal?.34:.535;
+    const r1=isCardinal?.88:.74;
+    const halfW=isCardinal?.024:.016;
+    const ca=Math.cos(angle),sa=Math.sin(angle);
+    const px=-sa*halfW,py=ca*halfW;
+    pushQuad(ca*r0-px,sa*r0-py, ca*r1-px,sa*r1-py, ca*r1+px,sa*r1+py, ca*r0+px,sa*r0+py);
+  }
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  return geometry;
+}
+
 function findEntity(entities:readonly EntitySnapshot[],id:number):EntitySnapshot|undefined{
   for(let i=0;i<entities.length;i++){
     const entity=entities[i]!;
@@ -133,10 +206,12 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
     {
       body:new THREE.MeshBasicMaterial({color:0x5fd372,side:THREE.DoubleSide}),
       crown:new THREE.MeshBasicMaterial({color:0xc9f59b,transparent:true,opacity:.88,side:THREE.DoubleSide,depthWrite:false}),
+      trail:new THREE.MeshBasicMaterial({color:0x6ce37e,map:lancetTrailMask,transparent:true,opacity:.68,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),
     },
     {
       body:new THREE.MeshBasicMaterial({color:0xe38c3d,side:THREE.DoubleSide}),
       crown:new THREE.MeshBasicMaterial({color:0xffd28a,transparent:true,opacity:.88,side:THREE.DoubleSide,depthWrite:false}),
+      trail:new THREE.MeshBasicMaterial({color:0xea9644,map:lancetTrailMask,transparent:true,opacity:.68,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),
     },
   ];
 
@@ -146,10 +221,27 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
     {
       body:new THREE.MeshBasicMaterial({color:0xf6c95d,side:THREE.DoubleSide}),
       halo:new THREE.MeshBasicMaterial({color:0xfff1a8,transparent:true,opacity:.72,side:THREE.DoubleSide,depthWrite:false}),
+      trail:new THREE.MeshBasicMaterial({color:0xffd56b,map:lancetTrailMask,transparent:true,opacity:.72,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),
     },
     {
       body:new THREE.MeshBasicMaterial({color:0xff6b3d,side:THREE.DoubleSide}),
       halo:new THREE.MeshBasicMaterial({color:0xffba82,transparent:true,opacity:.72,side:THREE.DoubleSide,depthWrite:false}),
+      trail:new THREE.MeshBasicMaterial({color:0xff7847,map:lancetTrailMask,transparent:true,opacity:.72,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),
+    },
+  ];
+
+  const kaelBodyGeometry=createKaelCleaveBodyGeometry();
+  const kaelCrestGeometry=createKaelCleaveCrestGeometry();
+  const kaelMaterials=[
+    {
+      body:new THREE.MeshBasicMaterial({color:0xd9a45b,side:THREE.DoubleSide}),
+      crest:new THREE.MeshBasicMaterial({color:0xffe4a8,transparent:true,opacity:.9,side:THREE.DoubleSide,depthWrite:false}),
+      trail:new THREE.MeshBasicMaterial({color:0xf0be6e,map:lancetTrailMask,transparent:true,opacity:.72,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),
+    },
+    {
+      body:new THREE.MeshBasicMaterial({color:0xc95238,side:THREE.DoubleSide}),
+      crest:new THREE.MeshBasicMaterial({color:0xffb088,transparent:true,opacity:.9,side:THREE.DoubleSide,depthWrite:false}),
+      trail:new THREE.MeshBasicMaterial({color:0xe86a48,map:lancetTrailMask,transparent:true,opacity:.72,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),
     },
   ];
 
@@ -163,11 +255,15 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
   warningGeometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
   const warningProgressGeometry=new THREE.RingGeometry(.90,.98,40);
   const zoneGeometry=new THREE.CircleGeometry(1,48);
-  const outlineGeometry=new THREE.RingGeometry(.97,1,48);
-  const materials=[0x70d9ff,0xf45b67].map(color=>({
+  const zoneBackdropGeometry=new THREE.RingGeometry(.90,1.035,48);
+  const outlineGeometry=new THREE.RingGeometry(.938,1,48);
+  const zoneRuneGeometry=createAstrolabeZoneRuneGeometry();
+  const materials=[0x70d9ff,0xf45b67].map((color,teamIndex)=>({
     projectile:new THREE.MeshBasicMaterial({color}),
-    fill:new THREE.MeshBasicMaterial({color,transparent:true,opacity:.16,side:THREE.DoubleSide,depthWrite:false}),
+    backdrop:new THREE.MeshBasicMaterial({color:teamIndex===0?0x071b22:0x24090e,transparent:true,opacity:.56,side:THREE.DoubleSide,depthWrite:false}),
+    fill:new THREE.MeshBasicMaterial({color,transparent:true,opacity:.23,side:THREE.DoubleSide,depthWrite:false}),
     outline:new THREE.MeshBasicMaterial({color,side:THREE.DoubleSide,depthWrite:false}),
+    rune:new THREE.MeshBasicMaterial({color:teamIndex===0?0xc4f6ff:0xffb5a8,transparent:true,opacity:.62,side:THREE.DoubleSide,depthWrite:false}),
     progress:new THREE.MeshBasicMaterial({color,transparent:true,opacity:.58,side:THREE.DoubleSide,depthWrite:false}),
   }));
 
@@ -224,14 +320,25 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
           const palette=morrowMaterials[entity.team]!;
           const body=new THREE.Mesh(morrowBodyGeometry,palette.body);body.name='morrow-briar-core';
           const crown=new THREE.Mesh(morrowCrownGeometry,palette.crown);crown.name='morrow-briar-crown';
+          const trail=new THREE.Mesh(lancetTrailGeometry,palette.trail);trail.name='morrow-briar-trail';trail.visible=false;trail.scale.set(.42,1,0);
+          body.add(trail);
           group.add(body,crown);group.userData['delivery']='briar-volley';group.userData['profile']='morrow.q';group.userData['collisionRadius']=entity.width;
-          visual={root:group,from:nextPos.clone(),to:nextPos.clone()};
+          visual={root:group,from:nextPos.clone(),to:nextPos.clone(),trail,travelled:0};
         }else if(entity.abilityId==='solen.q'&&!entity.basicAttack){
           const palette=solenMaterials[entity.team]!;
           const body=new THREE.Mesh(solenBodyGeometry,palette.body);body.name='solen-flare-core';
           const halo=new THREE.Mesh(solenHaloGeometry,palette.halo);halo.name='solen-flare-halo';
+          const trail=new THREE.Mesh(lancetTrailGeometry,palette.trail);trail.name='solen-flare-trail';trail.visible=false;trail.scale.set(.44,1,0);
+          body.add(trail);
           group.add(body,halo);group.userData['delivery']='solar-flare';group.userData['profile']='solen.q';group.userData['collisionRadius']=entity.width;
-          visual={root:group,from:nextPos.clone(),to:nextPos.clone()};
+          visual={root:group,from:nextPos.clone(),to:nextPos.clone(),trail,travelled:0};
+        }else if(entity.abilityId==='kael.q'&&!entity.basicAttack){
+          const palette=kaelMaterials[entity.team]!;
+          const body=new THREE.Mesh(kaelBodyGeometry,palette.body);body.name='kael-cleave-core';
+          const crest=new THREE.Mesh(kaelCrestGeometry,palette.crest);crest.name='kael-cleave-crest';
+          const trail=new THREE.Mesh(lancetTrailGeometry,palette.trail);trail.name='kael-cleave-trail';trail.visible=false;trail.scale.set(.56,1,0);
+          group.add(body,crest,trail);group.userData['delivery']='tectonic-cleave';group.userData['profile']='kael.q';group.userData['collisionRadius']=entity.width;
+          visual={root:group,from:nextPos.clone(),to:nextPos.clone(),trail,travelled:0};
         }else{
           const heading=new THREE.Mesh(headingGeometry,materials[entity.team]!.projectile);heading.rotation.x=Math.PI/2;heading.position.z=1.4;
           const body=new THREE.Mesh(projectileGeometry,materials[entity.team]!.projectile);
@@ -248,15 +355,37 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
       visual.root.scale.setScalar(entity.width);visual.root.rotation.y=Math.atan2(entity.direction.x,entity.direction.z);
     }
 
+    const modernZoneRune=(snapshot.contentVersion??11)>=11;
     for(let i=0;i<snapshot.zones.length;i++){
       const entity=snapshot.zones[i]!;
       seenZones.add(entity.id);
       let visual=zones.get(entity.id);
       nextPos.set(entity.position.x,.055,entity.position.z);
+      const nextSpin=snapshot.tick*.032+(entity.id%5)*.4;
       if(!visual){
         const group=new THREE.Group();group.name=`zone-${entity.id}`;group.rotation.x=-Math.PI/2;
-        group.add(new THREE.Mesh(zoneGeometry,materials[entity.team]!.fill),new THREE.Mesh(outlineGeometry,materials[entity.team]!.outline));
-        visual={root:group,from:nextPos.clone(),to:nextPos.clone()};zones.set(entity.id,visual);root.add(group);
+        const palette=materials[entity.team]!;
+        const fillMesh=new THREE.Mesh(zoneGeometry,palette.fill);fillMesh.name='zone-fill';fillMesh.renderOrder=6;
+        const outlineMesh=new THREE.Mesh(outlineGeometry,palette.outline);outlineMesh.name='zone-outline';outlineMesh.renderOrder=8;
+        if(modernZoneRune){
+          const backdropMesh=new THREE.Mesh(zoneBackdropGeometry,palette.backdrop);
+          backdropMesh.name='zone-backdrop-rim';
+          backdropMesh.renderOrder=5;
+          const rune=new THREE.Mesh(zoneRuneGeometry,palette.rune);
+          rune.name='zone-inner-rune';
+          rune.renderOrder=7;
+          rune.rotation.z=nextSpin;
+          group.add(backdropMesh,fillMesh,outlineMesh,rune);
+          visual={root:group,from:nextPos.clone(),to:nextPos.clone(),rune,spinFrom:nextSpin,spinTo:nextSpin};
+        }else{
+          group.add(fillMesh,outlineMesh);
+          visual={root:group,from:nextPos.clone(),to:nextPos.clone()};
+        }
+        zones.set(entity.id,visual);root.add(group);
+      }else if(visual.rune){
+        visual.spinFrom=visual.spinTo??nextSpin;
+        visual.spinTo=nextSpin;
+        visual.rune.rotation.z=nextSpin;
       }
       visual.from.copy(nextPos);visual.to.copy(nextPos);visual.root.position.copy(nextPos);visual.root.scale.setScalar(entity.radius);
       visual.root.userData['abilityId']=entity.abilityId;visual.root.userData['expiresTick']=entity.expiresTick;
@@ -321,6 +450,12 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
         visual.trail.scale.z=Math.min(2.1,distance/visual.root.scale.z);visual.trail.visible=distance>.02;
       }
     }
+    for(const visual of zones.values()){
+      if(visual.rune){
+        const s0=visual.spinFrom??0,s1=visual.spinTo??s0;
+        visual.rune.rotation.z=s0+(s1-s0)*alpha;
+      }
+    }
     for(const visual of warnings.values()){
       if(visual.progress&&visual.radius!==undefined){
         const f0=visual.fracFrom??1,f1=visual.fracTo??1;
@@ -344,13 +479,15 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
       reset();scene.remove(root);
       projectileGeometry.dispose();headingGeometry.dispose();
       warningGeometry.dispose();warningProgressGeometry.dispose();
-      zoneGeometry.dispose();outlineGeometry.dispose();
+      zoneGeometry.dispose();zoneBackdropGeometry.dispose();outlineGeometry.dispose();zoneRuneGeometry.dispose();
       lancetBodyGeometry.dispose();lancetTrailGeometry.dispose();lancetBodyMask.dispose();lancetTrailMask.dispose();
       morrowBodyGeometry.dispose();morrowCrownGeometry.dispose();
       solenBodyGeometry.dispose();solenHaloGeometry.dispose();
+      kaelBodyGeometry.dispose();kaelCrestGeometry.dispose();
       for(const team of lancetMaterials)for(const material of Object.values(team))material.dispose();
       for(const team of morrowMaterials)for(const material of Object.values(team))material.dispose();
       for(const team of solenMaterials)for(const material of Object.values(team))material.dispose();
+      for(const team of kaelMaterials)for(const material of Object.values(team))material.dispose();
       for(const team of materials)for(const material of Object.values(team))material.dispose();
       disposed=true;
     },

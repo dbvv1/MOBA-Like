@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type {CombatTextures} from './combat-textures.js';
 import type {EntitySnapshot,PresentationEvent,Snapshot} from '../sim/types.js';
 
-type BurstKind='hit'|'heavyHit'|'shield'|'windup'|'takedown'|'streak'|'line';
+type BurstKind='hit'|'heavyHit'|'shield'|'windup'|'takedown'|'streak'|'line'|'orderRipple';
 
 interface Burst {
   kind:BurstKind;
@@ -74,11 +74,12 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
       mat.map=map;
       mat.transparent=true;
       mat.side=THREE.DoubleSide;
+      mat.depthTest=true;
       mat.depthWrite=false;
       if(needsRecompile)mat.needsUpdate=true;
       return mat;
     }
-    return new THREE.MeshBasicMaterial({color,vertexColors,map,transparent:true,opacity,side:THREE.DoubleSide,depthWrite:false});
+    return new THREE.MeshBasicMaterial({color,vertexColors,map,transparent:true,opacity,side:THREE.DoubleSide,depthTest:true,depthWrite:false});
   }
 
   function acquireLineMaterial(color:number,opacity:number):THREE.LineBasicMaterial{
@@ -102,6 +103,7 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
     }else{
       const mat=burst.material as THREE.MeshBasicMaterial;
       mat.map=null;
+      mat.depthTest=true;
       if(meshPool.length<MAX_MATERIAL_POOL)meshPool.push(mat);
       else mat.dispose();
     }
@@ -113,6 +115,32 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
       if(old)releaseBurst(old);
     }
     bursts.push(burst);
+  }
+
+  function spawnOrderRipple(point:{x:number;z:number},kind:'move'|'attackMove'='move'):void{
+    if(!Number.isFinite(point.x)||!Number.isFinite(point.z))return;
+    const isAttackMove=kind==='attackMove';
+    const color=isAttackMove?0xff8460:0x7ef5d4;
+    const maxOpacity=.92;
+    const material=acquireMeshMaterial(color,maxOpacity);
+    material.depthTest=false;
+    const group=new THREE.Group();
+    group.name=isAttackMove?'order-attack-move-ripple':'order-move-ripple';
+    group.position.set(point.x,.07,point.z);
+    const outer=new THREE.Mesh(windupGeometry,material);
+    outer.name='order-ripple-outer';
+    outer.rotation.x=-Math.PI/2;
+    outer.renderOrder=14;
+    const inner=new THREE.Mesh(shieldGeometry,material);
+    inner.name='order-ripple-inner';
+    inner.rotation.x=-Math.PI/2;
+    inner.renderOrder=15;
+    const baseScale=isAttackMove?1.04:.98;
+    outer.scale.setScalar(baseScale*1.18);
+    inner.scale.setScalar(baseScale*.24);
+    group.add(outer,inner);
+    root.add(group);
+    pushBurst({kind:'orderRipple',object:group,outer,inner,material,isLineMaterial:false,age:0,drawn:false,duration:.34,maxOpacity,baseScale});
   }
 
   function sync(snapshot:Snapshot){
@@ -225,6 +253,7 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
 
   return {
     sync,
+    spawnOrderRipple,
     draw(seconds:number){
       for(let i=bursts.length-1;i>=0;i--){
         const b=bursts[i]!;
@@ -236,33 +265,38 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
           continue;
         }
         const progress=b.age/b.duration;
-        const remaining=1-progress;
-        b.material.opacity=remaining*b.maxOpacity;
+        b.material.opacity=b.maxOpacity*(1-progress);
         if(b.kind==='windup'){
-          b.object.scale.setScalar(b.baseScale*(1.16-.52*progress));
-        }else if(b.kind==='shield'){
-          b.object.scale.setScalar(b.baseScale*(.72+.62*progress));
-        }else if(b.kind==='heavyHit'||b.kind==='hit'){
-          b.object.scale.setScalar(b.baseScale*(.6+b.age*3));
-        }else if(b.kind==='takedown'&&b.outer&&b.inner){
-          b.outer.scale.setScalar(b.baseScale*(.72+.96*progress));
-          b.inner.scale.setScalar(b.baseScale*(.4+.76*progress));
+          b.object.scale.setScalar(b.baseScale*(1.16-.44*progress));
+        }else if(b.kind==='takedown'){
+          b.outer?.scale.setScalar(b.baseScale*(.72+.78*progress));
+          b.inner?.scale.setScalar(b.baseScale*(.4+.48*progress));
+        }else if(b.kind==='orderRipple'){
+          b.outer?.scale.setScalar(b.baseScale*(1.18-.58*progress));
+          b.inner?.scale.setScalar(b.baseScale*(.24+.58*progress));
+        }else if(b.kind==='hit'||b.kind==='heavyHit'||b.kind==='shield'){
+          const endGrow=b.kind==='heavyHit'?.76:b.kind==='shield'?.62:.58;
+          b.object.scale.setScalar(b.baseScale*(.65+endGrow*progress));
         }
       }
     },
-    dispose(){
-      for(const b of bursts){
-        root.remove(b.object);
-        if(!b.isLineMaterial)(b.material as THREE.MeshBasicMaterial).map=null;
-        b.material.dispose();
-      }
+    reset(){
+      for(let i=0;i<bursts.length;i++)releaseBurst(bursts[i]!);
       bursts.length=0;
-      for(const mat of meshPool){mat.map=null;mat.dispose();}
-      for(const mat of linePool)mat.dispose();
-      meshPool.length=0;
-      linePool.length=0;
       deaths.clear();
       seenTakedowns.clear();
+      tick=-1;ordinal=-1;
+    },
+    dispose(){
+      for(let i=0;i<bursts.length;i++){
+        root.remove(bursts[i]!.object);
+        bursts[i]!.material.dispose();
+      }
+      bursts.length=0;
+      for(let i=0;i<meshPool.length;i++)meshPool[i]!.dispose();
+      meshPool.length=0;
+      for(let i=0;i<linePool.length;i++)linePool[i]!.dispose();
+      linePool.length=0;
       scene.remove(root);
       geometry.dispose();
       heavyGeometry.dispose();
@@ -270,7 +304,7 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
       windupGeometry.dispose();
       swingGeometry.dispose();
       texturedStreak.dispose();
-      for(const value of heroStreaks)value.dispose();
+      for(const s of heroStreaks)s.dispose();
     },
   };
 }
