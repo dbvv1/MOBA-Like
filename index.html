@@ -60,6 +60,9 @@
 .sb-hero-name-line{display:flex;align-items:center;gap:6px}
 .sb-hero-name-line strong{font:700 14px Georgia,serif;color:#f5ead0}
 .sb-you-badge{padding:1px 5px;border-radius:4px;font-size:9px;font-weight:700;letter-spacing:.7px;background:#d4ba7f;color:#0b1c20}
+.sb-augments{display:inline-flex;align-items:center;gap:3px;margin-left:2px}
+.sb-aug-icon{width:19px;height:19px;display:block;filter:drop-shadow(0 1px 2px #000a)}
+.sb-aug-icon[hidden]{display:none}
 .sb-hero-title{display:block;font-size:10px;color:#9fb6aa;margin-top:1px}
 .sb-hero-stats{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:600;justify-content:flex-end}
 .sb-stat-lv{color:#c9d9cf;padding:2px 6px;border-radius:4px;background:#0c1c20}
@@ -137,4 +140,21 @@
 .squad-mana i{display:block;height:100%;background:#4aa9df}
 .squad-ally-state{font-size:9.5px;color:#b8ccc2;line-height:1.2}
 @media(max-width:960px){.squad-bar{display:none}}
+/* Non-blocking Hex Tactical Augment Draft HUD (Lv 2 / 5 / 8) */
+.hex-draft-bar{position:fixed;bottom:248px;left:50%;transform:translateX(-50%);z-index:12;width:min(720px,94vw);padding:8px 10px;border-radius:11px;background:linear-gradient(145deg,#10292ff5,#09191ff5);border:1px solid #6b9188;border-top:2px solid #7beeff;box-shadow:0 12px 36px #000b,0 0 18px #6ae4ff24;pointer-events:auto}
+.hex-draft-bar[hidden],.hex-draft-bar[data-capture=true]{display:none}
+.hex-draft-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;padding:0 2px}
+.hex-draft-head strong{font:700 11px Georgia,serif;letter-spacing:1.2px;color:#9cf2ff}
+.hex-draft-head span{font-size:10.5px;color:#d6e9e1}
+.hex-draft-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.hex-draft-card{padding:7px 9px;border-radius:8px;text-align:left;background:linear-gradient(155deg,#173539,#0e2328);border:1px solid #4e6e68;border-top:2px solid #7beeff;display:flex;flex-direction:column;gap:4px}
+.hex-draft-card:hover:not(:disabled){background:linear-gradient(155deg,#21484d,#143137);border-color:#d8c48a}
+.hex-card-top{display:flex;align-items:center;gap:6px}
+.hex-card-top img{width:26px;height:26px;flex-shrink:0}
+.hex-card-titles{display:flex;flex-direction:column;min-width:0;flex:1}
+.hex-card-titles strong{font:700 11.5px Georgia,serif;color:#f5ebd0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hex-card-tag{font-size:9.5px;letter-spacing:.5px;color:#bde2d8;text-transform:uppercase}
+.hex-card-key{padding:1px 5px;border-radius:4px;font-size:10px;font-weight:700;color:#ffe69e;background:#09171a;border:1px solid #59766f}
+.hex-card-summary{font-size:10px;line-height:1.3;color:#c9dcd5}
+@media(max-width:750px){.hex-draft-bar{bottom:206px}.hex-draft-cards{grid-template-columns:minmax(0,1fr)}}
 </style></head><body><header><h1>ASHEN FURROW</h1><label for="hero-select">Next match hero</label><select id="hero-select" aria-describedby="hero-choice-details" disabled></select><label for="opponent-select">Opponent</label><select id="opponent-select" aria-describedby="hero-choice-details" disabled></select><label for="mode-select">Mode</label><select id="mode-select" aria-describedby="hero-choice-details" disabled></select><button id="sound-toggle" type="button" aria-pressed="true">Sound on</button><button id="restart" disabled>Restart</button></header><div id="hero-choice-details" role="status"></div><aside class="runtime-status" tabindex="0" aria-label="Runtime and save status"><div id="notice" role="alert">Loading simulation and 3D assets…</div></aside><main id="stage"></main><section id="hud"></section><footer><details><summary>Controls &amp; help</summary><p id="controls-help">Right-click enemy: chase/attack · Right-click ground: move · Skill keys Q/W/E/R: left-click for aimed skills; self-cast skills activate immediately · A then left-click: attack-move · S: stop · Esc: cancel aim · Space: lock camera. Unlock camera to scroll at edges. Choose your next-match hero above, then Restart to begin a fresh match.</p><button id="keyboard-settings" type="button" disabled>Keyboard settings</button></details><details id="diagnostics" hidden><summary>Runtime diagnostics</summary><pre id="debug-state" style="white-space:pre-wrap;overflow-wrap:anywhere">{"ready":false,"phase":"loading"}</pre></details></footer><dialog id="keyboard-dialog"></dialog><script type="module" src="/src/client.ts"></script></body></html>

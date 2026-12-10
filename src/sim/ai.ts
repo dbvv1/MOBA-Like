@@ -1,4 +1,5 @@
 import type { AbilityDefinition, AbilitySlot, CombatEffect, Difficulty, DifficultyTuning, MatchRules, Vec2, } from '../content/types.js';
+import { augmentChoicesForHero, availableAugmentSlots, pickArchetypeAugment } from '../content/augments.js';
 import { SeededRng } from './rng.js';
 import type { Simulation } from './simulation.js';
 import type { DelayedAreaEntity, Entity, HeroEntity, MinionEntity, SimCommand, StructureEntity, } from './types.js';
@@ -35,6 +36,7 @@ export interface HeroBotOptions {
   slotIndex: number;
   difficulty: Difficulty;
   seed: number;
+  enableAugments?: boolean;
 }
 /**
 * Utility-driven bot. It observes the current simulation, chooses an intent,
@@ -47,6 +49,7 @@ export class HeroBot {
   readonly slotIndex: number;
   readonly difficulty: Difficulty;
   readonly tuning: DifficultyTuning;
+  private readonly enableAugments: boolean;
   private readonly rng: SeededRng;
   private nextDecisionTick = 0;
   private intent: Intent = 'advance';
@@ -56,6 +59,7 @@ export class HeroBot {
     this.team = options.team;
     this.slotIndex = options.slotIndex;
     this.difficulty = options.difficulty;
+    this.enableAugments = Boolean(options.enableAugments);
     this.rng = new SeededRng(options.seed);
     this.tuning = {
       reactionTicks: 0,
@@ -88,6 +92,16 @@ export class HeroBot {
     const commands: SimCommand[] = [];
     const buy = this.itemCommand(sim, hero);
     if (buy) { commands.push(buy); }
+    if (sim.catalog.version >= 11 && (sim.config.heroesPerTeam > 1 || this.enableAugments)) {
+      const owned = hero.augments ?? [];
+      if (owned.length < availableAugmentSlots(hero.level)) {
+        const choices = augmentChoicesForHero(sim.seed, hero.id, owned.length, owned);
+        const pick = pickArchetypeAugment(choices, hero.stats.attackRange, hero.definitionId);
+        if (pick) {
+          commands.push({ type: 'chooseAugment', heroId: hero.id, augmentId: pick });
+        }
+      }
+    }
     if (!this.isTactical(sim)) { return this.thinkLegacy(sim, hero, tuning, tick, commands); }
     if (hero.cast || this.isStunnedActive(hero, tick)) { return commands; }
     this.observeEnemies(sim, tick);

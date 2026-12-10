@@ -1,3 +1,5 @@
+import {AUGMENTS,isAugmentId} from '../content/augments.js';
+import {augmentIconUrl} from './augment-icons.js';
 import {equipmentIconUrl} from './equipment-icons.js';
 import {matchResult} from './battle-state.js';
 import type {ContentCatalog,TeamId} from '../content/types.js';
@@ -32,6 +34,10 @@ interface HeroRowRefs {
     readonly slot:HTMLElement;
     readonly img:HTMLImageElement;
     lastItemId:string;
+  }[];
+  readonly augmentBadges:readonly {
+    readonly img:HTMLImageElement;
+    lastAugmentId:string;
   }[];
 }
 
@@ -209,7 +215,20 @@ export function createScoreboard(
     badge.className='sb-you-badge';
     badge.textContent='YOU';
     badge.hidden=true;
-    titleLine.append(nameNode,badge);
+    const augWrap=document.createElement('span');
+    augWrap.className='sb-augments';
+    const augmentBadges:HeroRowRefs['augmentBadges'][number][]=[];
+    for(let a=0;a<3;a++){
+      const img=document.createElement('img');
+      img.className='sb-aug-icon';
+      img.width=16;
+      img.height=16;
+      img.alt='';
+      img.hidden=true;
+      augWrap.append(img);
+      augmentBadges.push({img,lastAugmentId:''});
+    }
+    titleLine.append(nameNode,badge,augWrap);
     const titleNode=document.createElement('span');
     titleNode.className='sb-hero-title';
     identity.append(titleLine,titleNode);
@@ -256,7 +275,7 @@ export function createScoreboard(
     rosterContainers[hero.team]!.append(row);
     const created:HeroRowRefs={
       row,badge,nameNode,titleNode,levelNode,kdNode,goldNode,
-      vitalsBarFill,vitalsShieldFill,vitalsText,itemSlots,
+      vitalsBarFill,vitalsShieldFill,vitalsText,itemSlots,augmentBadges,
     };
     heroRows.set(hero.id,created);
     return created;
@@ -416,6 +435,23 @@ export function createScoreboard(
             slotRef.slot.dataset['filled']='false';
             slotRef.slot.title='Empty equipment slot';
             slotRef.img.hidden=true;
+          }
+        }
+      }
+
+      const heroAugments=hero.augments??[];
+      for(let a=0;a<refs.augmentBadges.length;a++){
+        const augRef=refs.augmentBadges[a]!;
+        const augId=heroAugments[a]??'';
+        if(augRef.lastAugmentId!==augId){
+          augRef.lastAugmentId=augId;
+          if(augId&&isAugmentId(augId)){
+            const augDef=AUGMENTS[augId];
+            augRef.img.src=augmentIconUrl(augId)??'';
+            augRef.img.title=`${augDef.name} — ${augDef.summary}`;
+            augRef.img.hidden=false;
+          }else{
+            augRef.img.hidden=true;
           }
         }
       }

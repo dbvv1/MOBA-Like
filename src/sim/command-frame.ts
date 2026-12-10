@@ -13,6 +13,7 @@ export function validFrameCommand(value: unknown): value is SimCommand {
     case 'move': case 'attackMove': return keys(value, ['type', 'heroId', 'point']) && point(value.point);
     case 'attack': return keys(value, ['type', 'heroId', 'targetId']) && id(value.targetId);
     case 'buyItem': return keys(value, ['type', 'heroId', 'itemId']) && typeof value.itemId === 'string';
+    case 'chooseAugment': return keys(value, ['type', 'heroId', 'augmentId']) && typeof value.augmentId === 'string';
     case 'cast': return keys(value, ['type', 'heroId', 'slot', 'targetId', 'direction', 'point']) && typeof value.slot === 'string' && ['Q', 'W', 'E', 'R'].includes(value.slot) && (value.targetId === null || id(value.targetId)) && (value.direction === null || point(value.direction)) && (value.point === null || point(value.point));
     default: return false;
   }

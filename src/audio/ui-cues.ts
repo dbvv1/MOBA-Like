@@ -28,11 +28,15 @@ export interface UiCueDecision {
   outcome:'played'|'throttled'|'inactive'|'device-unavailable'|'sample-unavailable'|'voice-limit';
 }
 
-export function uiCueForCommandResult(result:CommandResult,playerId:number):{kind:'purchase-ok'|'purchase-denied';trigger:string}|null{
+export function uiCueForCommandResult(result:CommandResult,playerId:number):{kind:'level-up'|'purchase-ok'|'purchase-denied';trigger:string}|null{
   if(result.command.heroId!==playerId)return null;
   if(result.command.type==='buyItem'){
     if(result.accepted)return {kind:'purchase-ok',trigger:`buyItem:${result.command.itemId}`};
     return {kind:'purchase-denied',trigger:`buyItem:${result.reason??'rejected'}`};
+  }
+  if(result.command.type==='chooseAugment'){
+    if(result.accepted)return {kind:'level-up',trigger:`chooseAugment:${result.command.augmentId}`};
+    return {kind:'purchase-denied',trigger:`chooseAugment:${result.reason??'rejected'}`};
   }
   if(result.command.type==='cast'&&!result.accepted&&(result.reason==='cooldown'||result.reason==='mana')){
     return {kind:'purchase-denied',trigger:`cast:${result.reason}`};

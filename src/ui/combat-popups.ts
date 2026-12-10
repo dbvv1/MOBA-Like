@@ -138,15 +138,23 @@ export function createCombatPopups(
       liveCount++;
     }
 
-    const jitterBin=((spawnSeq*37)%5)-2;
+    let nearbyCount=0;
+    for(let i=0;i<POOL_SIZE;i++){
+      const other=slots[i]!;
+      if(!other.active||other===chosen)continue;
+      const dx=other.worldX-worldX,dz=other.worldZ-worldZ;
+      if(dx*dx+dz*dz<5.5)nearbyCount++;
+    }
+    const fanLanes=[0,-46,46,-88,88];
+    const laneIdx=nearbyCount>0?nearbyCount%fanLanes.length:((spawnSeq*37)%3);
     spawnSeq=(spawnSeq+1)&0x7fffffff;
 
     chosen.active=true;
     chosen.kind=kind;
     chosen.worldX=worldX;
-    chosen.worldY=worldY;
+    chosen.worldY=worldY+.65+Math.floor(nearbyCount/3)*.65;
     chosen.worldZ=worldZ;
-    chosen.jitterX=jitterBin*9;
+    chosen.jitterX=fanLanes[laneIdx]??0;
     chosen.age=0;
     chosen.duration=duration;
     chosen.riseWorld=riseWorld;

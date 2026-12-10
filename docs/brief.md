@@ -273,4 +273,17 @@ v11 是待真实键鼠及非作者并排复评的候选；CPU 测试不能代替
   - **单测与视觉盲评**：`110` 个测试文件（`720` 项 Vitest 用例）全绿；`1280×900` 真实 GPU WebGL2 截图经独立 Codex 视觉盲评（Round 7a 定位 Save match 遮挡 `F2` 卡与 5v5 计分板高度溢出，根因修复后 Round 7c 通过：`89/100`，`0` P0、`0` P1）。
   - **未验证（明确标注「未验证」）**：**真实物理扬声器 / 耳机外放混音听感（未验证）**、**非作者真人键鼠十人团战主观手感盲评（未验证）**。
 
+### 8. Wave 15 里程碑 C：局内海克斯式三选一战术强化系统（Hex Tactical Augments）
+- **确定性三选一强化机制（`Lv 2 / Lv 5 / Lv 8` 解锁，仅 `v11+` 生效）**：
+  - 新增 `src/content/augments.ts` 定义 5 个互斥互补的战术强化：`Spellblade Resonance`（`+18% Haste · +70 Mana · +10 AD`）、`Stormstride Surge`（`+0.65 Move Speed · +16% Atk Spd · +8 AD`）、`Bastion Aegis`（`+180 Max HP · +16 Armor · +14 MR`）、`Executioner's Brand`（`+18 AD · +10% Atk Spd · 对 <45% HP 英雄 +18% 伤害`）与 `Titan Sunder`（`+110 HP · +12 AD · +10% Haste · 对防御塔与护甲 >=30 英雄 +14% 伤害`）。
+  - 每次三选一候选通过纯确定性哈希 `augmentChoicesForHero(seed, heroId, tierIndex, owned)` 生成（零污染 `sim.rng`），经权威指令 `chooseAugment` 校验槽位、候选集与不重复原则并立即生效属性/护盾/战斗被动，同步发射 `augmentChosen` 表现事件；未选强化时不写入 `HeroEntity.augments` 且不改动 `src/content/catalog.ts`，严格保持 `v1`–`v10` 目录、`saveCompatibility` 与 `seed=1` Veyra 黄金哈希 `17c2da33c6a3b263` 逐位不变。
+  - 多英雄模式（`heroesPerTeam > 1`）下 `HeroBot` 按近战重装/远程输出定位自动择优选择强化，`LocalMatch` / `restoreMatch` 断点续局完整复现所有玩家与 AI 强化状态及终端哈希。
+- **非阻塞 `[1]`/`[2]`/`[3]` 强化选卡 HUD、3D 同心六边形符文爆发、防重叠飘字与计分板徽章**：
+  - `src/ui/augment-draft.ts` 与 `src/ui/augment-icons.ts` 在底部 `#hud` 上方独立安全带（`10px` 间距、零遮挡）渲染 3 张原创矢量六边形 SVG 徽章卡片，支持热键 `[1]`/`[2]`/`[3]` 或鼠标点击即时三选一（不暂停战斗、不劫持输入框或模态弹窗，选完自动隐藏）。
+  - `src/render/impact.ts` 响应 `augmentChosen` 在英雄脚底生成带深曜石托底的高优先级同心双环青蓝六边形符文爆发（`renderOrder = 18/19/20`，清晰穿透红色地面预警圈且不遮挡英雄头顶血条）；`src/ui/combat-popups.ts` 升级为空间感知扇形防重叠飘字并抬升垂直安全间距；`src/audio/ui-cues.ts` 接入强化确认/拒绝音频提示；`src/ui/scoreboard.ts` 在每位英雄行内联展示 `19×19` 六边形强化徽章。
+- **实测验证与独立视觉盲评闭环**：
+  - **无头多英雄强化基准（`3v3` & `5v5`）**：`4 / 4` 场 100% 自然完赛、`0` 卡死（`stuckEvents=0`）、`3v3` 同种子回放哈希逐位一致（`088cefb300ec1afe`）；`5v5` 常规局全员满选 `30 / 30` 个强化，`3v3`/`5v5` `high vs low` 高难度胜率 `2 / 2`。
+  - **单测、冒烟与视觉盲评**：`111` 个测试文件（`723` 项 Vitest 用例）全绿；`1280×900` 原图经独立 Codex 视觉盲评定位并根因修复强化爆发 `renderOrder` 穿透、同心环尺寸与并发伤害飘字重叠后通过（Round 8 v9：`86/100`，`0` P0、`0` P1）。
+  - **未验证（明确标注「未验证」）**：**真实物理扬声器 / 耳机外放强化提示音听感平衡（未验证）**、**非作者真人键鼠实战中边走位边按 `[1]`/`[2]`/`[3]` 选卡的主观手感盲评（未验证）**。
+
 

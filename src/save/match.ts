@@ -37,6 +37,7 @@ function validCommand(value:unknown):value is SimCommand {
     case 'attack':return exact(value,['type','heroId','targetId'])&&integer(value.targetId,1,1_000_000);
     case 'stop':return exact(value,['type','heroId']);
     case 'buyItem':return exact(value,['type','heroId','itemId'])&&typeof value.itemId==='string'&&value.itemId.length<=80;
+    case 'chooseAugment':return exact(value,['type','heroId','augmentId'])&&typeof value.augmentId==='string'&&value.augmentId.length<=80;
     case 'cast':return exact(value,['type','heroId','slot','targetId','direction','point'])&&typeof value.slot==='string'&&['Q','W','E','R'].includes(value.slot)&&(value.targetId===null||integer(value.targetId,1,1_000_000))&&(value.direction===null||vector(value.direction))&&(value.point===null||vector(value.point));
     default:return false;
   }

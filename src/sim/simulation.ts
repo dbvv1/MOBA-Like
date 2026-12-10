@@ -11,6 +11,12 @@ import type {
   Vec2,
 } from '../content/types.js';
 import { getContent } from '../content/catalog.js';
+import {
+  AUGMENTS,
+  augmentChoicesForHero,
+  availableAugmentSlots,
+  isAugmentId,
+} from '../content/augments.js';
 import { hashValue, stableStringify } from './hash.js';
 import {
   add,
@@ -377,6 +383,7 @@ export class Simulation {
         xp: entity.xp,
         gold: entity.gold,
         items: [...entity.items],
+        ...(entity.augments?.length ? { augments: [...entity.augments] } : {}),
         alive: entity.alive,
         respawnAtTick: entity.respawnAtTick,
         cooldowns: { ...entity.cooldowns },
@@ -392,7 +399,7 @@ export class Simulation {
     }
 
     return {
-      events: this.stepEvents.map(event => event.type === 'minionDied' || event.type === 'basicAttackHit' || event.type === 'goldAwarded' ? { ...event, position: copyVec(event.position) } : { ...event }),
+      events: this.stepEvents.map(event => event.type === 'minionDied' || event.type === 'basicAttackHit' || event.type === 'goldAwarded' || event.type === 'augmentChosen' ? { ...event, position: copyVec(event.position) } : { ...event }),
       tick: this.state.tick,
       timeSeconds: this.state.timeSeconds,
       status: this.state.status,
@@ -561,7 +568,7 @@ export class Simulation {
     this.state.entities.push(entity);
   }
 
-  private computeHeroStats(heroId: string, level: number, items: readonly string[]): UnitStats {
+  private computeHeroStats(heroId: string, level: number, items: readonly string[], augments?: readonly string[]): UnitStats {
     const def = this.catalog.heroes[heroId];
     if (!def) {
       throw new Error(`unknown hero definition: ${heroId}`);
@@ -587,6 +594,20 @@ export class Simulation {
       moveSpeed += item.moveSpeed;
       attackSpeedPercent += item.attackSpeedPercent;
       cooldownRate += item.cooldownRate;
+    }
+    if (augments) {
+      for (const augmentId of augments) {
+        if (!isAugmentId(augmentId)) continue;
+        const aug = AUGMENTS[augmentId];
+        maxHp += aug.maxHp;
+        maxMana += aug.maxMana;
+        attackDamage += aug.attackDamage;
+        armor += aug.armor;
+        magicResist += aug.magicResist;
+        moveSpeed += aug.moveSpeed;
+        attackSpeedPercent += aug.attackSpeedPercent;
+        cooldownRate += aug.cooldownRate;
+      }
     }
     return {
       ...def.baseStats,
@@ -625,7 +646,7 @@ export class Simulation {
     if (this.catalog.version === 12) {
       // Stop is an immediate explicit escape, not an accidentally buffered cancel.
       if (command.type === 'stop') delete hero.queuedCommand;
-      else if (command.type !== 'buyItem' && (hero.cast || hero.basicAttack)) {
+      else if (command.type !== 'buyItem' && command.type !== 'chooseAugment' && (hero.cast || hero.basicAttack)) {
         if (this.isStunned(hero)) return fail('stunned');
         let validation: CommandResult | undefined;
         if (command.type === 'cast') validation = this.commandCast(hero, command, fail, true);
@@ -666,6 +687,8 @@ export class Simulation {
         return this.commandCast(hero, command, fail);
       case 'buyItem':
         return this.commandBuyItem(hero, command.itemId, fail);
+      case 'chooseAugment':
+        return this.commandChooseAugment(hero, command.augmentId, fail);
       default: {
         const exhaustive: never = command;
         return fail(`unknownCommand:${String(exhaustive)}`);
@@ -878,7 +901,7 @@ export class Simulation {
     const oldStats = hero.stats;
     hero.gold -= item.cost;
     hero.items.push(itemId);
-    const nextStats = this.computeHeroStats(hero.definitionId, hero.level, hero.items);
+    const nextStats = this.computeHeroStats(hero.definitionId, hero.level, hero.items, hero.augments);
     hero.stats = nextStats;
     hero.maxHp = nextStats.maxHp;
     hero.hp = Math.min(nextStats.maxHp, hero.hp + Math.max(0, nextStats.maxHp - oldStats.maxHp));
@@ -886,6 +909,47 @@ export class Simulation {
     hero.armor = nextStats.armor;
     hero.magicResist = nextStats.magicResist;
     return { command: { type: 'buyItem', heroId: hero.id, itemId }, accepted: true, reason: null };
+  }
+
+  private commandChooseAugment(
+    hero: HeroEntity,
+    augmentId: string,
+    fail: (reason: string) => CommandResult,
+  ): CommandResult {
+    if (this.catalog.version < 11) {
+      return fail('augmentsUnavailable');
+    }
+    if (!isAugmentId(augmentId)) {
+      return fail('unknownAugment');
+    }
+    const owned = hero.augments ?? [];
+    if (owned.includes(augmentId)) {
+      return fail('alreadyOwned');
+    }
+    if (owned.length >= availableAugmentSlots(hero.level)) {
+      return fail('noAugmentSlot');
+    }
+    const choices = augmentChoicesForHero(this.seed, hero.id, owned.length, owned);
+    if (!choices.includes(augmentId)) {
+      return fail('augmentNotOffered');
+    }
+    const oldStats = hero.stats;
+    if (!hero.augments) hero.augments = [];
+    hero.augments.push(augmentId);
+    const nextStats = this.computeHeroStats(hero.definitionId, hero.level, hero.items, hero.augments);
+    hero.stats = nextStats;
+    hero.maxHp = nextStats.maxHp;
+    hero.hp = Math.min(nextStats.maxHp, hero.hp + Math.max(0, nextStats.maxHp - oldStats.maxHp));
+    hero.mana = Math.min(nextStats.maxMana, hero.mana + Math.max(0, nextStats.maxMana - oldStats.maxMana));
+    hero.armor = nextStats.armor;
+    hero.magicResist = nextStats.magicResist;
+    this.emit({
+      type: 'augmentChosen',
+      heroId: hero.id,
+      augmentId,
+      position: copyVec(hero.position),
+    });
+    return { command: { type: 'chooseAugment', heroId: hero.id, augmentId }, accepted: true, reason: null };
   }
 
   private advanceCasts(): void {
@@ -1403,7 +1467,24 @@ export class Simulation {
         : damageType === 'magic'
           ? target.magicResist
           : 0;
-    const mitigated = rawDamage * (100 / (100 + Math.max(0, resistance)));
+    let effectiveRawDamage = rawDamage;
+    if (source.kind === 'hero' && source.augments?.length) {
+      if (
+        source.augments.includes('executioners_brand') &&
+        target.kind === 'hero' &&
+        target.maxHp > 0 &&
+        target.hp / target.maxHp < 0.45
+      ) {
+        effectiveRawDamage *= 1 + (AUGMENTS.executioners_brand.executeDamageBonus ?? 0);
+      }
+      if (
+        source.augments.includes('titan_sunder') &&
+        (target.kind === 'structure' || (target.kind === 'hero' && target.armor >= 30))
+      ) {
+        effectiveRawDamage *= 1 + (AUGMENTS.titan_sunder.siegeArmorDamageBonus ?? 0);
+      }
+    }
+    const mitigated = effectiveRawDamage * (100 / (100 + Math.max(0, resistance)));
     if (mitigated <= 0) {
       return 0;
     }
@@ -1581,7 +1662,7 @@ export class Simulation {
       }
       const oldStats = hero.stats;
       hero.level += 1;
-      const nextStats = this.computeHeroStats(hero.definitionId, hero.level, hero.items);
+      const nextStats = this.computeHeroStats(hero.definitionId, hero.level, hero.items, hero.augments);
       hero.stats = nextStats;
       hero.maxHp = nextStats.maxHp;
       if (!keepDeadHpZero || hero.alive) hero.hp = Math.min(nextStats.maxHp, hero.hp + (nextStats.maxHp - oldStats.maxHp));

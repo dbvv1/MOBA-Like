@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type {CombatTextures} from './combat-textures.js';
 import type {EntitySnapshot,PresentationEvent,Snapshot} from '../sim/types.js';
 
-type BurstKind='hit'|'heavyHit'|'shield'|'windup'|'takedown'|'streak'|'line'|'orderRipple';
+type BurstKind='hit'|'heavyHit'|'shield'|'windup'|'takedown'|'hexAugment'|'streak'|'line'|'orderRipple';
 
 interface Burst {
   kind:BurstKind;
@@ -40,6 +40,8 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
   const shieldGeometry=new THREE.RingGeometry(.74,1.02,28);
   const windupGeometry=new THREE.RingGeometry(.76,.96,24);
   const orderBackdropGeometry=new THREE.RingGeometry(.08,1.16,32);
+  const hexRuneGeometry=new THREE.RingGeometry(.74,1.06,6);
+  const hexBackingGeometry=new THREE.RingGeometry(.62,1.18,6);
   const swingGeometry=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(0,0,1)]);
 
   // Legacy instant attacks keep their whole release streak. v11 uses only a
@@ -224,6 +226,34 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
         mesh.scale.setScalar(baseScale*.65);
         root.add(mesh);
         pushBurst({kind:shield?'shield':heavy?'heavyHit':'hit',object:mesh,material,isLineMaterial:false,age:0,drawn:false,duration:shield?.28:heavy?.25:.2,maxOpacity,baseScale});
+      }else if(event.type==='augmentChosen'){
+        const material=acquireMeshMaterial(0x6ef8ff,.98);
+        const backingMaterial=acquireMeshMaterial(0x04151e,.88);
+        const group=new THREE.Group();
+        group.name='hex-augment-burst';
+        group.position.set(event.position.x,.22,event.position.z);
+        const backdrop=new THREE.Mesh(hexBackingGeometry,backingMaterial);
+        backdrop.name='hex-augment-backing';
+        backdrop.rotation.x=-Math.PI/2;
+        backdrop.renderOrder=18;
+        const outer=new THREE.Mesh(hexRuneGeometry,material);
+        outer.name='hex-augment-outer';
+        outer.rotation.x=-Math.PI/2;
+        outer.position.y=.02;
+        outer.renderOrder=19;
+        const inner=new THREE.Mesh(hexRuneGeometry,material);
+        inner.name='hex-augment-inner';
+        inner.rotation.x=-Math.PI/2;
+        inner.rotation.z=Math.PI/6;
+        inner.position.y=.04;
+        inner.renderOrder=20;
+        const baseScale=1.62;
+        backdrop.scale.setScalar(baseScale*.92);
+        outer.scale.setScalar(baseScale*.92);
+        inner.scale.setScalar(baseScale*.58);
+        group.add(backdrop,outer,inner);
+        root.add(group);
+        pushBurst({kind:'hexAugment',object:group,backdrop,backdropMaterial:backingMaterial,maxBackdropOpacity:.88,outer,inner,material,isLineMaterial:false,age:0,drawn:false,duration:.85,maxOpacity:.98,baseScale});
       }else if(event.type==='goldAwarded'&&(event.reason==='heroKill'||event.reason==='structureLastHit')){
         const dedupKey=`${event.tick}:${event.targetId}:${event.reason}`;
         if(seenTakedowns.has(dedupKey))continue;
@@ -293,6 +323,14 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
         }else if(b.kind==='takedown'){
           b.outer?.scale.setScalar(b.baseScale*(.72+.78*progress));
           b.inner?.scale.setScalar(b.baseScale*(.4+.48*progress));
+        }else if(b.kind==='hexAugment'){
+          const ringScale=b.baseScale*(.92+.82*progress);
+          b.backdrop?.scale.setScalar(ringScale);
+          b.outer?.scale.setScalar(ringScale);
+          if(b.inner){
+            b.inner.rotation.z=Math.PI/6+progress*Math.PI*.65;
+            b.inner.scale.setScalar(b.baseScale*(.58+.48*progress));
+          }
         }else if(b.kind==='orderRipple'){
           b.backdrop?.scale.setScalar(b.baseScale*(1.24-.58*progress));
           b.outer?.scale.setScalar(b.baseScale*(1.18-.58*progress));
@@ -327,6 +365,8 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
       shieldGeometry.dispose();
       windupGeometry.dispose();
       orderBackdropGeometry.dispose();
+      hexRuneGeometry.dispose();
+      hexBackingGeometry.dispose();
       swingGeometry.dispose();
       texturedStreak.dispose();
       for(const s of heroStreaks)s.dispose();

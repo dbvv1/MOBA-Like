@@ -24,7 +24,8 @@ export type SimCommand =
       direction: Vec2 | null;
       point: Vec2 | null;
     }
-  | { type: 'buyItem'; heroId: number; itemId: string };
+  | { type: 'buyItem'; heroId: number; itemId: string }
+  | { type: 'chooseAugment'; heroId: number; augmentId: string };
 
 /** A complete next-tick input batch. Array order inside each seat is gameplay order. */
 export interface CommandFrame {
@@ -122,6 +123,8 @@ export interface HeroEntity extends EntityBase {
   gold: number;
   mana: number;
   items: string[];
+  /** Present only once a hero drafts at least one Hex tactical augment (v11+). */
+  augments?: string[];
   stats: UnitStats;
   cast: CastState | null;
   cooldowns: Record<AbilitySlot, number>;
@@ -277,6 +280,7 @@ export interface HeroSnapshot {
   readonly xp: number;
   readonly gold: number;
   readonly items: readonly string[];
+  readonly augments?: readonly string[];
   readonly alive: boolean;
   readonly respawnAtTick: number;
   readonly cooldowns: Readonly<Record<AbilitySlot, number>>;
@@ -354,6 +358,7 @@ export type PresentationEvent = Readonly<{ tick: number; ordinal: number } & (
   | { type: 'heroDamaged'; targetId: number; sourceId: number; hpDamage: number; shieldAbsorbed: number; abilityId: string | null }
   | { type: 'goldAwarded'; recipientId: number; targetId: number; amount: number; position: Readonly<Vec2>;
       reason: 'heroKill' | 'heroTeamReward' | 'minionLastHit' | 'structureLastHit' | 'structureTeamReward' }
+  | { type: 'augmentChosen'; heroId: number; augmentId: string; position: Readonly<Vec2> }
 )>;
 
 export interface Snapshot {
