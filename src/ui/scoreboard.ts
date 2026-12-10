@@ -126,12 +126,12 @@ export function createScoreboard(
     '</div>'+
     '<div class="sb-teams">'+
       '<section class="sb-team-card" data-sb-team="0">'+
-        '<header class="sb-team-head"><strong>BLUE WARDENS</strong><span data-sb-structures-count="0">4 / 4 Fortifications</span></header>'+
+        '<div class="sb-team-head"><strong>BLUE WARDENS</strong><span data-sb-structures-count="0">4 / 4 Fortifications</span></div>'+
         '<div class="sb-roster" data-sb-roster="0"></div>'+
         '<div class="sb-forts" data-sb-forts="0"></div>'+
       '</section>'+
       '<section class="sb-team-card" data-sb-team="1">'+
-        '<header class="sb-team-head"><strong>RED INVADERS</strong><span data-sb-structures-count="1">4 / 4 Fortifications</span></header>'+
+        '<div class="sb-team-head"><strong>RED INVADERS</strong><span data-sb-structures-count="1">4 / 4 Fortifications</span></div>'+
         '<div class="sb-roster" data-sb-roster="1"></div>'+
         '<div class="sb-forts" data-sb-forts="1"></div>'+
       '</section>'+

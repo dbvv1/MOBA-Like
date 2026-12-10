@@ -233,3 +233,16 @@ v11 是待真实键鼠及非作者并排复评的候选；CPU 测试不能代替
 - **更新后验证边界声明**：
   - **已验证**：`106` 个测试文件全量 Vitest 单测（含 4 英雄选人/图标/存档续局闭环）、`npm run build` + `npm run build:web` 生产构建、126 场 4×4 全英雄矩阵无头仿真、真实 Chromium WebGL2（SwiftShader 软件光栅化）`1280×900` 100% 原始实机截图与独立子代理视觉盲评闭环。
   - **未验证（明确标注「未验证」）**：**物理独立显卡 / 核显硬件 GPU 实机渲染与高刷帧率表现（未验证）**、**真实扬声器 / 耳机物理外放混音听感（未验证）**、**非作者真人键鼠整局游玩主观手感盲评（未验证）**。
+
+### 5. Waves 9–11 零分配屏幕空间血条防重叠、战术 [Tab] 计分板、3D 投影战斗飘字与硬件 GPU 验收
+- **零 GC 屏幕空间 3D 血条垂直防重叠与双层对比反馈（Wave 9）**：
+  - `src/render/health.ts` 在 `draw(camera)` 中直接基于 `matrixWorldInverse` 与 `projectionMatrix` 标量矩阵元素及预分配 `Float64Array` / `Int32Array` 缓冲计算屏幕 NDC 包围盒（热路径零 `new THREE.Vector3` 分配），按严格优先级 `player (3) > hero (2) > structure (1) > minion (0)` 执行双遍插入排序垂直避让（最大抬升限制 `1.85m`，本地玩家血条锚点恒定零偏移）。
+  - 地面右键 `move` / `attackMove` 确认波纹新增对象池化深色外缘衬底环（`order-ripple-backdrop`，`renderOrder=13`）；HUD 技能文本（`.skills button span`）增加半透明曜石深色药丸底衬（桌面端 `padding: 1px 4px`，`<=750px` 窄屏 `padding: 0` 保持 `52px` 槽位零裁剪），避免 `3.5deg` 锻金径向冷却指针横切字形；生命数值叠加多层深色光晕描边以穿透浅青色护盾填充。
+- **交互式战术 `[Tab]` 实时计分板与终局战报面板（Wave 10）**：
+  - `src/ui/scoreboard.ts` 支持点按 `Tab` 常驻开关、按住 `Tab`（`>=220ms`）松手即关及顶栏比分胶囊点击触发（当焦点位于输入框/下拉框或模态 `<dialog open>` 时自动退让，不劫持无障碍焦点导航；内部队名栏采用 `<div class="sb-team-head">` 隔离全局顶栏 `header` 绝对定位选择器）。
+  - 左右并排展示 **Blue Wardens vs Red Invaders** 实时英雄名称与称号（含 `YOU` 徽章）、等级、`K / D`、经济、生命/护盾/复活倒计时、3 槽 `'dark'` 浅色描边 SVG 装备图标及 4 级防线状态（`Outer Tower`、`Inner Tower`、`Barracks`、`Heartwood` 实时耐久百分比或 `RAZED`）；对局结束自动展开 `VICTORY` / `DEFEAT` 终局摘要并提供 `Play Again` 重开入口，且不遮挡顶栏 `#restart` 与底部 `#hud`。
+- **32 槽预分配零 GC 3D 投影战斗伤害与补刀金币飘字（Wave 11）**：
+  - `world.projectToScreen` 与 `src/ui/combat-popups.ts` 基于固定 32 节点 DOM 环形池投影本地玩家相关的重击/技能伤害（`142!`）、普攻伤害、护盾吸收（`◈ 95`）、受击扣血与补刀/击杀赏金（`+24g` / `+300g`），自动过滤无关小兵互殴噪声，并在 `?capture=` 或 `prefers-reduced-motion` 下默认静默。
+- **硬件 GPU WebGL2 冒烟与独立视觉盲评验证边界**：
+  - **已验证**：`109` 个测试文件（`715` 项 Vitest 用例）全绿；`npm run build` + `npm run build:web` 生产构建通过；本机物理独立显卡 **`NVIDIA GeForce RTX 5070`（Direct3D11 WebGL 2.0，`rendererClass: "gpu"`，含 4× MSAA 与 `world-only-SSAO`）** 干净构建跑通完整 `tests/client/browser-smoke/run.mjs`（耗时 `19.5s`，零控制台/页面/网络报错）；`1280×900` 原始分辨率截图经独立 Codex `--visual-focus` 视觉盲评定位并修复计分板队名栏 `header` 选择器叠印缺陷。
+  - **未验证（明确标注「未验证」）**：**真实物理扬声器 / 耳机外放混音主观听感平衡（未验证）**、**非作者真人键鼠整局游玩主观操作手感盲评（未验证）**。
