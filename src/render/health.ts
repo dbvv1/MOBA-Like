@@ -114,6 +114,7 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
   const allyBezelMaterial=new THREE.MeshBasicMaterial({color:0x0c2420,depthTest:false,depthWrite:false,toneMapped:false});
   const enemyBezelMaterial=new THREE.MeshBasicMaterial({color:0x140a0e,depthTest:false,depthWrite:false,toneMapped:false});
   const playerFillMaterial=new THREE.MeshBasicMaterial({color:0x3ecf8e,depthTest:false,depthWrite:false,toneMapped:false});
+  const allyHeroFillMaterial=new THREE.MeshBasicMaterial({color:0x4ec4eb,depthTest:false,depthWrite:false,toneMapped:false});
   const allyUnitFillMaterial=new THREE.MeshBasicMaterial({color:0x86ccb0,depthTest:false,depthWrite:false,toneMapped:false});
   const enemyHeroFillMaterial=new THREE.MeshBasicMaterial({color:0xe84d5b,depthTest:false,depthWrite:false,toneMapped:false});
   const enemyUnitFillMaterial=new THREE.MeshBasicMaterial({color:0xde826c,depthTest:false,depthWrite:false,toneMapped:false});
@@ -128,7 +129,7 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
 
   const allMaterials=[
     background,subBackground,playerFrameMaterial,allyBezelMaterial,enemyBezelMaterial,
-    playerFillMaterial,allyUnitFillMaterial,enemyHeroFillMaterial,enemyUnitFillMaterial,
+    playerFillMaterial,allyHeroFillMaterial,allyUnitFillMaterial,enemyHeroFillMaterial,enemyUnitFillMaterial,
     allyGhostMaterial,enemyGhostMaterial,shieldMaterial,manaMaterial,
     allyWindupMaterial,enemyWindupMaterial,tickMaterial,targetMaterial,
   ];
@@ -171,6 +172,7 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
   function sync(snapshot:Snapshot,root:THREE.Object3D,playerId?:number){
     seen.clear();
     const player=findHero(snapshot.heroes,playerId);
+    const playerTeam=player?.team??0;
     const active=!!player?.alive&&snapshot.status==='running';
     const selected=active?player.targetId:null;
     const tickRate=catalog?.rules.tickRate??30;
@@ -206,7 +208,7 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
       if(!bar){
         const group=new THREE.Group();group.name=`health-${entity.id}`;
         const back=new THREE.Mesh(geometry,background);back.name='health-background';
-        const fill=new THREE.Mesh(geometry,isPlayer?playerFillMaterial:isHero?(entity.team===0?allyUnitFillMaterial:enemyHeroFillMaterial):(entity.team===0?allyUnitFillMaterial:enemyUnitFillMaterial));
+        const fill=new THREE.Mesh(geometry,isPlayer?playerFillMaterial:isHero?(entity.team===playerTeam?allyHeroFillMaterial:enemyHeroFillMaterial):(entity.team===playerTeam?allyUnitFillMaterial:enemyUnitFillMaterial));
         fill.name='health-fill';
         const target=new THREE.Group();target.name='current-attack-target';
         for(let s=0;s<TARGET_SIDES.length;s++){
@@ -293,7 +295,7 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
       bar.stackThicknessWorld=isStructure?thickness+.075:thickness;
       bar.anchor=anchor;
       bar.height=height;
-      bar.fill.material=isPlayer?playerFillMaterial:isHero?(entity.team===0?allyUnitFillMaterial:enemyHeroFillMaterial):(entity.team===0?allyUnitFillMaterial:enemyUnitFillMaterial);
+      bar.fill.material=isPlayer?playerFillMaterial:isHero?(entity.team===playerTeam?allyHeroFillMaterial:enemyHeroFillMaterial):(entity.team===playerTeam?allyUnitFillMaterial:enemyUnitFillMaterial);
       bar.target.visible=active&&entity.id===selected&&entity.team!==player!.team&&!entity.invulnerable;
       for(let c=0;c<bar.target.children.length;c++){
         const child=bar.target.children[c]!;

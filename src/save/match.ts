@@ -10,7 +10,7 @@ const MAX_TICKS=36_000, MAX_COMMANDS=24_000;
 export interface MatchRecipe {
   seed:number;
   contentVersion:ContentVersion;
-  heroIdsByTeam:readonly [readonly [string],readonly [string]];
+  heroIdsByTeam:readonly [readonly string[],readonly string[]];
   maxMatchSeconds:number;
   botSeed:number;
   botDifficulty:Difficulty;
@@ -60,7 +60,8 @@ export function decodeMatchSave(raw:string,compatibilityId:string):MatchSave {
   const recipe=value.recipe;
   if(!exact(recipe,['seed','contentVersion','heroIdsByTeam','maxMatchSeconds','botSeed','botDifficulty'])||!integer(recipe.seed,0,0xffffffff)||!integer(recipe.botSeed,0,0xffffffff)||!CONTENT_VERSIONS.includes(recipe.contentVersion as ContentVersion)||typeof recipe.botDifficulty!=='string'||!['low','normal','high'].includes(recipe.botDifficulty)||!integer(recipe.maxMatchSeconds,1,1200))return fail();
   const catalog=getContent(recipe.contentVersion as ContentVersion);
-  if(value.tick>=recipe.maxMatchSeconds*catalog.rules.tickRate||!Array.isArray(recipe.heroIdsByTeam)||recipe.heroIdsByTeam.length!==2||!recipe.heroIdsByTeam.every(team=>Array.isArray(team)&&team.length===1&&typeof team[0]==='string'&&Object.hasOwn(catalog.heroes,team[0])))return fail();
+  const teamSize=Array.isArray(recipe.heroIdsByTeam)&&Array.isArray(recipe.heroIdsByTeam[0])?recipe.heroIdsByTeam[0].length:0;
+  if(value.tick>=recipe.maxMatchSeconds*catalog.rules.tickRate||!Array.isArray(recipe.heroIdsByTeam)||recipe.heroIdsByTeam.length!==2||teamSize<1||teamSize>3||!recipe.heroIdsByTeam.every(team=>Array.isArray(team)&&team.length===teamSize&&team.every(id=>typeof id==='string'&&Object.hasOwn(catalog.heroes,id))))return fail();
   let lastTick=0,count=0;
   for(const frame of value.inputs){
     if(!record(frame)||!exact(frame,['tick','commands'])||!integer(frame.tick,lastTick+1,value.tick)||!Array.isArray(frame.commands)||frame.commands.length<1||frame.commands.length>32||!frame.commands.every(validCommand))return fail();
@@ -76,17 +77,29 @@ export class LocalMatch {
   readonly simulation:Simulation;
   readonly playerId:number;
   readonly recipe:MatchRecipe;
-  private readonly bot:HeroBot;
+  private readonly bots:readonly HeroBot[];
   private readonly inputs:InputFrame[]=[];
   private commandCount=0;
   private recordable=true;
   constructor(recipe:MatchRecipe,navigation:Navigation,readonly compatibilityId:string){
     this.recipe=structuredClone(recipe);
-    this.simulation=new Simulation({...this.recipe,navigation,heroesPerTeam:1});
+    const heroesPerTeam=this.recipe.heroIdsByTeam[0]?.length??0;
+    if(heroesPerTeam<1||heroesPerTeam>3||this.recipe.heroIdsByTeam[1]?.length!==heroesPerTeam){
+      throw new SaveError('invalid','Local match requires symmetric 1v1, 2v2, or 3v3 hero rosters.');
+    }
+    this.simulation=new Simulation({...this.recipe,navigation,heroesPerTeam});
     const hero=this.simulation.getHero(0,0);
     if(!hero)throw new Error('Local match has no player hero.');
     this.playerId=hero.id;
-    this.bot=new HeroBot({team:1,slotIndex:0,difficulty:recipe.botDifficulty,seed:recipe.botSeed});
+    const bots:HeroBot[]=[];
+    for(let slotIndex=1;slotIndex<heroesPerTeam;slotIndex++){
+      bots.push(new HeroBot({team:0,slotIndex,difficulty:recipe.botDifficulty,seed:((recipe.botSeed+slotIndex*7919)>>>0)}));
+    }
+    for(let slotIndex=0;slotIndex<heroesPerTeam;slotIndex++){
+      const seed=slotIndex===0?recipe.botSeed:((recipe.botSeed+(heroesPerTeam+slotIndex)*7919)>>>0);
+      bots.push(new HeroBot({team:1,slotIndex,difficulty:recipe.botDifficulty,seed}));
+    }
+    this.bots=bots;
   }
   step(commands:readonly SimCommand[]=[]){
     if(this.simulation.isComplete())return [];
@@ -99,7 +112,9 @@ export class LocalMatch {
       else this.inputs.push({tick:this.simulation.state.tick+1,commands:owned});
     }
     // Original ordering: player commands first, bot observes the PRE-step state exactly once.
-    return this.simulation.step(this.simulation.commandFrame([...commands,...this.bot.think(this.simulation)]));
+    const botCommands:SimCommand[]=[];
+    for(let i=0;i<this.bots.length;i++)botCommands.push(...this.bots[i]!.think(this.simulation));
+    return this.simulation.step(this.simulation.commandFrame([...commands,...botCommands]));
   }
   checkpoint(view:SavedView={cameraLocked:true}):MatchSave {
     if(!this.recordable)throw new SaveError('limit','Input history exceeded the local save limit.');

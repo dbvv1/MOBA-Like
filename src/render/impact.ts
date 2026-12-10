@@ -39,6 +39,7 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
   const heavyGeometry=new THREE.RingGeometry(.52,1.06,28);
   const shieldGeometry=new THREE.RingGeometry(.74,1.02,28);
   const windupGeometry=new THREE.RingGeometry(.76,.96,24);
+  const orderBackdropGeometry=new THREE.RingGeometry(.08,1.16,32);
   const swingGeometry=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(0,0,1)]);
 
   // Legacy instant attacks keep their whole release streak. v11 uses only a
@@ -131,8 +132,8 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
     const isAttackMove=kind==='attackMove';
     const color=isAttackMove?0xff8460:0x7ef5d4;
     const backdropColor=isAttackMove?0x240c06:0x07211c;
-    const maxOpacity=.92;
-    const maxBackdropOpacity=.74;
+    const maxOpacity=.96;
+    const maxBackdropOpacity=.88;
     const material=acquireMeshMaterial(color,maxOpacity);
     material.depthTest=false;
     const backdropMaterial=acquireMeshMaterial(backdropColor,maxBackdropOpacity);
@@ -140,7 +141,7 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
     const group=new THREE.Group();
     group.name=isAttackMove?'order-attack-move-ripple':'order-move-ripple';
     group.position.set(point.x,.07,point.z);
-    const backdrop=new THREE.Mesh(heavyGeometry,backdropMaterial);
+    const backdrop=new THREE.Mesh(orderBackdropGeometry,backdropMaterial);
     backdrop.name='order-ripple-backdrop';
     backdrop.rotation.x=-Math.PI/2;
     backdrop.renderOrder=13;
@@ -285,7 +286,7 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
         const progress=b.age/b.duration;
         b.material.opacity=b.maxOpacity*(1-progress);
         if(b.backdropMaterial&&b.maxBackdropOpacity!==undefined){
-          b.backdropMaterial.opacity=b.maxBackdropOpacity*(1-progress);
+          b.backdropMaterial.opacity=b.maxBackdropOpacity*(1-progress*progress);
         }
         if(b.kind==='windup'){
           b.object.scale.setScalar(b.baseScale*(1.16-.44*progress));
@@ -325,6 +326,7 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
       heavyGeometry.dispose();
       shieldGeometry.dispose();
       windupGeometry.dispose();
+      orderBackdropGeometry.dispose();
       swingGeometry.dispose();
       texturedStreak.dispose();
       for(const s of heroStreaks)s.dispose();

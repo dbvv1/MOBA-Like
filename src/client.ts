@@ -19,6 +19,7 @@ import {createGoldReceipt} from './ui/gold-receipt.js';
 import {createCombatFeed} from './ui/combat-feed.js';
 import {createScoreboard} from './ui/scoreboard.js';
 import {createCombatPopups} from './ui/combat-popups.js';
+import {createSquadBar} from './ui/squad-bar.js';
 import {KeyboardBindings} from './input/bindings.js';
 import {controlsHelp,createKeyboardSettings} from './ui/keyboard-settings.js';
 
@@ -30,7 +31,7 @@ const contentVersion=new URLSearchParams(location.search).get('commands')==='buf
 const cameraPolicy=cameraFollowPolicy(location.search);
 let activeCameraPolicy=cameraPolicy;
 const bindings=new KeyboardBindings(()=>window.localStorage);
-const heroSelection=createHeroSelection(element<HTMLSelectElement>('hero-select'),element<HTMLElement>('hero-choice-details'),getContent(contentVersion),slot=>bindings.label(slot),document.getElementById('opponent-select') as HTMLSelectElement|null);
+const heroSelection=createHeroSelection(element<HTMLSelectElement>('hero-select'),element<HTMLElement>('hero-choice-details'),getContent(contentVersion),slot=>bindings.label(slot),document.getElementById('opponent-select') as HTMLSelectElement|null,document.getElementById('mode-select') as HTMLSelectElement|null);
 const help=element<HTMLElement>('controls-help'),settingsTrigger=element<HTMLButtonElement>('keyboard-settings');
 const refreshHelp=()=>{help.textContent=controlsHelp(bindings,activeCameraPolicy==='hold-follow-v1');heroSelection.refresh();};refreshHelp();
 let cleanup:()=>void=()=>{};let saveBeforeLeave:()=>void=()=>{};let booting=false;let bootGeneration=0;let soundEnabled=true;
@@ -68,7 +69,7 @@ async function boot(mode:'prompt'|'new'='prompt'){
       current();
       notice.textContent=`Restoring saved match… ${Math.floor(tick/total*100)}%`;
       await new Promise<void>(resolve=>setTimeout(resolve,0));current();
-    }):new LocalMatch({seed:1,contentVersion,heroIdsByTeam:[[heroIdsByTeam[0][0]!],[heroIdsByTeam[1][0]!]],maxMatchSeconds:getContent(contentVersion).rules.maxMatchSeconds,botSeed:1002,botDifficulty:'normal'},navigation,SAVE_COMPATIBILITY_ID);
+    }):new LocalMatch({seed:1,contentVersion,heroIdsByTeam,maxMatchSeconds:getContent(contentVersion).rules.maxMatchSeconds,botSeed:1002,botDifficulty:'normal'},navigation,SAVE_COMPATIBILITY_ID);
     current();const sim=match.simulation;
     const audioPolicy=audioPolicyFromSearch(location.search);
     const sound=createBattleAudio(soundEnabled,audioPolicy);lifetime.defer(()=>sound.dispose());
@@ -95,6 +96,11 @@ async function boot(mode:'prompt'|'new'='prompt'){
       ?createCombatPopups(stage.parentElement,(wx,wy,wz,out)=>'projectToScreen' in world&&typeof world.projectToScreen==='function'?world.projectToScreen(wx,wy,wz,out):false,{captureMode:searchParams.has('capture'),forceEnable:searchParams.get('popups')==='1'})
       :null;
     if(combatPopups)lifetime.defer(()=>combatPopups.dispose());
+    const panToWorld=(worldX:number,worldZ:number)=>{if(!settingsOpen){world.setLocked(false);hud.setLocked(false);if('panCamera' in world&&typeof world.panCamera==='function')world.panCamera(worldX,worldZ);world.canvas.focus();}};
+    const squadBar=typeof createSquadBar==='function'&&stage.parentElement
+      ?createSquadBar(stage.parentElement,sim.catalog,{onFocusAlly:panToWorld,captureMode:searchParams.has('capture')})
+      :null;
+    if(squadBar)lifetime.defer(()=>squadBar.dispose());
     const player=()=>{const hero=snapshot.heroes.find(value=>value.id===playerId);if(!hero)throw new Error('Player snapshot missing');return {snapshot,hero};};
     const commands:SimCommand[]=[];let controls:ReturnType<typeof createControls>;lifetime.defer(()=>{controls?.discardQueued?.(commands);commands.length=0;});
     let settingsOpen=false;
@@ -102,7 +108,7 @@ async function boot(mode:'prompt'|'new'='prompt'){
     const enqueue=(command:SimCommand)=>{if(!settingsOpen&&commands.length<32&&snapshot.status==='running'){commands.push(command);return true;}return false;};
     // Activating a HUD skill returns input ownership to the playable canvas, including Escape.
     const readCameraView=()=>{const cs=world.cameraState() as {locked?:boolean;position?:{x:number;z:number}};const fp='focusPoint' in world&&typeof world.focusPoint==='function'?world.focusPoint():(cs.position??player().hero.position);return {x:fp.x,z:fp.z,locked:Boolean(cs.locked)};};
-    const hud=createHud(hudRoot,sim.catalog,slot=>{controls.skill(slot);world.canvas.focus();},itemId=>enqueue({type:'buyItem',heroId:playerId,itemId}),locked=>{if(!settingsOpen)world.setLocked(locked);},bindings,goldReceipt,{onPanCamera:(worldX,worldZ)=>{if(!settingsOpen){world.setLocked(false);hud.setLocked(false);if('panCamera' in world&&typeof world.panCamera==='function')world.panCamera(worldX,worldZ);world.canvas.focus();}},heraldText:()=>{const banner=combatFeed?.read(snapshot.timeSeconds).activeBanner??null;return banner?`★ ${banner.headline} — ${banner.detail}`:'';}});
+    const hud=createHud(hudRoot,sim.catalog,slot=>{controls.skill(slot);world.canvas.focus();},itemId=>enqueue({type:'buyItem',heroId:playerId,itemId}),locked=>{if(!settingsOpen)world.setLocked(locked);},bindings,goldReceipt,{onPanCamera:panToWorld,heraldText:()=>{const banner=combatFeed?.read(snapshot.timeSeconds).activeBanner??null;return banner?`★ ${banner.headline} — ${banner.detail}`:'';}});
     hud.setLocked(saved?.view.cameraLocked??true);
     lifetime.defer(()=>hud.dispose());
     controls=createControls(world,sim.catalog,player,enqueue,(text,onlyIfCurrent)=>hud.say(text,onlyIfCurrent),()=>{world.setLocked(true);hud.setLocked(true);},bindings,rendered.cameraPolicy==='hold-follow-v1'?held=>world.setFocusHeld(held):undefined,reason=>{uiCues?.notifyDenied(reason);});
@@ -144,7 +150,7 @@ async function boot(mode:'prompt'|'new'='prompt'){
     // Start on the recovered hero even when the saved preference is free camera.
     // A zero-time draw uses the existing camera path without advancing gameplay.
     world.sync(snapshot,playerId);world.draw(0,1);world.setLocked(saved?.view.cameraLocked??true);
-    hud.update(snapshot,playerId,queuedSlot,readCameraView());scoreboard?.update(snapshot,playerId);uiCues?.syncSnapshot(snapshot,playerId);notice.hidden=!rendered.fallbackReason;notice.setAttribute('data-recovery',String(Boolean(rendered.fallbackReason)));if(rendered.fallbackReason)notice.textContent=rendered.backend==='canvas2d'?'3D is unavailable. The match can continue in 2D.':'Some visual settings could not load. The match can continue with fallback rendering.';restart.disabled=false;
+    hud.update(snapshot,playerId,queuedSlot,readCameraView());scoreboard?.update(snapshot,playerId);squadBar?.update(snapshot,playerId);uiCues?.syncSnapshot(snapshot,playerId);notice.hidden=!rendered.fallbackReason;notice.setAttribute('data-recovery',String(Boolean(rendered.fallbackReason)));if(rendered.fallbackReason)notice.textContent=rendered.backend==='canvas2d'?'3D is unavailable. The match can continue in 2D.':'Some visual settings could not load. The match can continue with fallback rendering.';restart.disabled=false;
     window.addEventListener('blur',()=>{controls.discardQueued?.(commands);commands.length=0;},{signal:lifecycle.signal});
     const readMinimumState=()=>({ready:!stopped,backend:rendered.backend,fallbackReason:rendered.fallbackReason,acceptance:{requiredTicks:MINIMUM_ACCEPTANCE_TICKS,initialTick,advancedTicks:snapshot.tick-initialTick,reached:snapshot.tick-initialTick>=MINIMUM_ACCEPTANCE_TICKS},contentVersion,tick:snapshot.tick,status:snapshot.status});
     showDiagnostic(readMinimumState());lifetime.defer(()=>showDiagnostic({ready:false,phase:'disposed'}));
@@ -177,7 +183,7 @@ async function boot(mode:'prompt'|'new'='prompt'){
                 queuedSlot=null;
               }
             }
-            controls.sync(issued);goldReceipt.consume(snapshot.events,snapshot.timeSeconds);combatFeed?.sync(snapshot,playerId);combatPopups?.sync(snapshot,playerId);world.sync(snapshot,playerId);hud.update(snapshot,playerId,queuedSlot,readCameraView());scoreboard?.update(snapshot,playerId);sound.sync(snapshot,playerId);
+            controls.sync(issued);goldReceipt.consume(snapshot.events,snapshot.timeSeconds);combatFeed?.sync(snapshot,playerId);combatPopups?.sync(snapshot,playerId);world.sync(snapshot,playerId);hud.update(snapshot,playerId,queuedSlot,readCameraView());scoreboard?.update(snapshot,playerId);squadBar?.update(snapshot,playerId);sound.sync(snapshot,playerId);
             uiCues?.syncResults(results,playerId);uiCues?.syncSnapshot(snapshot,playerId);
             if((sim.isComplete()&&!terminalCleared)||(!sim.isComplete()&&snapshot.tick-lastAttemptTick>=300))save();
             const rejection=results.find(result=>result.command.heroId===playerId&&!result.accepted);

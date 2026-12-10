@@ -536,13 +536,25 @@ export class HeroBot {
         : towerThreat.inRange && towerThreat.alliedMinionsInTowerRange <= 1 && !diveTarget
           ? 3.0
           : 0;
+      let teamSynergyFight = 0;
+      if (sim.config.heroesPerTeam > 1) {
+        const alliesNear = this.alliedHeroes(sim, hero, 13.5);
+        const numbersDelta = (alliesNear.length + 1) - enemyHeroes.filter((e) => distance(e.position, hero.position) <= 13.5).length;
+        teamSynergyFight += clamp(numbersDelta * 0.42, -0.75, 0.95);
+        const allyEngaged = alliesNear.some((ally) => ally.targetId === bestEnemy.id || ally.basicAttack?.targetId === bestEnemy.id || distance(ally.position, bestEnemy.position) <= ally.stats.attackRange + 1.6);
+        if (allyEngaged && !towerThreat.mustExit) teamSynergyFight += 0.38;
+        const injuredAllyUnderAttack = alliesNear.some((ally) => ally.hp / ally.stats.maxHp < 0.5 && (bestEnemy.targetId === ally.id || bestEnemy.basicAttack?.targetId === ally.id));
+        if (injuredAllyUnderAttack && !towerThreat.mustExit) teamSynergyFight += 0.52;
+        if (numbersDelta < 0 && effHpRatio < 0.65 && !canExecuteEnemy) retreat += Math.min(1.1, -numbersDelta * 0.48);
+      }
       fight =
         1.55 +
           (effHpRatio - bestEnemyHpRatio) * 1.15 +
           (ownMinions.length - safeMinions.length) * 0.045 +
           (nearOwnTower ? 0.45 : 0) +
           executeBonus +
-          ccBonus -
+          ccBonus +
+          teamSynergyFight -
           towerPenalty;
       if (hero.stats.attackRange < 3.5) {
         const enemyDist = distance(hero.position, bestEnemy.position);
@@ -623,6 +635,13 @@ export class HeroBot {
                 : -0.15) -
             contestingWavePenalty -
             (towerThreat.mustExit ? 3.5 : 0);
+      }
+    }
+    if (sim.config.heroesPerTeam > 1 && nextStructure && !towerThreat.mustExit) {
+      const alliesSiege = this.alliedHeroes(sim, hero, 15).length + 1;
+      const enemiesSiege = readyHeroes.filter((e) => distance(e.position, nextStructure.position) <= 15).length;
+      if (alliesSiege >= enemiesSiege + 1 && minionsInGuardTower >= 2) {
+        push += Math.min(1.05, (alliesSiege - enemiesSiege) * 0.48);
       }
     }
     const defend = ownThreat ? 1.25 + (effHpRatio > 0.32 ? 0.28 : -0.35) : -0.5;
@@ -728,7 +747,19 @@ export class HeroBot {
       const cc = this.controlState(candidate, tick);
       const towerGuarded = this.wouldEngageTriggerEnemyTower(sim, hero, candidate) ? 5.5 : 0;
       const ccDiscount = cc.stunned ? -3.0 : cc.slowed ? -1.5 : 0;
-      const score = dist + hpFrac * 4.5 + towerGuarded + ccDiscount;
+      let focusDiscount = 0;
+      if (sim.config.heroesPerTeam > 1) {
+        const allies = this.alliedHeroes(sim, hero, 16);
+        for (const ally of allies) {
+          if (ally.targetId === candidate.id || ally.basicAttack?.targetId === candidate.id || distance(ally.position, candidate.position) <= ally.stats.attackRange + 1.4) {
+            focusDiscount -= 2.35;
+          }
+          if (ally.hp / ally.stats.maxHp < 0.48 && (candidate.targetId === ally.id || candidate.basicAttack?.targetId === ally.id) && dist <= 10.5) {
+            focusDiscount -= 2.15;
+          }
+        }
+      }
+      const score = dist + hpFrac * 4.5 + towerGuarded + ccDiscount + focusDiscount;
       if (score < bestScore) {
         bestScore = score;
         best = candidate;
@@ -1068,6 +1099,12 @@ export class HeroBot {
     const lastHittable = minions
       .filter((m) => this.isLastHittable(hero, m))
       .sort((a, b) => {
+      if (sim.config.heroesPerTeam > 1) {
+        const allies = this.alliedHeroes(sim, hero, 10);
+        const aClaimed = allies.some((al) => al.basicAttack?.targetId === a.id) ? 1 : 0;
+        const bClaimed = allies.some((al) => al.basicAttack?.targetId === b.id) ? 1 : 0;
+        if (aClaimed !== bClaimed) return aClaimed - bClaimed;
+      }
       const aInRange = distance(hero.position, a.position) <= hero.stats.attackRange + a.radius + 1.0 ? 0 : 1;
       const bInRange = distance(hero.position, b.position) <= hero.stats.attackRange + b.radius + 1.0 ? 0 : 1;
       if (aInRange !== bInRange)
@@ -1318,15 +1355,16 @@ export class HeroBot {
     if (allAlliedMinions.length > 0) {
       const front = [...allAlliedMinions].sort((a, b) => this.team === 0 ? b.position.x - a.position.x : a.position.x - b.position.x)[0];
       if (front) {
+        const form = this.formationOffset(sim, hero);
         let behind = add(front.position, {
-          x: this.team === 0 ? -2.8 : 2.8,
-          z: clamp(-front.position.z * 0.15, -1.5, 1.5),
+          x: (this.team === 0 ? -2.8 : 2.8) + form.dx,
+          z: clamp(-front.position.z * 0.15 + form.dz, -3.2, 3.2),
         });
         const guardTower = this.nearestEnemyAttackingTower(sim, behind);
         if (guardTower &&
           distance(guardTower.position, behind) <= guardTower.attackRange + hero.radius + 0.6 &&
           this.alliedMinionsInTower(sim, guardTower).length <= 1) {
-          behind = this.towerStandoffPoint(guardTower, hero);
+          behind = this.towerStandoffPoint(guardTower, hero, sim);
         }
         this.pushValidMove(sim, hero, behind, commands);
         if (commands.length > 0)
@@ -1355,18 +1393,20 @@ export class HeroBot {
     const ownFront = this.frontOwnStructure(sim);
     const enemyAnchorX = nextStructure ? nextStructure.position.x : this.team === 0 ? 28 : -28;
     const ownAnchorX = ownFront ? ownFront.position.x : this.team === 0 ? -90 : 90;
+    const form = this.formationOffset(sim, hero);
     const midX = clamp((ownAnchorX + enemyAnchorX) * 0.5, -65, 65);
     let goal: Vec2 = {
-      x: this.team === 0 ? Math.min(midX, enemyAnchorX - 13) : Math.max(midX, enemyAnchorX + 13),
-      z: 0,
+      x: (this.team === 0 ? Math.min(midX, enemyAnchorX - 13) : Math.max(midX, enemyAnchorX + 13)) + form.dx,
+      z: form.dz,
     };
     const guardTower = nextStructure ? this.guardingEnemyTower(sim, nextStructure) : null;
     if (guardTower) {
-      const standoff = this.towerStandoffPoint(guardTower, hero);
+      const standoff = this.towerStandoffPoint(guardTower, hero, sim);
+      const rallyZ = sim.config.heroesPerTeam > 1 ? standoff.z : 0;
       goal =
         this.team === 0
-          ? { x: Math.min(goal.x, standoff.x), z: 0 }
-          : { x: Math.max(goal.x, standoff.x), z: 0 };
+          ? { x: Math.min(goal.x, standoff.x), z: rallyZ }
+          : { x: Math.max(goal.x, standoff.x), z: rallyZ };
     }
     return this.clampLaneWalkable(sim, goal);
   }
@@ -1467,10 +1507,22 @@ export class HeroBot {
     }
     return false;
   }
-  private towerStandoffPoint(tower: StructureEntity, hero: HeroEntity): Vec2 {
+  private alliedHeroes(sim: Simulation, self: HeroEntity, maxDist: number): HeroEntity[] {
+    return sim.state.entities.filter((e): e is HeroEntity => e.kind === 'hero' && e.alive && e.team === this.team && e.id !== self.id && distance(e.position, self.position) <= maxDist);
+  }
+  private formationOffset(sim: Simulation, hero: HeroEntity): { dx: number; dz: number } {
+    if (sim.config.heroesPerTeam <= 1) return { dx: 0, dz: 0 };
+    const forwardSign = this.team === 0 ? 1 : -1;
+    const dx = (hero.stats.attackRange < 3.5 ? 0.85 : -0.55) * forwardSign;
+    const slotMod = hero.slotIndex % 3;
+    const dz = slotMod === 0 ? 0 : slotMod === 1 ? (this.team === 0 ? -2.1 : 2.1) : (this.team === 0 ? 2.1 : -2.1);
+    return { dx, dz };
+  }
+  private towerStandoffPoint(tower: StructureEntity, hero: HeroEntity, sim?: Simulation): Vec2 {
     const homeDir = this.team === 0 ? -1 : 1;
     const safeOffset = tower.attackRange + hero.radius + 1.8;
-    return { x: tower.position.x + homeDir * safeOffset, z: clamp(hero.position.z * 0.5, -2.4, 2.4) };
+    const formZ = sim && sim.config.heroesPerTeam > 1 ? this.formationOffset(sim, hero).dz : clamp(hero.position.z * 0.5, -2.4, 2.4);
+    return { x: tower.position.x + homeDir * safeOffset, z: clamp(formZ, -2.8, 2.8) };
   }
   private computeRetreatGoal(sim: Simulation, hero: HeroEntity, towerThreat: TowerThreat): Vec2 {
     if (towerThreat.tower && this.enemyHeroes(sim, 11).length === 0) {
