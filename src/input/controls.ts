@@ -33,7 +33,9 @@ export function createControls(
   const onSkillBlocked=typeof combatTrialOrBlocked==='function'?combatTrialOrBlocked:onSkillBlockedArg;
   const abort=new AbortController();const options={signal:abort.signal};let mode:Mode=null;let enabled=true;let lastPointer:{button:number;aim:Aim;command:SimCommand|null}|null=null;
   let heldFocus:{code:string;key:string}|null=null;
-  let aimMessage:string|null=null,aimNoticeLive=false,blockedAimSlot:AbilitySlot|null=null,receiptCommand:SimCommand|null=null,bufferedCommand:SimCommand|null=null;
+  let aimMessage:string|null=null,receiptCommand:SimCommand|null=null,bufferedCommand:SimCommand|null=null;
+  let aimBlockedState:{slot:AbilitySlot;reason:SkillBlockedFeedbackReason}|null=null;
+  let selfBlockedState:{slot:AbilitySlot;reason:SkillBlockedFeedbackReason;message:string}|null=null;
   let wasCastingBeforeStep=false,wasAttackingBeforeStep=false,prevRejections=0;
 
   function findOwnedMessageElement():Element|null{
@@ -48,25 +50,45 @@ export function createControls(
     const all=scope.querySelectorAll('[data-message]');
     return all.length===1?all[0]!:null;
   }
-  function replaceOwnedText(nextText:string,expected:string){
-    if(say.length<2){
-      const live=findOwnedMessageElement();
-      if(live&&live.textContent!==expected)return;
-    }
-    say(nextText,expected);
+  function isLiveMessageReplaced(expected:string):boolean{
+    const live=findOwnedMessageElement();
+    return Boolean(live&&live.textContent!==expected);
   }
-  function withdrawText(expected:string){replaceOwnedText('',expected);}
-  function sayAim(text:string,live=false){aimMessage=text;aimNoticeLive=live;say(text);}
+  function withdrawText(expected:string){
+    if(say.length<2&&isLiveMessageReplaced(expected))return;
+    say('',expected);
+  }
+  function clearSelfBlocked(withdraw:boolean){
+    if(!selfBlockedState)return;
+    const stale=selfBlockedState.message;
+    selfBlockedState=null;
+    if(withdraw&&combatTrial)withdrawText(stale);
+  }
+  function sayDirect(text:string){selfBlockedState=null;say(text);}
+  function sayAim(text:string){selfBlockedState=null;aimMessage=text;say(text);}
+  function readyAimPrompt(keyLabel:string,ability:{name:string;targetType:string}):string{
+    return `${keyLabel} ${ability.name}: left-click ${ability.targetType==='enemyUnit'?'an enemy':'the ground'}; dashed lines show requested aim, not a guaranteed cast. Esc cancels.`;
+  }
+  function cooldownBlockedPrompt(keyLabel:string,abilityName:string,cooldownTicks:number):string{
+    const remaining=(cooldownTicks/catalog.rules.tickRate).toFixed(1);
+    return `${keyLabel} ${abilityName}: cooling down (${remaining}s)`;
+  }
+  function manaBlockedPrompt(keyLabel:string,abilityName:string,mana:number,manaCost:number):string{
+    const deficit=Math.max(1,Math.ceil(manaCost-mana));
+    return `${keyLabel} ${abilityName}: need ${deficit} more mana`;
+  }
   const keyIdentity=(key:string)=>key===' '||key==='Space'?'space':key.toLowerCase();
   function releaseFocus(){if(heldFocus){heldFocus=null;focusHold?.(false);}}
   function setMode(next:Mode){
     const endedAim=mode!==null&&next===null;
+    if(next?.kind!=='cast'||(aimBlockedState!==null&&aimBlockedState.slot!==next.slot)){
+      aimBlockedState=null;
+    }
     mode=next;world.setTargeting(next?.kind==='cast'?next.slot:null);
-    if(next?.kind!=='cast'||next.slot!==blockedAimSlot)blockedAimSlot=null;
     // A cancelled mode cannot still promise that the next click will cast/attack-move.
     if(endedAim&&aimMessage!==null){
-      const stale=aimMessage;aimMessage=null;aimNoticeLive=false;
-      withdrawText(stale);
+      const stale=aimMessage;aimMessage=null;
+      if(combatTrial)withdrawText(stale);
     }
   }
   function clearReceipt(){
@@ -86,37 +108,61 @@ export function createControls(
   function didAttackRelease(snapshot:Snapshot,hero:HeroSnapshot,targetId:number):boolean{
     return hero.targetId===targetId||snapshot.events.some(event=>event.type==='castStarted'&&event.action==='basicAttack'&&event.heroId===hero.id&&event.targetId===targetId);
   }
-  function syncAimState(snapshot:Snapshot,hero:HeroSnapshot){
+  function syncBlockedState(snapshot:Snapshot,hero:HeroSnapshot){
     // Input modes and submitted orders belong to the current life and match, not to a later respawn.
     if(!hero.alive||snapshot.status!=='running'){
+      clearSelfBlocked(true);
       if(mode!==null)setMode(null);
       if(combatTrial)clearReceipt();
-      return;
-    }
-    if(mode?.kind==='cast'&&aimNoticeLive&&aimMessage!==null){
-      const def=catalog.heroes[hero.definitionId];
-      const ability=def&&catalog.abilities[def.abilities[mode.slot]];
-      if(ability){
-        const keyLabel=bindings?.label(mode.slot)??mode.slot;
-        const cooldownTicks=hero.cooldowns[mode.slot];
-        let nextMessage:string;
-        if(cooldownTicks>0){
-          blockedAimSlot=mode.slot;
-          nextMessage=`${keyLabel} ${ability.name}: cooling down (${(cooldownTicks/catalog.rules.tickRate).toFixed(1)}s)`;
-        }else if(hero.mana<ability.manaCost){
-          blockedAimSlot=mode.slot;
-          const deficit=Math.max(1,Math.ceil(ability.manaCost-hero.mana));
-          nextMessage=`${keyLabel} ${ability.name}: need ${deficit} more mana`;
-        }else if(blockedAimSlot===mode.slot){
-          blockedAimSlot=null;
-          nextMessage=`${keyLabel} ${ability.name}: left-click ${ability.targetType==='enemyUnit'?'an enemy':'the ground'}; dashed lines show requested aim, not a guaranteed cast. Esc cancels.`;
-        }else{
-          return;
+    }else{
+      const definition=catalog.heroes[hero.definitionId];
+      if(mode?.kind==='cast'){
+        const ability=definition&&catalog.abilities[definition.abilities[mode.slot]];
+        if(ability){
+          const keyLabel=bindings?.label(mode.slot)??mode.slot;
+          const cooldownTicks=hero.cooldowns[mode.slot];
+          if(cooldownTicks>0){
+            aimBlockedState={slot:mode.slot,reason:'cooldown'};
+            const nextText=cooldownBlockedPrompt(keyLabel,ability.name,cooldownTicks);
+            if(aimMessage!==nextText)sayAim(nextText);
+          }else if(hero.mana<ability.manaCost){
+            aimBlockedState={slot:mode.slot,reason:'mana'};
+            const nextText=manaBlockedPrompt(keyLabel,ability.name,hero.mana,ability.manaCost);
+            if(aimMessage!==nextText)sayAim(nextText);
+          }else if(aimBlockedState!==null){
+            aimBlockedState=null;
+            sayAim(readyAimPrompt(keyLabel,ability));
+          }
         }
-        if(nextMessage!==aimMessage){
-          const prev=aimMessage;
-          aimMessage=nextMessage;
-          replaceOwnedText(nextMessage,prev);
+      }else if(selfBlockedState!==null){
+        if(isLiveMessageReplaced(selfBlockedState.message)){
+          selfBlockedState=null;
+        }else{
+          const blockedSlot=selfBlockedState.slot;
+          const ability=definition&&catalog.abilities[definition.abilities[blockedSlot]];
+          if(!ability){
+            clearSelfBlocked(true);
+          }else{
+            const keyLabel=bindings?.label(blockedSlot)??blockedSlot;
+            const cooldownTicks=hero.cooldowns[blockedSlot];
+            if(cooldownTicks>0){
+              const nextText=cooldownBlockedPrompt(keyLabel,ability.name,cooldownTicks);
+              if(nextText!==selfBlockedState.message){
+                const prev=selfBlockedState.message;
+                selfBlockedState={slot:blockedSlot,reason:'cooldown',message:nextText};
+                if(say.length<2&&isLiveMessageReplaced(prev)){/* externally replaced */}else say(nextText,prev);
+              }
+            }else if(hero.mana<ability.manaCost){
+              const nextText=manaBlockedPrompt(keyLabel,ability.name,hero.mana,ability.manaCost);
+              if(nextText!==selfBlockedState.message){
+                const prev=selfBlockedState.message;
+                selfBlockedState={slot:blockedSlot,reason:'mana',message:nextText};
+                if(say.length<2&&isLiveMessageReplaced(prev)){/* externally replaced */}else say(nextText,prev);
+              }
+            }else{
+              clearSelfBlocked(true);
+            }
+          }
         }
       }
     }
@@ -125,7 +171,7 @@ export function createControls(
     if(abort.signal.aborted)return;
     const {snapshot,hero}=current();
     if(!combatTrial){
-      syncAimState(snapshot,hero);
+      syncBlockedState(snapshot,hero);
       wasCastingBeforeStep=!hero.stunned&&hero.alive&&hero.castSlot!==null;
       wasAttackingBeforeStep=!hero.stunned&&hero.alive&&hero.basicAttack!==undefined;
       prevRejections=snapshot.diagnostics.commandRejections;
@@ -219,29 +265,45 @@ export function createControls(
       }
     }
 
-    syncAimState(snapshot,hero);
+    syncBlockedState(snapshot,hero);
     wasCastingBeforeStep=!hero.stunned&&hero.alive&&hero.castSlot!==null;
     wasAttackingBeforeStep=!hero.stunned&&hero.alive&&hero.basicAttack!==undefined;
     prevRejections=snapshot.diagnostics.commandRejections;
   }
-  function release(){releaseFocus();setMode(null);lastPointer=null;bindings?.cancelCapture();}
+  function release(){releaseFocus();clearSelfBlocked(true);setMode(null);lastPointer=null;bindings?.cancelCapture();}
   function skill(slot:AbilitySlot){
     if(!enabled)return;
     const {snapshot,hero}=current();const definition=catalog.heroes[hero.definitionId];const ability=definition&&catalog.abilities[definition.abilities[slot]];
-    if(!ability||!hero.alive||snapshot.status!=='running'){setMode(null);return;}
+    if(!ability||!hero.alive||snapshot.status!=='running'){clearSelfBlocked(true);setMode(null);return;}
     const keyLabel=bindings?.label(slot)??slot;
     const cooldownTicks=hero.cooldowns[slot];
     if(cooldownTicks>0){
-      const remaining=(cooldownTicks/catalog.rules.tickRate).toFixed(1);
-      if(ability.targetType==='self'){setMode(null);say(`${keyLabel} ${ability.name}: cooling down (${remaining}s)`);}
-      else{blockedAimSlot=slot;setMode({kind:'cast',slot});sayAim(`${keyLabel} ${ability.name}: cooling down (${remaining}s)`,true);}
+      const msg=cooldownBlockedPrompt(keyLabel,ability.name,cooldownTicks);
+      if(ability.targetType==='self'){
+        setMode(null);
+        selfBlockedState={slot,reason:'cooldown',message:msg};
+        say(msg);
+      }else{
+        selfBlockedState=null;
+        setMode({kind:'cast',slot});
+        aimBlockedState={slot,reason:'cooldown'};
+        sayAim(msg);
+      }
       onSkillBlocked?.('cooldown',slot);
       return;
     }
     if(hero.mana<ability.manaCost){
-      const deficit=Math.max(1,Math.ceil(ability.manaCost-hero.mana));
-      if(ability.targetType==='self'){setMode(null);say(`${keyLabel} ${ability.name}: need ${deficit} more mana`);}
-      else{blockedAimSlot=slot;setMode({kind:'cast',slot});sayAim(`${keyLabel} ${ability.name}: need ${deficit} more mana`,true);}
+      const msg=manaBlockedPrompt(keyLabel,ability.name,hero.mana,ability.manaCost);
+      if(ability.targetType==='self'){
+        setMode(null);
+        selfBlockedState={slot,reason:'mana',message:msg};
+        say(msg);
+      }else{
+        selfBlockedState=null;
+        setMode({kind:'cast',slot});
+        aimBlockedState={slot,reason:'mana'};
+        sayAim(msg);
+      }
       onSkillBlocked?.('mana',slot);
       return;
     }
@@ -251,10 +313,13 @@ export function createControls(
         const queued=enqueue(command);
         if(combatTrial&&queued===false)return;
       }
+      clearSelfBlocked(true);
       setMode(null);
     }else{
+      selfBlockedState=null;
       setMode({kind:'cast',slot});
-      sayAim(`${keyLabel} ${ability.name}: left-click ${ability.targetType==='enemyUnit'?'an enemy':'the ground'}; dashed lines show requested aim, not a guaranteed cast. Esc cancels.`,true);
+      aimBlockedState=null;
+      sayAim(readyAimPrompt(keyLabel,ability));
     }
   }
   world.canvas.addEventListener('contextmenu',event=>event.preventDefault(),options);
@@ -263,7 +328,7 @@ export function createControls(
   world.canvas.addEventListener('pointerdown',event=>{
     if(!enabled)return;
     if(event.button!==0&&event.button!==2)return;event.preventDefault();world.canvas.focus();world.setPointer(event.clientX,event.clientY);
-    const {snapshot,hero}=current();if(!hero.alive||snapshot.status!=='running'){setMode(null);return;}
+    const {snapshot,hero}=current();if(!hero.alive||snapshot.status!=='running'){clearSelfBlocked(true);setMode(null);return;}
     const aim=world.aim();let command:SimCommand|null=null;
     if(event.button===2){setMode(null);command=commandForRightClick(hero,aim,snapshot);}
     else if(mode?.kind==='cast')command=commandForCast(hero,mode.slot,aim,snapshot,catalog);
@@ -275,9 +340,9 @@ export function createControls(
       wasCastingBeforeStep=!hero.stunned&&hero.alive&&hero.castSlot!==null;
       wasAttackingBeforeStep=!hero.stunned&&hero.alive&&hero.basicAttack!==undefined;
       prevRejections=snapshot.diagnostics.commandRejections;
-      aimMessage=null;setMode(null);say('Command queued.');receiptCommand=command;
+      aimMessage=null;setMode(null);sayDirect('Command queued.');receiptCommand=command;
     }else if(event.button===2){
-      say('No valid attack or movement target here.');
+      sayDirect('No valid attack or movement target here.');
     }else if(mode){
       sayAim('No valid target here. Aim again or press Esc.');
     }
@@ -289,12 +354,12 @@ export function createControls(
     else if(action==='attackMove'){
       event.preventDefault();
       const {snapshot,hero}=current();
-      if(!hero.alive||snapshot.status!=='running'){setMode(null);return;}
+      if(!hero.alive||snapshot.status!=='running'){clearSelfBlocked(true);setMode(null);return;}
       setMode({kind:'attackMove'});sayAim('Attack-move: left-click a destination; Esc cancels.');
     }else if(action==='stop'){
       event.preventDefault();setMode(null);enqueue({type:'stop',heroId:current().hero.id});
     }else if(event.key==='Escape'){
-      aimMessage=null;setMode(null);say('Aim cancelled.');
+      aimMessage=null;setMode(null);sayDirect('Aim cancelled.');
     }else if(action==='focusCamera'){
       event.preventDefault();
       if(focusHold){
@@ -312,7 +377,7 @@ export function createControls(
     },options);
     document.addEventListener('focusin',event=>{
       if(isInputElement(event.target)){
-        releaseFocus();setMode(null);world.leavePointer();
+        releaseFocus();clearSelfBlocked(true);setMode(null);world.leavePointer();
       }
     },options);
   }
