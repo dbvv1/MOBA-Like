@@ -7,6 +7,9 @@ type BurstKind='hit'|'heavyHit'|'shield'|'windup'|'takedown'|'streak'|'line'|'or
 interface Burst {
   kind:BurstKind;
   object:THREE.Object3D;
+  backdrop?:THREE.Mesh;
+  backdropMaterial?:THREE.MeshBasicMaterial;
+  maxBackdropOpacity?:number;
   outer?:THREE.Mesh;
   inner?:THREE.Mesh;
   material:THREE.MeshBasicMaterial|THREE.LineBasicMaterial;
@@ -96,6 +99,12 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
 
   function releaseBurst(burst:Burst){
     root.remove(burst.object);
+    if(burst.backdropMaterial){
+      burst.backdropMaterial.map=null;
+      burst.backdropMaterial.depthTest=true;
+      if(meshPool.length<MAX_MATERIAL_POOL)meshPool.push(burst.backdropMaterial);
+      else burst.backdropMaterial.dispose();
+    }
     if(burst.isLineMaterial){
       const mat=burst.material as THREE.LineBasicMaterial;
       if(linePool.length<MAX_MATERIAL_POOL)linePool.push(mat);
@@ -121,12 +130,20 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
     if(!Number.isFinite(point.x)||!Number.isFinite(point.z))return;
     const isAttackMove=kind==='attackMove';
     const color=isAttackMove?0xff8460:0x7ef5d4;
+    const backdropColor=isAttackMove?0x240c06:0x07211c;
     const maxOpacity=.92;
+    const maxBackdropOpacity=.74;
     const material=acquireMeshMaterial(color,maxOpacity);
     material.depthTest=false;
+    const backdropMaterial=acquireMeshMaterial(backdropColor,maxBackdropOpacity);
+    backdropMaterial.depthTest=false;
     const group=new THREE.Group();
     group.name=isAttackMove?'order-attack-move-ripple':'order-move-ripple';
     group.position.set(point.x,.07,point.z);
+    const backdrop=new THREE.Mesh(heavyGeometry,backdropMaterial);
+    backdrop.name='order-ripple-backdrop';
+    backdrop.rotation.x=-Math.PI/2;
+    backdrop.renderOrder=13;
     const outer=new THREE.Mesh(windupGeometry,material);
     outer.name='order-ripple-outer';
     outer.rotation.x=-Math.PI/2;
@@ -136,11 +153,12 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
     inner.rotation.x=-Math.PI/2;
     inner.renderOrder=15;
     const baseScale=isAttackMove?1.04:.98;
+    backdrop.scale.setScalar(baseScale*1.24);
     outer.scale.setScalar(baseScale*1.18);
     inner.scale.setScalar(baseScale*.24);
-    group.add(outer,inner);
+    group.add(backdrop,outer,inner);
     root.add(group);
-    pushBurst({kind:'orderRipple',object:group,outer,inner,material,isLineMaterial:false,age:0,drawn:false,duration:.34,maxOpacity,baseScale});
+    pushBurst({kind:'orderRipple',object:group,backdrop,backdropMaterial,maxBackdropOpacity,outer,inner,material,isLineMaterial:false,age:0,drawn:false,duration:.34,maxOpacity,baseScale});
   }
 
   function sync(snapshot:Snapshot){
@@ -266,12 +284,16 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
         }
         const progress=b.age/b.duration;
         b.material.opacity=b.maxOpacity*(1-progress);
+        if(b.backdropMaterial&&b.maxBackdropOpacity!==undefined){
+          b.backdropMaterial.opacity=b.maxBackdropOpacity*(1-progress);
+        }
         if(b.kind==='windup'){
           b.object.scale.setScalar(b.baseScale*(1.16-.44*progress));
         }else if(b.kind==='takedown'){
           b.outer?.scale.setScalar(b.baseScale*(.72+.78*progress));
           b.inner?.scale.setScalar(b.baseScale*(.4+.48*progress));
         }else if(b.kind==='orderRipple'){
+          b.backdrop?.scale.setScalar(b.baseScale*(1.24-.58*progress));
           b.outer?.scale.setScalar(b.baseScale*(1.18-.58*progress));
           b.inner?.scale.setScalar(b.baseScale*(.24+.58*progress));
         }else if(b.kind==='hit'||b.kind==='heavyHit'||b.kind==='shield'){
@@ -290,6 +312,7 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
     dispose(){
       for(let i=0;i<bursts.length;i++){
         root.remove(bursts[i]!.object);
+        bursts[i]!.backdropMaterial?.dispose();
         bursts[i]!.material.dispose();
       }
       bursts.length=0;

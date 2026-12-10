@@ -3,6 +3,10 @@ import type {AbilityDefinition,AbilitySlot,ContentCatalog} from '../content/type
 import type {HeroSnapshot,Snapshot} from '../sim/types.js';
 
 interface BarEntry {
+  entityId:number;
+  priorityRank:number;
+  halfWidthWorld:number;
+  stackThicknessWorld:number;
   group:THREE.Group;
   bezel:THREE.Mesh|null;
   frame:THREE.Mesh|null;
@@ -33,6 +37,9 @@ const HERO_HP_TICK_STEP=250;
 const STRUCTURE_HP_TICK_STEP=500;
 const GHOST_HOLD_SECONDS=.16;
 const GHOST_DECAY_RATE=8.5;
+const MAX_DEOVERLAP_WORLD_LIFT=1.85;
+const DEOVERLAP_VERTICAL_PAD_NDC=.011;
+const DEOVERLAP_HORIZONTAL_FACTOR=.94;
 
 function findHero(heroes:readonly HeroSnapshot[],id:number|undefined):HeroSnapshot|undefined{
   if(id===undefined)return undefined;
@@ -128,6 +135,39 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
   const bars=new Map<number,BarEntry>();
   const seen=new Set<number>();
 
+  // Zero-GC screen-space vertical de-overlapping scratch buffers.
+  const activeOrder:BarEntry[]=[];
+  let projCap=64;
+  let projNdcX=new Float64Array(projCap);
+  let projNdcY=new Float64Array(projCap);
+  let projBaseNdcY=new Float64Array(projCap);
+  let projHalfW=new Float64Array(projCap);
+  let projHalfH=new Float64Array(projCap);
+  let projNdcPerWorldY=new Float64Array(projCap);
+  let projClipW=new Float64Array(projCap);
+  let projSorted=new Int32Array(projCap);
+
+  function ensureProjectionCapacity(required:number){
+    if(required<=projCap)return;
+    while(projCap<required)projCap*=2;
+    projNdcX=new Float64Array(projCap);
+    projNdcY=new Float64Array(projCap);
+    projBaseNdcY=new Float64Array(projCap);
+    projHalfW=new Float64Array(projCap);
+    projHalfH=new Float64Array(projCap);
+    projNdcPerWorldY=new Float64Array(projCap);
+    projClipW=new Float64Array(projCap);
+    projSorted=new Int32Array(projCap);
+  }
+
+  function precedes(aIdx:number,bIdx:number):boolean{
+    const a=activeOrder[aIdx]!,b=activeOrder[bIdx]!;
+    if(a.priorityRank!==b.priorityRank)return a.priorityRank>b.priorityRank;
+    const dw=projClipW[aIdx]!-projClipW[bIdx]!;
+    if(Math.abs(dw)>1e-4)return dw<0;
+    return a.entityId<b.entityId;
+  }
+
   function sync(snapshot:Snapshot,root:THREE.Object3D,playerId?:number){
     seen.clear();
     const player=findHero(snapshot.heroes,playerId);
@@ -147,6 +187,7 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
       seen.add(entity.id);
       let bar=bars.get(entity.id);
       const isPlayer=entity.id===playerId;
+      const priorityRank=isPlayer?3:isHero?2:isStructure?1:0;
       const width=isHero?2.12:entity.kind==='minion'?.9:1.78;
       const inner=isHero?2.03:width-.07;
       const thickness=isHero?.25:entity.kind==='minion'?.105:.18;
@@ -179,11 +220,10 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
         let ghostFill:THREE.Mesh|null=null;
         let shieldFill:THREE.Mesh|null=null;
         let ticks:THREE.Group|null=null;
-        let manaBack:THREE.Mesh|null;
-        let manaFill:THREE.Mesh|null;
-        let windupBack:THREE.Mesh|null;
-        let windupFill:THREE.Mesh|null;
-        manaBack=null;manaFill=null;windupBack=null;windupFill=null;
+        let manaBack:THREE.Mesh|null=null;
+        let manaFill:THREE.Mesh|null=null;
+        let windupBack:THREE.Mesh|null=null;
+        let windupFill:THREE.Mesh|null=null;
 
         if(hasGhost){
           ghostFill=new THREE.Mesh(geometry,entity.team===0?allyGhostMaterial:enemyGhostMaterial);
@@ -236,6 +276,10 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
 
         scene.add(group);
         bar={
+          entityId:entity.id,
+          priorityRank,
+          halfWidthWorld:(isHero?2.24:isStructure?width+.11:width)*.5,
+          stackThicknessWorld:isStructure?thickness+.075:thickness,
           group,bezel,frame,back,ghostFill,fill,shieldFill,ticks,manaBack,manaFill,windupBack,windupFill,
           anchor,height,target,castSlot:null,castId:-1,castStartTick:snapshot.tick,
           lastRatio:ratio,ghostRatio:ratio,ghostHoldUntil:now,lastTimeSeconds:now,
@@ -243,6 +287,10 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
         bars.set(entity.id,bar);
       }
 
+      bar.entityId=entity.id;
+      bar.priorityRank=priorityRank;
+      bar.halfWidthWorld=(isHero?2.24:isStructure?width+.11:width)*.5;
+      bar.stackThicknessWorld=isStructure?thickness+.075:thickness;
       bar.anchor=anchor;
       bar.height=height;
       bar.fill.material=isPlayer?playerFillMaterial:isHero?(entity.team===0?allyUnitFillMaterial:enemyHeroFillMaterial):(entity.team===0?allyUnitFillMaterial:enemyUnitFillMaterial);
@@ -334,6 +382,7 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
         const stackBottom=showMana?manaY-.041:-thickness/2;
         const stackHeight=stackTop-stackBottom;
         const stackCenterY=(stackTop+stackBottom)*.5;
+        bar.stackThicknessWorld=stackHeight+.09;
 
         if(bar.bezel){
           bar.bezel.visible=true;
@@ -412,6 +461,7 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
   return {
     sync,
     draw(camera:THREE.Camera){
+      activeOrder.length=0;
       for(const bar of bars.values()){
         let visible=true;
         for(let object:THREE.Object3D|null=bar.anchor;object;object=object.parent){
@@ -421,12 +471,92 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
         bar.anchor.getWorldPosition(bar.group.position);
         bar.group.position.y+=bar.height;
         bar.group.quaternion.copy(camera.quaternion);
+        if(visible)activeOrder.push(bar);
+      }
+
+      const total=activeOrder.length;
+      if(total<2)return;
+      ensureProjectionCapacity(total);
+
+      const vi=camera.matrixWorldInverse.elements;
+      const pr=camera.projectionMatrix.elements;
+      const dyClip=pr[1]!*vi[4]!+pr[5]!*vi[5]!+pr[9]!*vi[6]!+pr[13]!*vi[7]!;
+      const dwClip=pr[3]!*vi[4]!+pr[7]!*vi[5]!+pr[11]!*vi[6]!+pr[15]!*vi[7]!;
+      let validCount=0;
+
+      for(let i=0;i<total;i++){
+        const bar=activeOrder[i]!;
+        const px=bar.group.position.x,py=bar.group.position.y,pz=bar.group.position.z;
+        const cx=vi[0]!*px+vi[4]!*py+vi[8]!*pz+vi[12]!;
+        const cy=vi[1]!*px+vi[5]!*py+vi[9]!*pz+vi[13]!;
+        const cz=vi[2]!*px+vi[6]!*py+vi[10]!*pz+vi[14]!;
+        const cw=vi[3]!*px+vi[7]!*py+vi[11]!*pz+vi[15]!;
+        const clipW=pr[3]!*cx+pr[7]!*cy+pr[11]!*cz+pr[15]!*cw;
+        if(!(clipW>.25)||!Number.isFinite(clipW))continue;
+        const clipX=pr[0]!*cx+pr[4]!*cy+pr[8]!*cz+pr[12]!*cw;
+        const clipY=pr[1]!*cx+pr[5]!*cy+pr[9]!*cz+pr[13]!*cw;
+        const nx=clipX/clipW,ny=clipY/clipW;
+        if(nx<-1.25||nx>1.25||ny<-1.25||ny>1.25)continue;
+        const w1=clipW+dwClip;
+        const ndcPerY=w1>.25?((clipY+dyClip)/w1)-ny:0;
+        if(!(ndcPerY>1e-4))continue;
+
+        projNdcX[i]=nx;
+        projNdcY[i]=ny;
+        projBaseNdcY[i]=ny;
+        projClipW[i]=clipW;
+        projNdcPerWorldY[i]=ndcPerY;
+        projHalfW[i]=Math.abs(pr[0]!*bar.halfWidthWorld/clipW);
+        projHalfH[i]=Math.abs(pr[5]!*(bar.stackThicknessWorld*.5)/clipW);
+
+        // Zero-closure insertion sort by priorityRank desc -> clipW asc -> entityId asc.
+        let ins=validCount;
+        while(ins>0&&precedes(i,projSorted[ins-1]!)){
+          projSorted[ins]=projSorted[ins-1]!;
+          ins--;
+        }
+        projSorted[ins]=i;
+        validCount++;
+      }
+
+      if(validCount<2)return;
+
+      for(let s=1;s<validCount;s++){
+        const idx=projSorted[s]!;
+        const bar=activeOrder[idx]!;
+        if(bar.priorityRank>=3)continue;
+        let curY=projBaseNdcY[idx]!;
+        const maxY=curY+MAX_DEOVERLAP_WORLD_LIFT*projNdcPerWorldY[idx]!;
+        for(let pass=0;pass<2;pass++){
+          let bumped=false;
+          for(let p=0;p<s;p++){
+            const prev=projSorted[p]!;
+            const dx=Math.abs(projNdcX[idx]!-projNdcX[prev]!);
+            const minX=(projHalfW[idx]!+projHalfW[prev]!)*DEOVERLAP_HORIZONTAL_FACTOR;
+            if(dx>=minX)continue;
+            const minY=projHalfH[idx]!+projHalfH[prev]!+DEOVERLAP_VERTICAL_PAD_NDC;
+            if(Math.abs(curY-projNdcY[prev]!)<minY){
+              const candidateY=Math.min(maxY,projNdcY[prev]!+minY);
+              if(candidateY>curY+1e-6){
+                curY=candidateY;
+                bumped=true;
+              }
+            }
+          }
+          if(!bumped)break;
+        }
+        projNdcY[idx]=curY;
+        const deltaNdcY=curY-projBaseNdcY[idx]!;
+        if(deltaNdcY>1e-6){
+          bar.group.position.y+=deltaNdcY/projNdcPerWorldY[idx]!;
+        }
       }
     },
     dispose(){
       for(const bar of bars.values())scene.remove(bar.group);
       bars.clear();
       seen.clear();
+      activeOrder.length=0;
       geometry.dispose();
       for(const material of allMaterials)material.dispose();
     },
