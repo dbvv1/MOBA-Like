@@ -1,5 +1,6 @@
 import {bindQuietGround,groundHeightAt,type QuietTextures,ROAD_SURFACE_Y,roadDistance,roadShoulderWidth,SHOULDER_FALLOFF,shoulderBankHeight,walkableRamp,WALKABLE_HALF_DEPTH} from './quiet-family.js';
 import {surfaceMaterial,type LightingStyle} from './lighting-style.js';
+import {derivePbrMapsFromAlbedo} from './aaa-atmosphere.js';
 import * as THREE from 'three';
 import layout from '../../asset-pipeline/terrain-composition/source/layout.json';
 
@@ -99,6 +100,22 @@ function createForestLaneTerrain(textures:TerrainTextures,lighting:LightingStyle
     const geometry=geometryFor(vertices,period);
     const material=surfaceMaterial(lighting,{map:texture,color:0xffffff});
     if(quiet)bindQuietGround(material,quiet);
+    if(material instanceof THREE.MeshStandardMaterial){
+      const isRoad=name==='ContinuousRoadAndClearings';
+      const pbr=derivePbrMapsFromAlbedo(texture,{
+        normalStrength:isRoad?1.75:1.45,
+        minRough:isRoad?0.76:0.82,
+        maxRough:isRoad?0.95:0.98,
+      });
+      if(pbr){
+        material.normalMap=pbr.normalMap;
+        material.normalScale.set(0.72,0.72);
+        material.roughnessMap=pbr.roughnessMap;
+        material.roughness=0.94;
+        material.needsUpdate=true;
+        extras.push(pbr);
+      }
+    }
     const mesh=new THREE.Mesh(geometry,material);mesh.name=name;mesh.receiveShadow=true;mesh.raycast=()=>{};root.add(mesh);geometries.push(geometry);materials.push(material);
     return mesh;
   }

@@ -194,6 +194,11 @@ try {
   report.initialMatchFinalTick=await page.evaluate(()=>window.mobaClient.snapshot().tick);
   // Next-match selection must not mutate a live hero; exercise real DOM, controls and restart.
   stage='hero-selection';
+  const openMatchSetup=async()=>{
+    const drawer=page.locator('#match-setup-drawer');
+    if(await drawer.count()>0)await drawer.evaluate(node=>{node.open=true;});
+  };
+  await openMatchSetup();
   await page.locator('#hero-select').selectOption('morrow');
   assert.equal(await page.evaluate(()=>window.mobaClient.snapshot().heroes.find(h=>h.team===0).definitionId),'veyra');
   await page.locator('#restart').click();
@@ -226,6 +231,7 @@ try {
   await page.waitForFunction(()=>{const h=window.mobaClient?.snapshot().heroes.find(h=>h.team===0);return window.mobaClient?.state().ready&&h?.definitionId==='morrow'&&h.mana===h.maxMana&&Object.values(h.cooldowns).every(x=>x===0);});
   assertSmokeEntry(await page.evaluate(()=>window.mobaClient.state()),entry,page.url());
   assert.equal(await page.locator('#hero-select').inputValue(),'morrow');
+  await openMatchSetup();
   await page.locator('#hero-select').selectOption('veyra');await page.locator('#restart').click();
   await page.waitForFunction(()=>window.mobaClient?.state().ready&&window.mobaClient.snapshot().heroes.find(h=>h.team===0)?.definitionId==='veyra');
   assertSmokeEntry(await page.evaluate(()=>window.mobaClient.state()),entry,page.url());

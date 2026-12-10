@@ -26,6 +26,13 @@ import {controlsHelp,createKeyboardSettings} from './ui/keyboard-settings.js';
 
 function element<T extends HTMLElement>(id:string):T {const result=document.getElementById(id);if(!result)throw new Error(`Missing ${id}`);return result as T;}
 const stage=element<HTMLElement>('stage'),notice=element<HTMLElement>('notice'),hudRoot=element<HTMLElement>('hud'),restart=element<HTMLButtonElement>('restart');
+const setupDrawer=document.getElementById('match-setup-drawer') as HTMLDetailsElement|null;
+if(setupDrawer){
+  setupDrawer.addEventListener('keydown',event=>{
+    if(event.key==='Escape'){setupDrawer.open=false;event.stopPropagation();return;}
+    event.stopPropagation();
+  });
+}
 const diagnostic=document.getElementById('debug-state');
 const showDiagnostic=(value:unknown)=>{if(diagnostic)diagnostic.textContent=JSON.stringify(value,null,2);};
 const contentVersion=new URLSearchParams(location.search).get('commands')==='buffer-v1'?12:11;
@@ -38,7 +45,7 @@ const refreshHelp=()=>{help.textContent=controlsHelp(bindings,activeCameraPolicy
 let cleanup:()=>void=()=>{};let saveBeforeLeave:()=>void=()=>{};let booting=false;let bootGeneration=0;let soundEnabled=true;
 restart.textContent='New match';restart.title='Start a new match and replace the local checkpoint';
 async function boot(mode:'prompt'|'new'='prompt'){
-  if(booting)return;notice.setAttribute('data-recovery','false');booting=true;restart.disabled=true;settingsTrigger.disabled=true;heroSelection.setBusy(true);const release=cleanup;cleanup=()=>{};release();showDiagnostic({ready:false,phase:'loading'});Reflect.deleteProperty(window,'mobaClient');notice.hidden=false;notice.textContent='Loading simulation and Three.js assets…';
+  if(booting)return;if(mode==='new'&&setupDrawer)setupDrawer.open=false;notice.setAttribute('data-recovery','false');booting=true;restart.disabled=true;settingsTrigger.disabled=true;heroSelection.setBusy(true);const release=cleanup;cleanup=()=>{};release();showDiagnostic({ready:false,phase:'loading'});Reflect.deleteProperty(window,'mobaClient');notice.hidden=false;notice.textContent='Loading simulation and Three.js assets…';
   const generation=++bootGeneration,abort=new AbortController();
   const current=()=>{if(abort.signal.aborted||generation!==bootGeneration)throw new DOMException('Match loading cancelled.','AbortError');};
   const lifetime=createLifetime();const dispose=()=>{abort.abort();const errors=lifetime.dispose();if(errors.length)console.warn('Client cleanup failed',errors);};cleanup=dispose;

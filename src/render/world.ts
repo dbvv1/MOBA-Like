@@ -6,6 +6,7 @@ import {applyQuietBuildings} from './quiet-buildings.js';
 import {loadQuietFamily,inspectMaterialFamily,type QuietTextures,type MaterialFamily} from './quiet-family.js';
 import {createLightingPost} from './lighting-post.js';
 import {createCrystalBloomPost} from './selective-bloom.js';
+import {applyEnvironmentIblToRoot,applyHeroRimLight,createForestEnvironmentIbl} from './aaa-atmosphere.js';
 import {type SceneDressing} from './scene-dressing.js';
 import {loadTerrainTextures,type OwnedTerrainTextures} from './terrain-textures.js';
 import {addEnvironmentLighting,lightingState,type LightingStyle} from './lighting-style.js';
@@ -74,6 +75,7 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
   const trauma=typeof createCameraTrauma==='function'?createCameraTrauma():null,traumaOffset={x:0,z:0};
   const reducedMotion=()=>typeof window!=='undefined'&&typeof window.matchMedia==='function'&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   addEnvironmentLighting(scene,lighting,forestLane);
+  const envIbl=forestLane?own(createForestEnvironmentIbl(renderer)):undefined;
   // The reviewed sun follows the focus from the south-east. The forest lane brings it
   // from the north-west, so projected tree shadows run diagonally across the shoulders
   // instead of forming a horizontal fence over the lane.
@@ -99,6 +101,18 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
   terrainTextures=quiet??own(await loadTerrainTextures(signal));alive();
   statusTexture=own(await new THREE.TextureLoader().loadAsync(new URL('../../asset-pipeline/icons/exported/bright/control.svg',import.meta.url).href));alive();
   statusTexture.colorSpace=THREE.SRGBColorSpace;
+  if(forestLane){
+    if(assets.models['hero-teal']?.scene)applyHeroRimLight(assets.models['hero-teal'].scene,0x7ceeff,0.34);
+    if(assets.models['veyra-teal']?.scene)applyHeroRimLight(assets.models['veyra-teal'].scene,0x7ceeff,0.34);
+    if(assets.models['hero-rust']?.scene)applyHeroRimLight(assets.models['hero-rust'].scene,0xff9c6e,0.34);
+    if(assets.models['veyra-rust']?.scene)applyHeroRimLight(assets.models['veyra-rust'].scene,0xff9c6e,0.34);
+    if(envIbl){
+      for(const key of ['hero-teal','veyra-teal','hero-rust','veyra-rust','tower-teal','tower-rust','barracks-teal','barracks-rust','base-teal','base-rust'] as const){
+        const rootObj=assets.models[key]?.scene;
+        if(rootObj)applyEnvironmentIblToRoot(rootObj,envIbl.texture,0.32);
+      }
+    }
+  }
   view=own(createPresentation({catalog,assets:{blue:assets.models['hero-teal']!,amber:assets.models['hero-rust']!,byDefinition:{veyra:{blue:assets.models['veyra-teal']!,amber:assets.models['veyra-rust']!,motionOptions:{recoilLayer:'torso-additive',firstDrawRelease:.1}}}},heroesOnly:true}));
   const loadedAssets=assets, presentation=view;
   const battlefield=own(createBattlefield(catalog,loadedAssets,lighting,terrainTextures,quiet,forestLane));const actors=new THREE.Group();actors.userData['renderRole']='world';actors.add(presentation.root,battlefield.root);
