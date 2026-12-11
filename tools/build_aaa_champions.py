@@ -72,8 +72,8 @@ def _clamp_u8(v: float) -> int:
 
 
 def _build_team_trim_atlas(team: str) -> tuple[bytes, bytes, bytes, bytes]:
-    """Builds 192x192 entropy-friendly lossless (baseColor_png, normal_png, orm_png, emissive_png) from Nano Banana PBR maps."""
-    size = 192
+    """Builds 128x128 entropy-friendly lossless (baseColor_png, normal_png, orm_png, emissive_png) from Nano Banana PBR maps."""
+    size = 128
     stone_bc = Image.open(PBR_DIR / "stone_slabs_basecolor.webp").convert("RGB").resize((size, size), Image.Resampling.BILINEAR)
     stone_nm = Image.open(PBR_DIR / "stone_slabs_normal.webp").convert("RGB").resize((size, size), Image.Resampling.BILINEAR)
     basalt_bc = Image.open(PBR_DIR / "cracked_basalt_basecolor.webp").convert("RGB").resize((size, size), Image.Resampling.BILINEAR)
@@ -1269,7 +1269,7 @@ def main() -> int:
                 raw_path = tmp_dir / f"{hero_id}-{team}-raw.glb"
                 out_path = OUT_DIR / f"{hero_id}-{team}.glb"
                 raw_path.write_bytes(raw_bytes)
-                q_stats = gate.quantize_pack_glb(raw_path, out_path)
+                q_stats = gate.quantize_pack_glb(raw_path, out_path, meshopt_compress=True)
                 audit = gate.audit_dynamic_glb(out_path, profile="character", allow_custom_rig=True)
                 if not audit["ok"]:
                     raise RuntimeError(f"Champion GLB failed AAA dynamic audit {out_path.name}: {audit}")

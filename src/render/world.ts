@@ -8,6 +8,7 @@ import {createLightingPost} from './lighting-post.js';
 import {createCrystalBloomPost} from './selective-bloom.js';
 import {applyEnvironmentIblToRoot,applyHeroRimLight,createForestEnvironmentIbl,createTwilightCanyonMist} from './aaa-atmosphere.js';
 import {loadAaaChampions,type AaaChampionsPack} from './aaa-champions.js';
+import {loadAaaMinions,type AaaMinionsPack} from './aaa-minions.js';
 import {preloadCc0NatureMeshes} from './cc0-nature-meshes.js';
 import {applyNanoBananaSurfacePbr,loadNanoBananaEnvironmentPack,type NanoBananaEnvironmentPack} from './nano-banana-pbr.js';
 import {type SceneDressing} from './scene-dressing.js';
@@ -116,12 +117,17 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
   statusTexture=own(await new THREE.TextureLoader().loadAsync(new URL('../../asset-pipeline/icons/exported/bright/control.svg',import.meta.url).href));alive();
   statusTexture.colorSpace=THREE.SRGBColorSpace;
   let aaaChampions:AaaChampionsPack|undefined;
+  let aaaMinions:AaaMinionsPack|undefined;
   const arenaSpotlights:THREE.PointLight[]=[];
   if(forestLane){
     const activeEnvTex=nbPack?.pmremTexture??envIbl?.texture;
-    if(typeof loadAaaChampions==='function'){
-      aaaChampions=own(await loadAaaChampions(signal,activeEnvTex));alive();
-    }
+    const [loadedChamps,loadedMinions]=await Promise.all([
+      typeof loadAaaChampions==='function'?loadAaaChampions(signal,activeEnvTex):Promise.resolve(undefined),
+      typeof loadAaaMinions==='function'?loadAaaMinions(signal,activeEnvTex):Promise.resolve(undefined),
+    ]);
+    if(loadedChamps)aaaChampions=own(loadedChamps);
+    if(loadedMinions)aaaMinions=own(loadedMinions);
+    alive();
     if(assets.models['hero-teal']?.scene)applyHeroRimLight(assets.models['hero-teal'].scene,0x7efaff,1.85);
     if(assets.models['veyra-teal']?.scene)applyHeroRimLight(assets.models['veyra-teal'].scene,0x7efaff,1.85);
     if(assets.models['hero-rust']?.scene)applyHeroRimLight(assets.models['hero-rust'].scene,0xffad66,1.85);
@@ -153,7 +159,7 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
   }
   const byDefinition=aaaChampions?.byDefinition??{veyra:{blue:assets.models['veyra-teal']!,amber:assets.models['veyra-rust']!,motionOptions:{recoilLayer:'torso-additive' as const,firstDrawRelease:.1}}};
   view=own(createPresentation({catalog,assets:{blue:assets.models['hero-teal']!,amber:assets.models['hero-rust']!,byDefinition},heroesOnly:true}));
-  const loadedAssets=assets, presentation=view;
+  const loadedAssets=aaaMinions?{models:{...assets.models,...aaaMinions.models},dispose:assets.dispose}:assets, presentation=view;
   const battlefield=own(createBattlefield(catalog,loadedAssets,lighting,terrainTextures,quiet,forestLane,nbPack));const actors=new THREE.Group();actors.userData['renderRole']='world';actors.add(presentation.root,battlefield.root);
   const mist=forestLane?own(createTwilightCanyonMist()):null;if(mist)actors.add(mist.root);
   presentation.root.traverse(object=>{if((object as THREE.Mesh).isMesh){object.castShadow=true;object.receiveShadow=true;}});

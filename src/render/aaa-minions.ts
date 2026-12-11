@@ -1,0 +1,110 @@
+import * as THREE from 'three';
+import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { applyEnvironmentIblToRoot, applyHeroRimLight } from './aaa-atmosphere.js';
+import { ensureUv1Attribute } from './nano-banana-pbr.js';
+
+export type AaaMinionKey = 'melee-teal' | 'melee-rust' | 'ranged-teal' | 'ranged-rust';
+
+export interface AaaMinionsPack {
+  readonly models: Readonly<Record<AaaMinionKey, GLTF>>;
+  readonly dispose: () => void;
+}
+
+const MINION_URLS: Readonly<Record<AaaMinionKey, string>> = {
+  'melee-teal': new URL('../../asset-pipeline/nano-banana/runtime/minions/melee-teal.glb', import.meta.url).href,
+  'melee-rust': new URL('../../asset-pipeline/nano-banana/runtime/minions/melee-rust.glb', import.meta.url).href,
+  'ranged-teal': new URL('../../asset-pipeline/nano-banana/runtime/minions/ranged-teal.glb', import.meta.url).href,
+  'ranged-rust': new URL('../../asset-pipeline/nano-banana/runtime/minions/ranged-rust.glb', import.meta.url).href,
+};
+
+const MINION_KEYS: readonly AaaMinionKey[] = ['melee-teal', 'melee-rust', 'ranged-teal', 'ranged-rust'];
+
+function collectResources(models: readonly GLTF[]): Set<{ dispose(): void }> {
+  const resources = new Set<{ dispose(): void }>();
+  for (const model of models) {
+    model.scene.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      resources.add(mesh.geometry);
+      if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) {
+        resources.add((mesh as THREE.SkinnedMesh).skeleton);
+      }
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const mat of mats) {
+        if (!mat) continue;
+        resources.add(mat);
+        for (const value of Object.values(mat)) {
+          if (value instanceof THREE.Texture) resources.add(value);
+        }
+      }
+    });
+  }
+  return resources;
+}
+
+function prepareMinionModel(model: GLTF, team: 0 | 1, envTexture?: THREE.Texture): void {
+  model.scene.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    ensureUv1Attribute(mesh.geometry);
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const mat of mats) {
+      if (mat instanceof THREE.MeshStandardMaterial) {
+        mat.emissiveIntensity = 0.68;
+        mat.aoMapIntensity = 0.76;
+        mat.needsUpdate = true;
+      }
+    }
+  });
+  applyHeroRimLight(model.scene, team === 0 ? 0x72f0ff : 0xff9e66, 1.12);
+  if (envTexture) {
+    applyEnvironmentIblToRoot(model.scene, envTexture, 0.78);
+  }
+}
+
+/**
+ * Loads the 4 single-primitive high-poly (~2,500 tris each) EXT_meshopt_compression
+ * PBR skinned minion GLBs (`melee-{teal,rust}`, `ranged-{teal,rust}`), cutting 12 visible
+ * minions from 60 Draw Calls down to 12 Draw Calls.
+ */
+export async function loadAaaMinions(
+  signal?: AbortSignal,
+  envTexture?: THREE.Texture,
+): Promise<AaaMinionsPack | undefined> {
+  if (signal?.aborted) return undefined;
+  await MeshoptDecoder.ready;
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  const loadedModels: GLTF[] = [];
+  try {
+    const entries = await Promise.all(
+      MINION_KEYS.map(async (key) => {
+        const model = await loader.loadAsync(MINION_URLS[key]);
+        loadedModels.push(model);
+        if (signal?.aborted) throw new DOMException('AAA minion load aborted', 'AbortError');
+        prepareMinionModel(model, key.endsWith('-teal') ? 0 : 1, envTexture);
+        return [key, model] as const;
+      }),
+    );
+    if (signal?.aborted) throw new DOMException('AAA minion load aborted', 'AbortError');
+    const models = Object.fromEntries(entries) as Record<AaaMinionKey, GLTF>;
+    const resources = collectResources(loadedModels);
+    let disposed = false;
+    return {
+      models,
+      dispose() {
+        if (disposed) return;
+        disposed = true;
+        for (const res of resources) res.dispose();
+        resources.clear();
+      },
+    };
+  } catch (err) {
+    for (const res of collectResources(loadedModels)) res.dispose();
+    if (signal?.aborted) throw err;
+    return undefined;
+  }
+}

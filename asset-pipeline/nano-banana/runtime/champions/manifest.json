@@ -8,96 +8,96 @@
       "heroId": "veyra",
       "team": "teal",
       "file": "runtime/champions/veyra-teal.glb",
-      "bytes": 358984,
-      "sha256": "48831360d1685d4539d6482dd7269267a2557a0ab328668eeed65bfe5fe859ce",
+      "bytes": 214432,
+      "sha256": "c3c9652ca6da298f94e385ee7b4faba8320cd2af373e75a7fadf3fcbcc3e89a6",
       "triangles": 5020,
       "images": 4,
       "quantized": true,
-      "compressionRatio": 0.9076
+      "compressionRatio": 0.6046
     },
     {
       "id": "veyra-rust",
       "heroId": "veyra",
       "team": "rust",
       "file": "runtime/champions/veyra-rust.glb",
-      "bytes": 358908,
-      "sha256": "903d229b438f8162c7e1177ef569433df49f18b17e7ef7631ba123e3a68ce39a",
+      "bytes": 214456,
+      "sha256": "359c95dfbf19a3c484b79f12bd3aba7e66fd8bac88efbe856c69916b4970634e",
       "triangles": 5020,
       "images": 4,
       "quantized": true,
-      "compressionRatio": 0.9076
+      "compressionRatio": 0.6047
     },
     {
       "id": "morrow-teal",
       "heroId": "morrow",
       "team": "teal",
       "file": "runtime/champions/morrow-teal.glb",
-      "bytes": 350504,
-      "sha256": "453561450391331acd5081f0d4dbef29aa1ce31cf02799c0f427de2e22fd680b",
+      "bytes": 209212,
+      "sha256": "9f2e6dc33ebcbcba3586a576c5adc3ef461c0f3f25a059faa452cf06eab02641",
       "triangles": 4848,
       "images": 4,
       "quantized": true,
-      "compressionRatio": 0.9087
+      "compressionRatio": 0.6067
     },
     {
       "id": "morrow-rust",
       "heroId": "morrow",
       "team": "rust",
       "file": "runtime/champions/morrow-rust.glb",
-      "bytes": 350428,
-      "sha256": "2b9ef0cddafd06089d4f27c6fde192b337dcad3a906feedd1f8756a8853c3347",
+      "bytes": 209236,
+      "sha256": "4f2ed713897c9cd61f19546386bf790c749b2aab61a537bed870d623846b8bae",
       "triangles": 4848,
       "images": 4,
       "quantized": true,
-      "compressionRatio": 0.9087
+      "compressionRatio": 0.6068
     },
     {
       "id": "solen-teal",
       "heroId": "solen",
       "team": "teal",
       "file": "runtime/champions/solen-teal.glb",
-      "bytes": 356136,
-      "sha256": "571de7300e54bd19daac246ffe9de3a6888fe8a77b7e67ef6713cd26c7687e44",
+      "bytes": 211288,
+      "sha256": "bb37bf226499102b07cd9c0081c4153027b98576f514aed48b668ab3d696eb45",
       "triangles": 5000,
       "images": 4,
       "quantized": true,
-      "compressionRatio": 0.9061
+      "compressionRatio": 0.6
     },
     {
       "id": "solen-rust",
       "heroId": "solen",
       "team": "rust",
       "file": "runtime/champions/solen-rust.glb",
-      "bytes": 356060,
-      "sha256": "57844aba3781b2942a0374df9e12e32815fad6cbeaea03377da23c1d49625d03",
+      "bytes": 211312,
+      "sha256": "77800cad2f46ba92ff380d86f251ad53e10a9592d7ab37e9c1e8c613000c888d",
       "triangles": 5000,
       "images": 4,
       "quantized": true,
-      "compressionRatio": 0.9061
+      "compressionRatio": 0.6
     },
     {
       "id": "kael-teal",
       "heroId": "kael",
       "team": "teal",
       "file": "runtime/champions/kael-teal.glb",
-      "bytes": 353432,
-      "sha256": "d15392b3f4d2a6371e0721a5c3889ecda60d604cb97d62fc5728daa31a1904d3",
+      "bytes": 210292,
+      "sha256": "fce3659eb8184eab84aeaf8fd56d05cae64069ca625016ecb62df406fda7ac65",
       "triangles": 4952,
       "images": 4,
       "quantized": true,
-      "compressionRatio": 0.9077
+      "compressionRatio": 0.6035
     },
     {
       "id": "kael-rust",
       "heroId": "kael",
       "team": "rust",
       "file": "runtime/champions/kael-rust.glb",
-      "bytes": 353356,
-      "sha256": "bca3409a8ca981e5fb1784b37d27f40403f2a4f9e02a7bb7bae06909532dbf9f",
+      "bytes": 210316,
+      "sha256": "001b56d289564100aee9cf623f05f89fa942bdb5ecf6464fbb7a4d1eddf3ed16",
       "triangles": 4952,
       "images": 4,
       "quantized": true,
-      "compressionRatio": 0.9077
+      "compressionRatio": 0.6035
     }
   ]
 }

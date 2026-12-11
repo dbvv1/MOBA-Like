@@ -1,0 +1,55 @@
+{
+  "schema": "moba-like-aaa-minions/v1",
+  "generator": "tools/build_aaa_minions.py + tools/audit_aaa_dynamic_glb_gate.py (EXT_meshopt_compression)",
+  "license": "Project-Owned First-Party Stylized Art (CC0/MIT internal synthesis + Nano Banana PBR trim)",
+  "minions": [
+    {
+      "id": "melee-teal",
+      "minionKind": "melee",
+      "team": "teal",
+      "file": "runtime/minions/melee-teal.glb",
+      "bytes": 201208,
+      "sha256": "b7109313621b34078cf6996d5b97975fea4418bd5554ec1e0991a9dfc0d7d707",
+      "triangles": 4234,
+      "images": 4,
+      "quantized": true,
+      "compressionRatio": 0.6346
+    },
+    {
+      "id": "melee-rust",
+      "minionKind": "melee",
+      "team": "rust",
+      "file": "runtime/minions/melee-rust.glb",
+      "bytes": 201232,
+      "sha256": "e6ff6957ee5cc82b529af8f0906a1ce290490ba04b13f2fd06f64f0b90438eb0",
+      "triangles": 4234,
+      "images": 4,
+      "quantized": true,
+      "compressionRatio": 0.6346
+    },
+    {
+      "id": "ranged-teal",
+      "minionKind": "ranged",
+      "team": "teal",
+      "file": "runtime/minions/ranged-teal.glb",
+      "bytes": 203224,
+      "sha256": "9527702b905a0eceba1d5f92dc29b2d2471711c2be2957fec79afa97f7e7e36b",
+      "triangles": 4620,
+      "images": 4,
+      "quantized": true,
+      "compressionRatio": 0.6156
+    },
+    {
+      "id": "ranged-rust",
+      "minionKind": "ranged",
+      "team": "rust",
+      "file": "runtime/minions/ranged-rust.glb",
+      "bytes": 203248,
+      "sha256": "dc6f1e72bccfacd1f567daeaaca543960010862f20c59fa43f63735df921a7fb",
+      "triangles": 4620,
+      "images": 4,
+      "quantized": true,
+      "compressionRatio": 0.6156
+    }
+  ]
+}

@@ -96,6 +96,520 @@ def _dequant(raw: float, ct: int, norm: bool) -> float:
     return float(raw)
 
 
+def _round_half_away(v: float) -> int:
+    return int(math.floor(v + 0.5)) if v >= 0.0 else -int(math.floor(-v + 0.5))
+
+
+def decode_meshopt_buffer(src: bytes, count: int, stride: int, mode: str, flt: str = "NONE") -> bytes:
+    """Bit-exact pure-Python EXT_meshopt_compression / KHR_meshopt_compression decoder (v0/v1 + all 4 filters)."""
+    if count <= 0 or stride <= 0 or count * stride > MAX_GLB_BYTES:
+        raise ValueError("INVALID_MESHOPT_DIMENSIONS")
+    n_src = len(src)
+    if mode == "ATTRIBUTES":
+        if (stride % 4) != 0 or stride > 256 or n_src < 1:
+            raise ValueError("INVALID_MESHOPT_ATTR_STRIDE")
+        hdr = src[0]
+        if hdr not in (0xA0, 0xA1):
+            raise ValueError(f"INVALID_MESHOPT_ATTR_HEADER:{hdr}")
+        ver = hdr - 0xA0
+        ch_cnt = stride // 4
+        tail_data = stride + (ch_cnt if ver == 1 else 0)
+        min_tail = 24 if ver == 1 else 32
+        if n_src < 1 + max(min_tail, tail_data):
+            raise ValueError("TRUNCATED_MESHOPT_ATTR_TAIL")
+        data_end = n_src - max(min_tail, tail_data)
+        base_off = n_src - tail_data
+        baseline = bytearray(src[base_off : base_off + stride])
+        ch_modes = list(src[base_off + stride : n_src]) if ver == 1 else [0] * ch_cnt
+        for cm_b in ch_modes:
+            if (cm_b & 0x0F) > 2 or ((cm_b & 0x0F) in (0, 1) and (cm_b >> 4) != 0):
+                raise ValueError("INVALID_MESHOPT_CHANNEL_MODE")
+        out = bytearray(count * stride)
+        off = 1
+        max_blk = min((8192 // stride) & ~15, 256)
+        done = 0
+        while done < count:
+            blk_n = min(count - done, max_blk)
+            grp_n = (blk_n + 15) // 16
+            if ver == 1:
+                if off + ch_cnt > data_end:
+                    raise ValueError("TRUNCATED_MESHOPT_CONTROL")
+                ctrls = [(src[off + (bi >> 2)] >> ((bi & 3) * 2)) & 3 for bi in range(stride)]
+                off += ch_cnt
+            else:
+                ctrls = [-1] * stride
+            cols = [bytearray(grp_n * 16) for _ in range(stride)]
+            for bi in range(stride):
+                cm_ctrl = ctrls[bi]
+                if cm_ctrl == 2:
+                    continue
+                if cm_ctrl == 3:
+                    if off + blk_n > data_end:
+                        raise ValueError("TRUNCATED_MESHOPT_LITERAL")
+                    cols[bi][:blk_n] = src[off : off + blk_n]
+                    off += blk_n
+                    continue
+                hdr_bytes = (grp_n + 3) // 4
+                if off + hdr_bytes > data_end:
+                    raise ValueError("TRUNCATED_MESHOPT_GROUP_HEADER")
+                gh = src[off : off + hdr_bytes]
+                off += hdr_bytes
+                col = cols[bi]
+                for gi in range(grp_n):
+                    gmode = (gh[gi >> 2] >> ((gi & 3) * 2)) & 3
+                    bits = (0, 2, 4, 8)[gmode] if ver == 0 else ((0, 1, 2, 4)[gmode] if cm_ctrl == 0 else (1, 2, 4, 8)[gmode])
+                    g_off = gi * 16
+                    if bits == 0:
+                        continue
+                    if bits == 8:
+                        if off + 16 > data_end:
+                            raise ValueError("TRUNCATED_MESHOPT_RAW16")
+                        col[g_off : g_off + 16] = src[off : off + 16]
+                        off += 16
+                    elif bits == 1:
+                        if off + 2 > data_end:
+                            raise ValueError("TRUNCATED_MESHOPT_1B")
+                        b0, b1 = src[off], src[off + 1]
+                        off += 2
+                        for k in range(16):
+                            bit = ((b0 >> k) & 1) if k < 8 else ((b1 >> (k - 8)) & 1)
+                            if bit == 1:
+                                if off >= data_end:
+                                    raise ValueError("TRUNCATED_MESHOPT_SENTINEL1")
+                                col[g_off + k] = src[off]
+                                off += 1
+                    elif bits == 2:
+                        if off + 4 > data_end:
+                            raise ValueError("TRUNCATED_MESHOPT_2B")
+                        pk = src[off : off + 4]
+                        off += 4
+                        for k in range(16):
+                            v2 = (pk[k >> 2] >> (6 - (k & 3) * 2)) & 3
+                            if v2 == 3:
+                                if off >= data_end:
+                                    raise ValueError("TRUNCATED_MESHOPT_SENTINEL2")
+                                col[g_off + k] = src[off]
+                                off += 1
+                            else:
+                                col[g_off + k] = v2
+                    else:
+                        if off + 8 > data_end:
+                            raise ValueError("TRUNCATED_MESHOPT_4B")
+                        pk = src[off : off + 8]
+                        off += 8
+                        for k in range(16):
+                            v4 = (pk[k >> 1] >> (4 - (k & 1) * 4)) & 15
+                            if v4 == 15:
+                                if off >= data_end:
+                                    raise ValueError("TRUNCATED_MESHOPT_SENTINEL4")
+                                col[g_off + k] = src[off]
+                                off += 1
+                            else:
+                                col[g_off + k] = v4
+            for ci in range(ch_cnt):
+                cm_low = ch_modes[ci] & 0x0F
+                rot = (ch_modes[ci] >> 4) & 31
+                b_start = ci * 4
+                if cm_low == 0:
+                    for bi in range(b_start, b_start + 4):
+                        prev = baseline[bi]
+                        col = cols[bi]
+                        for ei in range(blk_n):
+                            dv = col[ei]
+                            uz = ((~(dv >> 1)) & 0xFF) if (dv & 1) else (dv >> 1)
+                            prev = (prev + uz) & 0xFF
+                            out[(done + ei) * stride + bi] = prev
+                        baseline[bi] = prev
+                elif cm_low == 1:
+                    for sub in (0, 2):
+                        bi = b_start + sub
+                        prev16 = baseline[bi] | (baseline[bi + 1] << 8)
+                        c0, c1 = cols[bi], cols[bi + 1]
+                        for ei in range(blk_n):
+                            dv16 = c0[ei] | (c1[ei] << 8)
+                            uz16 = ((~(dv16 >> 1)) & 0xFFFF) if (dv16 & 1) else (dv16 >> 1)
+                            prev16 = (prev16 + uz16) & 0xFFFF
+                            dst_i = (done + ei) * stride + bi
+                            out[dst_i] = prev16 & 0xFF
+                            out[dst_i + 1] = (prev16 >> 8) & 0xFF
+                        baseline[bi], baseline[bi + 1] = prev16 & 0xFF, (prev16 >> 8) & 0xFF
+                else:
+                    prev32 = struct.unpack_from("<I", baseline, b_start)[0]
+                    c0, c1, c2, c3 = cols[b_start], cols[b_start + 1], cols[b_start + 2], cols[b_start + 3]
+                    for ei in range(blk_n):
+                        d32 = c0[ei] | (c1[ei] << 8) | (c2[ei] << 16) | (c3[ei] << 24)
+                        ur = ((d32 >> rot) | ((d32 << ((32 - rot) & 31)) & 0xFFFFFFFF)) if rot else d32
+                        prev32 = (prev32 ^ ur) & 0xFFFFFFFF
+                        struct.pack_into("<I", out, (done + ei) * stride + b_start, prev32)
+                    struct.pack_into("<I", baseline, b_start, prev32)
+            done += blk_n
+        if off != data_end:
+            raise ValueError("MESHOPT_ATTR_TRAILING_BYTES")
+        if flt == "OCTAHEDRAL":
+            if stride not in (4, 8):
+                raise ValueError("INVALID_OCT_STRIDE")
+            fmt_o, imax = ("<4b", 127.0) if stride == 4 else ("<4h", 32767.0)
+            for ei in range(count):
+                x0, y0, z1, w0 = struct.unpack_from(fmt_o, out, ei * stride)
+                if z1 <= 0:
+                    raise ValueError("INVALID_OCT_ONE")
+                fx, fy = x0 / float(z1), y0 / float(z1)
+                fz = 1.0 - abs(fx) - abs(fy)
+                t = min(fz, 0.0)
+                fx -= math.copysign(t, fx)
+                fy -= math.copysign(t, fy)
+                ln = math.sqrt(fx * fx + fy * fy + fz * fz) or 1.0
+                lim = int(imax)
+                struct.pack_into(fmt_o, out, ei * stride, max(-lim, min(lim, _round_half_away(fx / ln * imax))), max(-lim, min(lim, _round_half_away(fy / ln * imax))), max(-lim, min(lim, _round_half_away(fz / ln * imax))), w0)
+        elif flt == "QUATERNION":
+            if stride != 8:
+                raise ValueError("INVALID_QUAT_STRIDE")
+            inv_s2 = 1.0 / math.sqrt(2.0)
+            for ei in range(count):
+                q0, q1, q2, q3 = struct.unpack_from("<4h", out, ei * 8)
+                mc = q3 & 3
+                one = float(q3 | 3)
+                if one <= 0.0:
+                    raise ValueError("INVALID_QUAT_ONE")
+                fx, fy, fz = (q0 / one) * inv_s2, (q1 / one) * inv_s2, (q2 / one) * inv_s2
+                fw = math.sqrt(max(0.0, 1.0 - fx * fx - fy * fy - fz * fz))
+                rq = [0, 0, 0, 0]
+                rq[(mc + 1) & 3] = max(-32767, min(32767, _round_half_away(fx * 32767.0)))
+                rq[(mc + 2) & 3] = max(-32767, min(32767, _round_half_away(fy * 32767.0)))
+                rq[(mc + 3) & 3] = max(-32767, min(32767, _round_half_away(fz * 32767.0)))
+                rq[mc] = max(-32767, min(32767, _round_half_away(fw * 32767.0)))
+                struct.pack_into("<4h", out, ei * 8, *rq)
+        elif flt == "EXPONENTIAL":
+            for pos_e in range(0, count * stride, 4):
+                iv = struct.unpack_from("<i", out, pos_e)[0]
+                exp_v = iv >> 24
+                mant = iv & 0xFFFFFF
+                if mant & 0x800000:
+                    mant -= 0x1000000
+                struct.pack_into("<f", out, pos_e, math.ldexp(float(mant), max(-100, min(100, exp_v))))
+        elif flt == "COLOR":
+            if stride not in (4, 8):
+                raise ValueError("INVALID_COLOR_STRIDE")
+            is8 = stride == 4
+            umax = 255.0 if is8 else 65535.0
+            lim_u = int(umax)
+            for ei in range(count):
+                if is8:
+                    y_c, co, cg, a_in = struct.unpack_from("<BbbB", out, ei * 4)
+                else:
+                    y_c, co, cg, a_in = struct.unpack_from("<HhhH", out, ei * 8)
+                if a_in == 0:
+                    raise ValueError("INVALID_COLOR_ALPHA_MSB")
+                as_m = (1 << a_in.bit_length()) - 1
+                r_c, g_c, b_c = y_c + co - cg, y_c + cg, y_c - co - cg
+                a_exp = a_in & (as_m >> 1)
+                a_exp = (a_exp << 1) | (a_exp & 1)
+                ss = umax / float(as_m)
+                rgba = tuple(max(0, min(lim_u, _round_half_away(float(ch_v) * ss))) for ch_v in (r_c, g_c, b_c, a_exp))
+                struct.pack_into("<4B" if is8 else "<4H", out, ei * stride, *rgba)
+        elif flt not in ("NONE", ""):
+            raise ValueError(f"UNKNOWN_MESHOPT_FILTER:{flt}")
+        return bytes(out)
+
+    def _read_v7(pos_v: int, lim_v: int) -> tuple[int, int]:
+        val_v, sh_v = 0, 0
+        for _ in range(5):
+            if pos_v >= lim_v:
+                raise ValueError("TRUNCATED_MESHOPT_VARINT")
+            bt_v = src[pos_v]
+            pos_v += 1
+            val_v = (val_v | ((bt_v & 0x7F) << sh_v)) & 0xFFFFFFFF
+            if (bt_v & 0x80) == 0:
+                return val_v, pos_v
+            sh_v += 7
+        raise ValueError("OVERFLOW_MESHOPT_VARINT")
+
+    if mode == "TRIANGLES":
+        if (count % 3) != 0 or stride not in (2, 4):
+            raise ValueError("INVALID_MESHOPT_TRI_PARAMS")
+        tri_cnt = count // 3
+        if n_src < 1 + tri_cnt + 16 or src[0] != 0xE1:
+            raise ValueError("INVALID_MESHOPT_TRI_HEADER")
+        codeaux = src[n_src - 16 : n_src]
+        if codeaux[14] != 0 or codeaux[15] != 0 or any((b_c & 0xF) == 0xF or (b_c >> 4) == 0xF for b_c in codeaux):
+            raise ValueError("INVALID_MESHOPT_CODEAUX")
+        d_pos, d_end = 1 + tri_cnt, n_src - 16
+        nxt, lst = 0, 0
+        efifo: list[tuple[int, int] | None] = [None] * 16
+        vfifo: list[int | None] = [None] * 16
+        ep, vp = 0, 0
+        out_t = bytearray(count * stride)
+        tfmt = "<3H" if stride == 2 else "<3I"
+        tmask = 0xFFFF if stride == 2 else 0xFFFFFFFF
+
+        def _pe(ea: int, eb: int) -> None:
+            nonlocal ep
+            efifo[ep] = (ea, eb)
+            ep = (ep + 1) & 15
+
+        def _pv(vv: int) -> None:
+            nonlocal vp
+            vfifo[vp] = vv
+            vp = (vp + 1) & 15
+
+        def _ge(idx_e: int) -> tuple[int, int]:
+            ent = efifo[(ep - 1 - idx_e) & 15]
+            if ent is None:
+                raise ValueError("UNINITIALIZED_EDGE_FIFO")
+            return ent
+
+        def _gv(idx_v: int) -> int:
+            ent = vfifo[(vp - 1 - idx_v) & 15]
+            if ent is None:
+                raise ValueError("UNINITIALIZED_VERTEX_FIFO")
+            return ent
+
+        def _dec_idx() -> int:
+            nonlocal d_pos, lst
+            vv, d_pos = _read_v7(d_pos, d_end)
+            dl = ((~(vv >> 1)) & 0xFFFFFFFF) if (vv & 1) else (vv >> 1)
+            lst = (lst + dl) & 0xFFFFFFFF
+            return lst
+
+        for ti in range(tri_cnt):
+            cd = src[1 + ti]
+            hi, lo = cd >> 4, cd & 15
+            if hi < 15:
+                a, b_i = _ge(hi)
+                if lo == 0:
+                    c_i = nxt; nxt = (nxt + 1) & 0xFFFFFFFF
+                    _pe(c_i, b_i); _pe(a, c_i); _pv(c_i)
+                elif lo < 13:
+                    c_i = _gv(lo)
+                    _pe(c_i, b_i); _pe(a, c_i)
+                elif lo in (13, 14):
+                    lst = (lst - 1) & 0xFFFFFFFF if lo == 13 else (lst + 1) & 0xFFFFFFFF
+                    c_i = lst
+                    _pe(c_i, b_i); _pe(a, c_i); _pv(c_i)
+                else:
+                    c_i = _dec_idx()
+                    _pe(c_i, b_i); _pe(a, c_i); _pv(c_i)
+            elif lo < 14:
+                ca = codeaux[lo]
+                z_c, w_c = ca >> 4, ca & 15
+                a = nxt; nxt = (nxt + 1) & 0xFFFFFFFF
+                b_i = nxt if z_c == 0 else _gv(z_c - 1)
+                if z_c == 0:
+                    nxt = (nxt + 1) & 0xFFFFFFFF
+                c_i = nxt if w_c == 0 else _gv(w_c - 1)
+                if w_c == 0:
+                    nxt = (nxt + 1) & 0xFFFFFFFF
+                _pe(b_i, a); _pe(c_i, b_i); _pe(a, c_i)
+                _pv(a)
+                if z_c == 0:
+                    _pv(b_i)
+                if w_c == 0:
+                    _pv(c_i)
+            else:
+                if d_pos >= d_end:
+                    raise ValueError("TRUNCATED_MESHOPT_TRI_EXTRA")
+                zw = src[d_pos]; d_pos += 1
+                if zw == 0:
+                    nxt = 0
+                z_c, w_c = zw >> 4, zw & 15
+                a = nxt if lo == 14 else _dec_idx()
+                if lo == 14:
+                    nxt = (nxt + 1) & 0xFFFFFFFF
+                if z_c == 0:
+                    b_i = nxt; nxt = (nxt + 1) & 0xFFFFFFFF
+                elif z_c < 15:
+                    b_i = _gv(z_c - 1)
+                else:
+                    b_i = _dec_idx()
+                if w_c == 0:
+                    c_i = nxt; nxt = (nxt + 1) & 0xFFFFFFFF
+                elif w_c < 15:
+                    c_i = _gv(w_c - 1)
+                else:
+                    c_i = _dec_idx()
+                _pe(b_i, a); _pe(c_i, b_i); _pe(a, c_i)
+                _pv(a)
+                if z_c in (0, 15):
+                    _pv(b_i)
+                if w_c in (0, 15):
+                    _pv(c_i)
+            struct.pack_into(tfmt, out_t, ti * 3 * stride, a & tmask, b_i & tmask, c_i & tmask)
+        if d_pos != d_end:
+            raise ValueError("MESHOPT_TRI_TRAILING_BYTES")
+        return bytes(out_t)
+
+    if mode == "INDICES":
+        if stride not in (2, 4) or n_src < 5 or src[0] != 0xD1:
+            raise ValueError("INVALID_MESHOPT_SEQ_HEADER")
+        d_pos, d_end = 1, n_src - 4
+        last2 = [0, 0]
+        out_s = bytearray(count * stride)
+        sfmt, smask = ("<H", 0xFFFF) if stride == 2 else ("<I", 0xFFFFFFFF)
+        for ei in range(count):
+            vv, d_pos = _read_v7(d_pos, d_end)
+            bi_s = vv & 1
+            dl_s = ((~(vv >> 2)) & 0xFFFFFFFF) if (vv & 2) else (vv >> 2)
+            last2[bi_s] = (last2[bi_s] + dl_s) & 0xFFFFFFFF
+            struct.pack_into(sfmt, out_s, ei * stride, last2[bi_s] & smask)
+        if d_pos != d_end:
+            raise ValueError("MESHOPT_SEQ_TRAILING_BYTES")
+        return bytes(out_s)
+
+    raise ValueError(f"UNKNOWN_MESHOPT_MODE:{mode}")
+
+
+def encode_meshopt_v0_attributes(raw: bytes, count: int, stride: int) -> bytes:
+    """Zero-dep pure-Python EXT_meshopt_compression v0 (0xa0) vertex attribute encoder compatible with MeshoptDecoder."""
+    if count <= 0 or (stride % 4) != 0 or stride > 256 or len(raw) != count * stride:
+        raise ValueError("INVALID_MESHOPT_ENCODE_ATTR_ARGS")
+    out = bytearray([0xA0])
+    prev_cols = bytearray(raw[:stride])
+    max_blk = min((8192 // stride) & ~15, 256)
+    done = 0
+    while done < count:
+        blk_n = min(count - done, max_blk)
+        grp_n = (blk_n + 15) // 16
+        for bi in range(stride):
+            zcol = [0] * (grp_n * 16)
+            prev = prev_cols[bi]
+            for ei in range(blk_n):
+                cur = raw[(done + ei) * stride + bi]
+                d = (cur - prev) & 0xFF
+                zcol[ei] = ((~(d << 1)) & 0xFF) if (d & 0x80) else ((d << 1) & 0xFF)
+                prev = cur
+            prev_cols[bi] = prev
+            gh = bytearray((grp_n + 3) // 4)
+            g_payload = bytearray()
+            for gi in range(grp_n):
+                gv = zcol[gi * 16 : gi * 16 + 16]
+                if all(x == 0 for x in gv):
+                    gm = 0
+                else:
+                    c2 = 4 + sum(1 for x in gv if x >= 3)
+                    c4 = 8 + sum(1 for x in gv if x >= 15)
+                    if c2 <= c4 and c2 < 16:
+                        gm = 1
+                        for q in range(4):
+                            b_pk = 0
+                            for s in range(4):
+                                b_pk |= min(gv[q * 4 + s], 3) << (6 - s * 2)
+                            g_payload.append(b_pk)
+                        for x in gv:
+                            if x >= 3:
+                                g_payload.append(x)
+                    elif c4 < 16:
+                        gm = 2
+                        for q in range(8):
+                            g_payload.append((min(gv[q * 2], 15) << 4) | min(gv[q * 2 + 1], 15))
+                        for x in gv:
+                            if x >= 15:
+                                g_payload.append(x)
+                    else:
+                        gm = 3
+                        g_payload.extend(gv)
+                gh[gi >> 2] |= gm << ((gi & 3) * 2)
+            out.extend(gh)
+            out.extend(g_payload)
+        done += blk_n
+    if stride < 32:
+        out.extend(b"\x00" * (32 - stride))
+    out.extend(raw[:stride])
+    return bytes(out)
+
+
+def encode_meshopt_v1_triangles(raw: bytes, count: int, stride: int) -> bytes:
+    """Zero-dep pure-Python EXT_meshopt_compression v1 (0xe1) triangle index encoder with 16-entry edge/vertex FIFOs."""
+    if (count % 3) != 0 or stride not in (2, 4) or len(raw) != count * stride:
+        raise ValueError("INVALID_MESHOPT_ENCODE_TRI_ARGS")
+    tri_cnt = count // 3
+    ifmt = "<3H" if stride == 2 else "<3I"
+    codeaux = bytes((0x00, 0x76, 0x87, 0x56, 0x67, 0x78, 0xA9, 0x86, 0x65, 0x89, 0x68, 0x98, 0x01, 0x69, 0x00, 0x00))
+    codes = bytearray()
+    extra = bytearray()
+    efifo: list[tuple[int, int] | None] = [None] * 16
+    vfifo: list[int | None] = [None] * 16
+    ep, vp = 0, 0
+    nxt, lst = 0, 0
+
+    def _pe(ea: int, eb: int) -> None:
+        nonlocal ep
+        efifo[ep] = (ea, eb)
+        ep = (ep + 1) & 15
+
+    def _pv(vv: int) -> None:
+        nonlocal vp
+        vfifo[vp] = vv
+        vp = (vp + 1) & 15
+
+    def _find_edge(ea: int, eb: int) -> int:
+        for idx_e in range(15):
+            if efifo[(ep - 1 - idx_e) & 15] == (ea, eb):
+                return idx_e
+        return -1
+
+    def _find_vert(vv: int, lo_min: int, lo_max: int) -> int:
+        for idx_v in range(lo_min, lo_max + 1):
+            if vfifo[(vp - 1 - idx_v) & 15] == vv:
+                return idx_v
+        return -1
+
+    def _emit_v7_delta(target_v: int) -> None:
+        nonlocal lst
+        d32 = (target_v - lst) & 0xFFFFFFFF
+        lst = target_v & 0xFFFFFFFF
+        zz = ((~(d32 << 1)) & 0xFFFFFFFF) if (d32 & 0x80000000) else ((d32 << 1) & 0xFFFFFFFF)
+        while zz >= 0x80:
+            extra.append((zz & 0x7F) | 0x80)
+            zz >>= 7
+        extra.append(zz & 0x7F)
+
+    for ti in range(tri_cnt):
+        i0, i1, i2 = struct.unpack_from(ifmt, raw, ti * 3 * stride)
+        matched = False
+        for a, b_i, c_i in ((i0, i1, i2), (i1, i2, i0), (i2, i0, i1)):
+            ehi = _find_edge(a, b_i)
+            if ehi >= 0:
+                if c_i == nxt:
+                    codes.append((ehi << 4) | 0)
+                    nxt = (nxt + 1) & 0xFFFFFFFF
+                    _pe(c_i, b_i); _pe(a, c_i); _pv(c_i)
+                else:
+                    vlo = _find_vert(c_i, 1, 12)
+                    if vlo >= 1:
+                        codes.append((ehi << 4) | vlo)
+                        _pe(c_i, b_i); _pe(a, c_i)
+                    elif c_i == ((lst - 1) & 0xFFFFFFFF):
+                        codes.append((ehi << 4) | 13)
+                        lst = c_i
+                        _pe(c_i, b_i); _pe(a, c_i); _pv(c_i)
+                    elif c_i == ((lst + 1) & 0xFFFFFFFF):
+                        codes.append((ehi << 4) | 14)
+                        lst = c_i
+                        _pe(c_i, b_i); _pe(a, c_i); _pv(c_i)
+                    else:
+                        codes.append((ehi << 4) | 15)
+                        _emit_v7_delta(c_i)
+                        _pe(c_i, b_i); _pe(a, c_i); _pv(c_i)
+                matched = True
+                break
+        if matched:
+            continue
+        if i0 == nxt and i1 == ((nxt + 1) & 0xFFFFFFFF) and i2 == ((nxt + 2) & 0xFFFFFFFF):
+            codes.append(0xF0)
+            nxt = (nxt + 3) & 0xFFFFFFFF
+            _pe(i1, i0); _pe(i2, i1); _pe(i0, i2)
+            _pv(i0); _pv(i1); _pv(i2)
+        else:
+            codes.append(0xFF)
+            extra.append(0xFF)
+            _emit_v7_delta(i0)
+            _emit_v7_delta(i1)
+            _emit_v7_delta(i2)
+            _pe(i1, i0); _pe(i2, i1); _pe(i0, i2)
+            _pv(i0); _pv(i1); _pv(i2)
+    return bytes([0xE1]) + bytes(codes) + bytes(extra) + codeaux
+
+
 def _canon_bone(name: str) -> str:
     low = name.lower().strip()
     for pfx in ("mixamorig:", "mixamorig_", "bip01_", "def-", "cc_base_"):
@@ -477,6 +991,8 @@ def audit_dynamic_glb(
                 and _is_int(mo.get("count"))
                 and mo["count"] > 0
                 and mo.get("mode") in ("ATTRIBUTES", "TRIANGLES", "INDICES")
+                and mo.get("filter", "NONE") in ("NONE", "OCTAHEDRAL", "QUATERNION", "EXPONENTIAL", "COLOR")
+                and bl == mo["count"] * mo["byteStride"]
             ):
                 viols.append(f"INVALID_MESHOPT_VIEW:{bi_v}")
             elif mo["buffer"] == 0 and mo.get("byteOffset", 0) + mo["byteLength"] > len(bin_blob):
@@ -509,26 +1025,71 @@ def audit_dynamic_glb(
                 if _is_int(bvl) and abo + (cnt - 1) * step + esz > bvl:
                     viols.append(f"ACCESSOR_VIEW_OVERFLOW:{ai}")
 
-    def _raw_accessor(ai: int) -> tuple[dict[str, Any], int, int] | None:
+    decoded_bv_cache: dict[int, bytes | None] = {}
+
+    def _raw_accessor(ai: int) -> tuple[dict[str, Any], bytes, int, int] | None:
         if not (_is_int(ai) and 0 <= ai < len(accs) and isinstance(accs[ai], dict)):
             return None
         ac = accs[ai]
         abv = ac.get("bufferView")
-        if not (_is_int(abv) and 0 <= abv < len(bvs) and abv not in meshopt_bvs and isinstance(bvs[abv], dict)):
+        if not (_is_int(abv) and 0 <= abv < len(bvs) and isinstance(bvs[abv], dict)):
             return None
         bv0 = bvs[abv]
-        if bv0.get("buffer") != 0 or bv0.get("buffer") in meshopt_dummy_bufs or not bufs or "uri" in bufs[0]:
-            return None
         ct0, atp0, cnt0, abo0 = ac["componentType"], ac["type"], ac["count"], ac.get("byteOffset", 0)
         esz0 = COMP_BYTES[ct0] * TYPE_ARITY[atp0]
-        bvo0, st0 = bv0.get("byteOffset", 0), bv0.get("byteStride")
+        st0 = bv0.get("byteStride")
         step0 = st0 if (_is_int(st0) and st0 >= esz0 and (st0 % 4) == 0) else (esz0 if st0 is None else -1)
-        if not (_is_int(bvo0) and bvo0 >= 0 and step0 >= esz0):
+        if step0 < esz0 or not (_is_int(abo0) and abo0 >= 0):
             return None
-        base0 = bvo0 + abo0
-        if base0 < 0 or base0 + (cnt0 - 1) * step0 + esz0 > len(bin_blob):
+        if abv in meshopt_bvs:
+            if abv not in decoded_bv_cache:
+                ext_bv0 = bv0.get("extensions") if isinstance(bv0.get("extensions"), dict) else {}
+                mo0 = ext_bv0.get("EXT_meshopt_compression") or ext_bv0.get("KHR_meshopt_compression")
+                if (
+                    not isinstance(mo0, dict)
+                    or mo0.get("buffer") != 0
+                    or not bufs
+                    or "uri" in bufs[0]
+                    or not (_is_int(mo0.get("byteOffset", 0)) and _is_int(mo0.get("byteLength")) and _is_int(mo0.get("count")) and _is_int(mo0.get("byteStride")))
+                ):
+                    decoded_bv_cache[abv] = None
+                else:
+                    m_bo = mo0.get("byteOffset", 0)
+                    m_bl = mo0["byteLength"]
+                    if m_bo < 0 or m_bl <= 0 or m_bo + m_bl > len(bin_blob):
+                        decoded_bv_cache[abv] = None
+                    else:
+                        try:
+                            dec_b = decode_meshopt_buffer(
+                                bin_blob[m_bo : m_bo + m_bl],
+                                int(mo0["count"]),
+                                int(mo0["byteStride"]),
+                                str(mo0.get("mode", "")),
+                                str(mo0.get("filter", "NONE")),
+                            )
+                            if len(dec_b) != bv0.get("byteLength"):
+                                viols.append(f"CORRUPT_MESHOPT_BITSTREAM:{abv}")
+                                decoded_bv_cache[abv] = None
+                            else:
+                                decoded_bv_cache[abv] = dec_b
+                        except (ValueError, struct.error):
+                            viols.append(f"CORRUPT_MESHOPT_BITSTREAM:{abv}")
+                            decoded_bv_cache[abv] = None
+            src_bytes = decoded_bv_cache[abv]
+            if src_bytes is None:
+                return None
+            base0 = abo0
+        else:
+            if bv0.get("buffer") != 0 or bv0.get("buffer") in meshopt_dummy_bufs or not bufs or "uri" in bufs[0]:
+                return None
+            bvo0 = bv0.get("byteOffset", 0)
+            if not (_is_int(bvo0) and bvo0 >= 0):
+                return None
+            src_bytes = bin_blob
+            base0 = bvo0 + abo0
+        if base0 < 0 or base0 + (cnt0 - 1) * step0 + esz0 > len(src_bytes):
             return None
-        return ac, base0, step0
+        return ac, src_bytes, base0, step0
 
     nodes = gltf.get("nodes") if isinstance(gltf.get("nodes"), list) else []
     meshes = gltf.get("meshes") if isinstance(gltf.get("meshes"), list) else []
@@ -647,9 +1208,9 @@ def audit_dynamic_glb(
             if not (_is_int(ibm_i) and 0 <= ibm_i < len(accs) and isinstance(accs[ibm_i], dict) and accs[ibm_i].get("type") == "MAT4" and accs[ibm_i].get("componentType") == 5126 and accs[ibm_i].get("count") == len(jts)):
                 viols.append(f"INVALID_IBM_ACCESSOR:{si}")
             elif ibm_raw is not None:
-                _, base_ibm, step_ibm = ibm_raw
+                _, blob_ibm, base_ibm, step_ibm = ibm_raw
                 for j_ord in range(len(jts)):
-                    vals16 = struct.unpack_from("<16f", bin_blob, base_ibm + j_ord * step_ibm)
+                    vals16 = struct.unpack_from("<16f", blob_ibm, base_ibm + j_ord * step_ibm)
                     if not all(math.isfinite(x) for x in vals16) or abs(_mat4_det4(_mat4_from_col_major(list(vals16)))) <= 1e-8:
                         viols.append(f"SINGULAR_INVERSE_BIND_MATRIX:{si},{j_ord}")
                         break
@@ -663,6 +1224,8 @@ def audit_dynamic_glb(
     sampled_world_pts: list[tuple[float, float, float]] = []
     sampled_world_nrms: list[tuple[float, float, float]] = []
     local_mesh_pts: dict[int, list[tuple[float, float, float]]] = {}
+    skinned_lbs_samples: list[tuple[int, tuple[float, float, float], tuple[int, int, int, int], tuple[float, float, float, float]]] = []
+    bind_skin_pts: list[tuple[float, float, float]] = []
 
     for mi, mesh in enumerate(meshes):
         prims = mesh.get("primitives") if isinstance(mesh, dict) and isinstance(mesh.get("primitives"), list) else []
@@ -747,13 +1310,13 @@ def audit_dynamic_glb(
                         viols.append(f"INVALID_TEXCOORD_0_TYPE:{mi},{pi}")
                     uv_raw = _raw_accessor(uvi)
                     if uv_raw is not None and pos_cnt >= 3 and uct in COMP_FMT:
-                        ac_u, base_u, step_u = uv_raw
+                        ac_u, blob_u, base_u, step_u = uv_raw
                         ufmt = "<2" + COMP_FMT[uct]
                         umin = vmin = math.inf
                         umax = vmax = -math.inf
                         stride_k = max(1, pos_cnt // 50000)
                         for k in range(0, pos_cnt, stride_k):
-                            ru, rv = struct.unpack_from(ufmt, bin_blob, base_u + k * step_u)
+                            ru, rv = struct.unpack_from(ufmt, blob_u, base_u + k * step_u)
                             fu = _dequant(ru, uct, bool(ac_u.get("normalized", False)))
                             fv = _dequant(rv, uct, bool(ac_u.get("normalized", False)))
                             umin, umax = min(umin, fu), max(umax, fu)
@@ -788,14 +1351,14 @@ def audit_dynamic_glb(
                     has_skinned_prim = True
                     j_raw, w_raw = _raw_accessor(ja_i), _raw_accessor(wa_i)
                     if j_raw is not None and w_raw is not None and pos_cnt > 0:
-                        ac_j, base_j, step_j = j_raw
-                        ac_w, base_w, step_w = w_raw
+                        ac_j, blob_j, base_j, step_j = j_raw
+                        ac_w, blob_w, base_w, step_w = w_raw
                         jct, wct, wnorm = ac_j["componentType"], ac_w["componentType"], bool(ac_w.get("normalized", False))
                         jfmt, wfmt = "<4" + COMP_FMT[jct], "<4" + COMP_FMT[wct]
                         bad_w = bad_j = False
                         for k in range(pos_cnt):
-                            jv = struct.unpack_from(jfmt, bin_blob, base_j + k * step_j)
-                            wv = [_dequant(x, wct, wnorm) for x in struct.unpack_from(wfmt, bin_blob, base_w + k * step_w)]
+                            jv = struct.unpack_from(jfmt, blob_j, base_j + k * step_j)
+                            wv = [_dequant(x, wct, wnorm) for x in struct.unpack_from(wfmt, blob_w, base_w + k * step_w)]
                             if any(not math.isfinite(x) or x < -1e-5 for x in wv) or abs(sum(wv) - 1.0) > 2e-3:
                                 bad_w = True
                             if max_j_for_mesh > 0 and any(jv[c] >= max_j_for_mesh for c in range(4) if wv[c] > 0.0):
@@ -819,9 +1382,9 @@ def audit_dynamic_glb(
                         total_tris += icnt // 3
                         i_raw = _raw_accessor(ia)
                         if i_raw is not None and pos_cnt > 0 and icnt <= 300000:
-                            ac_i, base_i, step_i = i_raw
+                            ac_i, blob_i, base_i, step_i = i_raw
                             ifmt = "<" + COMP_FMT[ac_i["componentType"]]
-                            if any(struct.unpack_from(ifmt, bin_blob, base_i + k * step_i)[0] >= pos_cnt for k in range(icnt)):
+                            if any(struct.unpack_from(ifmt, blob_i, base_i + k * step_i)[0] >= pos_cnt for k in range(icnt)):
                                 viols.append(f"INDEX_OUT_OF_RANGE:{mi},{pi}")
             elif pos_cnt > 0:
                 if (pos_cnt % 3) != 0:
@@ -832,7 +1395,7 @@ def audit_dynamic_glb(
             p_raw = _raw_accessor(pa_i) if _is_int(pa_i) else None
             n_raw = _raw_accessor(na_i) if _is_int(na_i) else None
             if p_raw is not None and pos_cnt > 0:
-                ac_p, base_p, step_p = p_raw
+                ac_p, blob_p, base_p, step_p = p_raw
                 pct0, pnorm0 = ac_p["componentType"], bool(ac_p.get("normalized", False))
                 pfmt = "<3" + COMP_FMT[pct0]
                 step_k = max(1, pos_cnt // 4096)
@@ -849,22 +1412,23 @@ def audit_dynamic_glb(
                     for j_ord, j_node in enumerate(jts0):
                         wm_j = world_mats[j_node] if (_is_int(j_node) and 0 <= j_node < len(world_mats)) else _mat4_identity()
                         if ibm0_raw is not None and j_ord < ibm0_raw[0]["count"]:
-                            ibm_j = _mat4_from_col_major(list(struct.unpack_from("<16f", bin_blob, ibm0_raw[1] + j_ord * ibm0_raw[2])))
+                            _, blob_ibm0, base_ibm0, step_ibm0 = ibm0_raw
+                            ibm_j = _mat4_from_col_major(list(struct.unpack_from("<16f", blob_ibm0, base_ibm0 + j_ord * step_ibm0)))
                             joint_skin_mats.append(_mat4_mul(wm_j, ibm_j))
                         else:
                             joint_skin_mats.append(wm_j)
                 skin_deq = joint_skin_mats[0] if joint_skin_mats else _mat4_identity()
                 for k in range(0, pos_cnt, step_k):
-                    rx, ry, rz = struct.unpack_from(pfmt, bin_blob, base_p + k * step_p)
+                    rx, ry, rz = struct.unpack_from(pfmt, blob_p, base_p + k * step_p)
                     lp = (_dequant(rx, pct0, pnorm0), _dequant(ry, pct0, pnorm0), _dequant(rz, pct0, pnorm0))
                     lpts.append(lp)
                     if skin_list and joint_skin_mats and j_lbs_raw is not None and w_lbs_raw is not None:
-                        ac_jl, b_jl, st_jl = j_lbs_raw
-                        ac_wl, b_wl, st_wl = w_lbs_raw
-                        jv_k = struct.unpack_from("<4" + COMP_FMT[ac_jl["componentType"]], bin_blob, b_jl + k * st_jl)
+                        ac_jl, blob_jl, b_jl, st_jl = j_lbs_raw
+                        ac_wl, blob_wl, b_wl, st_wl = w_lbs_raw
+                        jv_k = struct.unpack_from("<4" + COMP_FMT[ac_jl["componentType"]], blob_jl, b_jl + k * st_jl)
                         wv_k = [
                             _dequant(x, ac_wl["componentType"], bool(ac_wl.get("normalized", False)))
-                            for x in struct.unpack_from("<4" + COMP_FMT[ac_wl["componentType"]], bin_blob, b_wl + k * st_wl)
+                            for x in struct.unpack_from("<4" + COMP_FMT[ac_wl["componentType"]], blob_wl, b_wl + k * st_wl)
                         ]
                         sx_p = sy_p = sz_p = 0.0
                         for c_i in range(4):
@@ -875,18 +1439,21 @@ def audit_dynamic_glb(
                                 sy_p += wc * tp[1]
                                 sz_p += wc * tp[2]
                         sampled_world_pts.append((sx_p, sy_p, sz_p))
+                        if len(skinned_lbs_samples) < 1024:
+                            skinned_lbs_samples.append((skin_list[0], lp, (int(jv_k[0]), int(jv_k[1]), int(jv_k[2]), int(jv_k[3])), (wv_k[0], wv_k[1], wv_k[2], wv_k[3])))
+                        bind_skin_pts.append((sx_p, sy_p, sz_p))
                     elif skin_list:
                         sampled_world_pts.append(_transform_pt(skin_deq, lp))
                     else:
                         for wm in inst_mats:
                             sampled_world_pts.append(_transform_pt(wm, lp))
                 if n_raw is not None:
-                    ac_n, base_n, step_n = n_raw
+                    ac_n, blob_n, base_n, step_n = n_raw
                     nct0, nnorm0 = ac_n["componentType"], bool(ac_n.get("normalized", False))
                     nfmt = "<3" + COMP_FMT[nct0]
                     wm0 = skin_deq if skin_list else inst_mats[0]
                     for k in range(0, pos_cnt, step_k):
-                        nx, ny, nz = struct.unpack_from(nfmt, bin_blob, base_n + k * step_n)
+                        nx, ny, nz = struct.unpack_from(nfmt, blob_n, base_n + k * step_n)
                         ln = (_dequant(nx, nct0, nnorm0), _dequant(ny, nct0, nnorm0), _dequant(nz, nct0, nnorm0))
                         sampled_world_nrms.append(_transform_dir(wm0, ln))
 
@@ -987,6 +1554,186 @@ def audit_dynamic_glb(
                         w_nm = str(nodes[w_ni].get("name", w_ni))
                         viols.append(f"VEHICLE_PAPER_WHEEL_SQUASH:{w_nm}:{dims[0]/max(dims[2],1e-6):.3f}")
 
+    # 8. glTF 2.0 animations track audit & mid-clip posed LBS AABB stability check
+    anims = gltf.get("animations") if isinstance(gltf.get("animations"), list) else []
+    bind_skin_diag = 0.0
+    if len(bind_skin_pts) >= 4:
+        bx = [p[0] for p in bind_skin_pts]
+        by = [p[1] for p in bind_skin_pts]
+        bz = [p[2] for p in bind_skin_pts]
+        bind_skin_diag = math.sqrt((max(bx) - min(bx)) ** 2 + (max(by) - min(by)) ** 2 + (max(bz) - min(bz)) ** 2)
+
+    for ani_i, anim in enumerate(anims):
+        if not isinstance(anim, dict) or not isinstance(anim.get("samplers"), list) or not isinstance(anim.get("channels"), list) or not anim["samplers"] or not anim["channels"]:
+            viols.append(f"INVALID_ANIMATION:{ani_i}")
+            continue
+        smps = anim["samplers"]
+        chs = anim["channels"]
+        smp_times: dict[int, list[float]] = {}
+        for si_a, smp in enumerate(smps):
+            if not isinstance(smp, dict):
+                viols.append(f"INVALID_ANIMATION_SAMPLER:{ani_i},{si_a}")
+                continue
+            inp_i, out_i = smp.get("input"), smp.get("output")
+            interp = smp.get("interpolation", "LINEAR")
+            if interp not in ("LINEAR", "STEP", "CUBICSPLINE") or not (_is_int(inp_i) and 0 <= inp_i < len(accs) and _is_int(out_i) and 0 <= out_i < len(accs)):
+                viols.append(f"INVALID_ANIMATION_SAMPLER:{ani_i},{si_a}")
+                continue
+            ac_in = accs[inp_i]
+            if not (isinstance(ac_in, dict) and ac_in.get("type") == "SCALAR" and ac_in.get("componentType") == 5126):
+                viols.append(f"INVALID_ANIMATION_INPUT:{ani_i},{si_a}")
+                continue
+            in_raw = _raw_accessor(inp_i)
+            if in_raw is not None:
+                _, blob_t, base_t, step_t = in_raw
+                ts = [struct.unpack_from("<f", blob_t, base_t + k * step_t)[0] for k in range(ac_in["count"])]
+                if any(not math.isfinite(t) for t in ts) or ts[0] < -1e-5 or any(ts[k] < ts[k - 1] - 1e-6 for k in range(1, len(ts))):
+                    viols.append(f"ANIMATION_TIMESTAMP_NON_MONOTONIC:{ani_i},{si_a}")
+                else:
+                    smp_times[si_a] = ts
+
+        posed_overrides: dict[int, dict[str, list[float]]] = {}
+        t_all = [t for ts in smp_times.values() for t in ts]
+        t_mid = 0.5 * (min(t_all) + max(t_all)) if t_all else 0.0
+
+        for ci_a, ch in enumerate(chs):
+            if not isinstance(ch, dict) or not isinstance(ch.get("target"), dict):
+                viols.append(f"INVALID_ANIMATION_CHANNEL:{ani_i},{ci_a}")
+                continue
+            s_idx = ch.get("sampler")
+            t_node = ch["target"].get("node")
+            t_path = ch["target"].get("path")
+            if not (_is_int(s_idx) and 0 <= s_idx < len(smps) and isinstance(smps[s_idx], dict) and t_path in ("translation", "rotation", "scale", "weights")):
+                viols.append(f"INVALID_ANIMATION_CHANNEL:{ani_i},{ci_a}")
+                continue
+            if t_node is not None and not (_is_int(t_node) and 0 <= t_node < len(nodes)):
+                viols.append(f"INVALID_ANIMATION_CHANNEL:{ani_i},{ci_a}")
+                continue
+            smp = smps[s_idx]
+            inp_i, out_i = smp.get("input"), smp.get("output")
+            interp = smp.get("interpolation", "LINEAR")
+            if not (_is_int(inp_i) and 0 <= inp_i < len(accs) and _is_int(out_i) and 0 <= out_i < len(accs)):
+                continue
+            ac_in, ac_out = accs[inp_i], accs[out_i]
+            if not (isinstance(ac_in, dict) and isinstance(ac_out, dict)):
+                continue
+            mult = 3 if interp == "CUBICSPLINE" else 1
+            if t_path in ("translation", "scale"):
+                if ac_out.get("type") != "VEC3" or ac_out.get("componentType") != 5126 or ac_out.get("count") != ac_in.get("count", 0) * mult:
+                    viols.append(f"ANIMATION_SAMPLER_COUNT_MISMATCH:{ani_i},{s_idx}")
+                    continue
+            elif t_path == "rotation":
+                oct_r, onorm_r = ac_out.get("componentType"), ac_out.get("normalized", False)
+                rot_type_ok = ac_out.get("type") == "VEC4" and ((oct_r == 5126 and not onorm_r) or (oct_r in (5120, 5121, 5122, 5123) and onorm_r is True))
+                if not rot_type_ok or ac_out.get("count") != ac_in.get("count", 0) * mult:
+                    viols.append(f"ANIMATION_SAMPLER_COUNT_MISMATCH:{ani_i},{s_idx}")
+                    continue
+
+            out_raw = _raw_accessor(out_i)
+            if out_raw is not None and t_path in ("translation", "rotation", "scale") and s_idx in smp_times and _is_int(t_node):
+                _, blob_o, base_o, step_o = out_raw
+                oct0, onorm0 = ac_out["componentType"], bool(ac_out.get("normalized", False))
+                arity0 = TYPE_ARITY[ac_out["type"]]
+                ofmt = f"<{arity0}{COMP_FMT[oct0]}"
+                ts = smp_times[s_idx]
+                vals_kf: list[tuple[float, ...]] = []
+                for k in range(len(ts)):
+                    v_idx = (k * 3 + 1) if interp == "CUBICSPLINE" else k
+                    raw_v = struct.unpack_from(ofmt, blob_o, base_o + v_idx * step_o)
+                    vals_kf.append(tuple(_dequant(x, oct0, onorm0) for x in raw_v))
+                if t_path == "rotation":
+                    if any(not all(math.isfinite(x) for x in q) or abs(math.sqrt(sum(x * x for x in q)) - 1.0) > 2e-2 for q in vals_kf):
+                        viols.append(f"NON_UNIT_ANIMATION_QUATERNION:{ani_i},{s_idx}")
+                if ani_i == 0 and vals_kf:
+                    if len(ts) == 1 or t_mid <= ts[0]:
+                        samp_v = list(vals_kf[0])
+                    elif t_mid >= ts[-1]:
+                        samp_v = list(vals_kf[-1])
+                    else:
+                        hi_k = 1
+                        while hi_k < len(ts) - 1 and ts[hi_k] < t_mid:
+                            hi_k += 1
+                        lo_k = hi_k - 1
+                        dt = ts[hi_k] - ts[lo_k]
+                        alpha = 0.0 if (interp == "STEP" or dt <= 1e-9) else max(0.0, min(1.0, (t_mid - ts[lo_k]) / dt))
+                        v0_k, v1_k = vals_kf[lo_k], vals_kf[hi_k]
+                        if t_path == "rotation":
+                            dot_q = sum(v0_k[c] * v1_k[c] for c in range(4))
+                            sgn = -1.0 if dot_q < 0.0 else 1.0
+                            rq = [(1.0 - alpha) * v0_k[c] + alpha * sgn * v1_k[c] for c in range(4)]
+                            qn = math.sqrt(sum(x * x for x in rq)) or 1.0
+                            samp_v = [x / qn for x in rq]
+                        else:
+                            samp_v = [(1.0 - alpha) * v0_k[c] + alpha * v1_k[c] for c in range(3)]
+                    posed_overrides.setdefault(t_node, {})[t_path] = samp_v
+
+        if ani_i == 0 and posed_overrides and skinned_lbs_samples and bind_skin_diag > 1e-3:
+            posed_local: list[list[list[float]]] = []
+            dummy_v: list[str] = []
+            for ni, nd in enumerate(nodes):
+                if isinstance(nd, dict) and ni in posed_overrides and "matrix" not in nd:
+                    nd_p = dict(nd)
+                    nd_p.update(posed_overrides[ni])
+                    posed_local.append(_node_local_mat4(nd_p, ni, dummy_v))
+                else:
+                    posed_local.append(local_mats[ni])
+            posed_world: list[list[list[float]]] = [_mat4_identity() for _ in range(len(nodes))]
+            p_state = [0] * len(nodes)
+
+            def _resolve_posed(ni: int) -> list[list[float]]:
+                if p_state[ni] == 2:
+                    return posed_world[ni]
+                if p_state[ni] == 1:
+                    return _mat4_identity()
+                p_state[ni] = 1
+                p_idx = parents.get(ni)
+                wm_p = posed_local[ni] if p_idx is None else _mat4_mul(_resolve_posed(p_idx), posed_local[ni])
+                posed_world[ni] = wm_p
+                p_state[ni] = 2
+                return wm_p
+
+            for ni in range(len(nodes)):
+                _resolve_posed(ni)
+
+            posed_skin_mats: dict[int, list[list[list[float]]]] = {}
+            for si_p, sk_p in enumerate(skins):
+                if not isinstance(sk_p, dict) or not isinstance(sk_p.get("joints"), list):
+                    continue
+                jts_p = sk_p["joints"]
+                ibm_pi = sk_p.get("inverseBindMatrices")
+                ibm_praw = _raw_accessor(ibm_pi) if _is_int(ibm_pi) else None
+                jmats_p: list[list[list[float]]] = []
+                for j_ord, j_node in enumerate(jts_p):
+                    wm_j = posed_world[j_node] if (_is_int(j_node) and 0 <= j_node < len(posed_world)) else _mat4_identity()
+                    if ibm_praw is not None and j_ord < ibm_praw[0]["count"]:
+                        _, blob_ibmp, base_ibmp, step_ibmp = ibm_praw
+                        ibm_j = _mat4_from_col_major(list(struct.unpack_from("<16f", blob_ibmp, base_ibmp + j_ord * step_ibmp)))
+                        jmats_p.append(_mat4_mul(wm_j, ibm_j))
+                    else:
+                        jmats_p.append(wm_j)
+                posed_skin_mats[si_p] = jmats_p
+
+            posed_pts: list[tuple[float, float, float]] = []
+            for sk_idx, lp, jv4, wv4 in skinned_lbs_samples:
+                jmats_p = posed_skin_mats.get(sk_idx, [])
+                if not jmats_p:
+                    continue
+                px_s = py_s = pz_s = 0.0
+                for c_i in range(4):
+                    wc = wv4[c_i]
+                    if wc > 0.0 and 0 <= jv4[c_i] < len(jmats_p):
+                        tp = _transform_pt(jmats_p[jv4[c_i]], lp)
+                        px_s += wc * tp[0]
+                        py_s += wc * tp[1]
+                        pz_s += wc * tp[2]
+                posed_pts.append((px_s, py_s, pz_s))
+            if len(posed_pts) >= 4:
+                pxs, pys, pzs = [p[0] for p in posed_pts], [p[1] for p in posed_pts], [p[2] for p in posed_pts]
+                psx, psy, psz = max(pxs) - min(pxs), max(pys) - min(pys), max(pzs) - min(pzs)
+                posed_diag = math.sqrt(psx * psx + psy * psy + psz * psz)
+                if not math.isfinite(posed_diag) or min(psx, psy, psz) <= 1e-4 or posed_diag < 0.20 * bind_skin_diag or posed_diag > 4.0 * bind_skin_diag:
+                    viols.append(f"POSED_SKIN_AABB_COLLAPSE_OR_EXPLOSION:{ani_i}:ratio={posed_diag/max(bind_skin_diag,1e-6):.3f}")
+
     return {
         "ok": not viols,
         "profile": profile,
@@ -996,13 +1743,21 @@ def audit_dynamic_glb(
         "materials": len(mats),
         "images": len(images),
         "skins": len(skins),
+        "animations": len(anims),
         "quantized": needs_quant_ext,
+        "meshoptCompressed": bool(meshopt_bvs),
         "violations": viols,
     }
 
 
-def quantize_pack_glb(in_path: Path, out_path: Path, *, strip_trademark_nodes: bool = False) -> dict[str, Any]:
-    """Pure-Python float32 -> 16-bit KHR_mesh_quantization repacker preserving skinning, sockets & hard-edge normals."""
+def quantize_pack_glb(
+    in_path: Path,
+    out_path: Path,
+    *,
+    strip_trademark_nodes: bool = False,
+    meshopt_compress: bool = False,
+) -> dict[str, Any]:
+    """Pure-Python float32 -> 16-bit KHR_mesh_quantization (+ optional EXT_meshopt_compression) repacker preserving skinning, sockets & hard-edge normals."""
     raw = _read_bounded_file(in_path)
     gltf_in, bin_in, p_viols = _parse_glb(raw)
     if p_viols or not gltf_in:
@@ -1067,33 +1822,103 @@ def quantize_pack_glb(in_path: Path, out_path: Path, *, strip_trademark_nodes: b
                 if isinstance(item, dict) and isinstance(item.get("name"), str) and TRADEMARK_RE.search(item["name"]):
                     item["name"] = TRADEMARK_RE.sub("_stripped_", item["name"])
 
+    in_bv_cache: dict[int, bytes] = {}
+
+    def _get_in_bv_slice(bvi: int) -> bytes:
+        if bvi in in_bv_cache:
+            return in_bv_cache[bvi]
+        bv = bvs_in[bvi]
+        ext_bv = bv.get("extensions") if isinstance(bv.get("extensions"), dict) else {}
+        mo = ext_bv.get("EXT_meshopt_compression") or ext_bv.get("KHR_meshopt_compression")
+        if isinstance(mo, dict):
+            m_bo = mo.get("byteOffset", 0)
+            m_bl = mo["byteLength"]
+            raw_bv = decode_meshopt_buffer(
+                bin_in[m_bo : m_bo + m_bl],
+                int(mo["count"]),
+                int(mo["byteStride"]),
+                str(mo["mode"]),
+                str(mo.get("filter", "NONE")),
+            )
+        else:
+            bo = bv.get("byteOffset", 0)
+            bl = bv["byteLength"]
+            raw_bv = bin_in[bo : bo + bl]
+        in_bv_cache[bvi] = raw_bv
+        return raw_bv
+
     def _read_acc_floats(ai: int) -> list[tuple[float, ...]]:
         ac = accs_in[ai]
         bv = bvs_in[ac["bufferView"]]
+        bv_bytes = _get_in_bv_slice(ac["bufferView"])
         ct, atp, cnt, abo = ac["componentType"], ac["type"], ac["count"], ac.get("byteOffset", 0)
         norm = bool(ac.get("normalized", False))
         ar = TYPE_ARITY[atp]
         esz = COMP_BYTES[ct] * ar
         step = bv.get("byteStride", esz)
-        base = bv.get("byteOffset", 0) + abo
         fmt = f"<{ar}{COMP_FMT[ct]}"
         out: list[tuple[float, ...]] = []
         for k in range(cnt):
-            vals = struct.unpack_from(fmt, bin_in, base + k * step)
+            vals = struct.unpack_from(fmt, bv_bytes, abo + k * step)
             out.append(tuple(_dequant(v, ct, norm) for v in vals))
         return out
 
     new_bin = bytearray()
     new_bvs: list[dict[str, Any]] = []
     new_accs: list[dict[str, Any]] = []
+    fb_cursor = 0
+    used_meshopt = False
 
-    def _append_bv(payload: bytes, *, stride: int | None = None, target: int | None = None) -> int:
+    def _append_bv(
+        payload: bytes,
+        *,
+        stride: int | None = None,
+        target: int | None = None,
+        meshopt_mode: str | None = None,
+        elem_count: int = 0,
+        elem_stride: int = 0,
+    ) -> int:
+        nonlocal fb_cursor, used_meshopt
         pad = (4 - (len(new_bin) % 4)) % 4
         if pad:
             new_bin.extend(b"\x00" * pad)
+        if meshopt_compress and meshopt_mode in ("ATTRIBUTES", "TRIANGLES") and elem_count > 0 and elem_stride > 0:
+            comp_bytes = (
+                encode_meshopt_v0_attributes(payload, elem_count, elem_stride)
+                if meshopt_mode == "ATTRIBUTES"
+                else encode_meshopt_v1_triangles(payload, elem_count, elem_stride)
+            )
+            comp_bo = len(new_bin)
+            new_bin.extend(comp_bytes)
+            fb_pad = (4 - (fb_cursor % 4)) % 4
+            fb_bo = fb_cursor + fb_pad
+            fb_cursor = fb_bo + len(payload)
+            used_meshopt = True
+            bv_obj: dict[str, Any] = {
+                "buffer": 1,
+                "byteOffset": fb_bo,
+                "byteLength": len(payload),
+                "extensions": {
+                    "EXT_meshopt_compression": {
+                        "buffer": 0,
+                        "byteOffset": comp_bo,
+                        "byteLength": len(comp_bytes),
+                        "byteStride": elem_stride,
+                        "count": elem_count,
+                        "mode": meshopt_mode,
+                    }
+                },
+            }
+            if stride is not None and target == 34962:
+                bv_obj["byteStride"] = stride
+            if target is not None:
+                bv_obj["target"] = target
+            new_bvs.append(bv_obj)
+            return len(new_bvs) - 1
+
         bo = len(new_bin)
         new_bin.extend(payload)
-        bv_obj: dict[str, Any] = {"buffer": 0, "byteOffset": bo, "byteLength": len(payload)}
+        bv_obj = {"buffer": 0, "byteOffset": bo, "byteLength": len(payload)}
         if stride is not None:
             bv_obj["byteStride"] = stride
         if target is not None:
@@ -1101,17 +1926,46 @@ def quantize_pack_glb(in_path: Path, out_path: Path, *, strip_trademark_nodes: b
         new_bvs.append(bv_obj)
         return len(new_bvs) - 1
 
-    def _copy_raw_acc(ai: int, *, target: int | None = None) -> int:
+    def _copy_raw_acc(ai: int, *, target: int | None = None, compress_triangles: bool = False) -> int:
         ac = copy.deepcopy(accs_in[ai])
         bv = bvs_in[ac["bufferView"]]
+        bv_bytes = _get_in_bv_slice(ac["bufferView"])
         ct, atp, cnt, abo = ac["componentType"], ac["type"], ac["count"], ac.get("byteOffset", 0)
         esz = COMP_BYTES[ct] * TYPE_ARITY[atp]
         step = bv.get("byteStride", esz)
-        base = bv.get("byteOffset", 0) + abo
         chunks = bytearray()
         for k in range(cnt):
-            chunks.extend(bin_in[base + k * step : base + k * step + esz])
-        bvi = _append_bv(bytes(chunks), stride=(esz if target == 34962 and (esz % 4) == 0 else None), target=target)
+            chunks.extend(bv_bytes[abo + k * step : abo + k * step + esz])
+        if target == 34963 and atp == "SCALAR" and ct in (5121, 5123, 5125) and (cnt % 3) == 0:
+            ifmt_in = "<" + COMP_FMT[ct]
+            idxs = [struct.unpack_from(ifmt_in, chunks, k * COMP_BYTES[ct])[0] for k in range(cnt)]
+            max_idx = max(idxs, default=0)
+            if max_idx < 65535:
+                out_ct, out_esz, out_fmt = 5123, 2, "<H"
+            else:
+                out_ct, out_esz, out_fmt = 5125, 4, "<I"
+            repacked = b"".join(struct.pack(out_fmt, v) for v in idxs)
+            bvi = _append_bv(
+                repacked,
+                target=34963,
+                meshopt_mode=("TRIANGLES" if compress_triangles else None),
+                elem_count=cnt,
+                elem_stride=out_esz,
+            )
+            ac["componentType"] = out_ct
+            ac["bufferView"] = bvi
+            ac["byteOffset"] = 0
+            new_accs.append(ac)
+            return len(new_accs) - 1
+        use_attr_mopt = target == 34962 and (esz % 4) == 0 and esz <= 256
+        bvi = _append_bv(
+            bytes(chunks),
+            stride=(esz if target == 34962 and (esz % 4) == 0 else None),
+            target=target,
+            meshopt_mode=("ATTRIBUTES" if use_attr_mopt else None),
+            elem_count=(cnt if use_attr_mopt else 0),
+            elem_stride=(esz if use_attr_mopt else 0),
+        )
         ac["bufferView"] = bvi
         ac["byteOffset"] = 0
         new_accs.append(ac)
@@ -1120,9 +1974,7 @@ def quantize_pack_glb(in_path: Path, out_path: Path, *, strip_trademark_nodes: b
     # Preserve embedded bufferView images
     for im in gltf.get("images", []):
         if isinstance(im, dict) and _is_int(im.get("bufferView")):
-            bv_im = bvs_in[im["bufferView"]]
-            bo_im, bl_im = bv_im.get("byteOffset", 0), bv_im["byteLength"]
-            im["bufferView"] = _append_bv(bin_in[bo_im : bo_im + bl_im])
+            im["bufferView"] = _append_bv(_get_in_bv_slice(im["bufferView"]))
 
     # Map meshes -> skins so multi-mesh shared skins get one unified dequantization box
     mesh_to_skin: dict[int, int] = {}
@@ -1152,22 +2004,19 @@ def quantize_pack_glb(in_path: Path, out_path: Path, *, strip_trademark_nodes: b
                             cur[d] = min(cur[d], b_box[d])
                             cur[d + 3] = max(cur[d + 3], b_box[d + 3])
 
-    def _box_ch(bb: list[float], *, isotropic: bool = False) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+    def _box_ch(bb: list[float]) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
         cx, cy, cz = 0.5 * (bb[0] + bb[3]), 0.5 * (bb[1] + bb[4]), 0.5 * (bb[2] + bb[5])
         hx, hy, hz = max(0.5 * (bb[3] - bb[0]), 1e-6), max(0.5 * (bb[4] - bb[1]), 1e-6), max(0.5 * (bb[5] - bb[2]), 1e-6)
-        if isotropic:
-            h_iso = max(hx, hy, hz)
-            return (cx, cy, cz), (h_iso, h_iso, h_iso)
         return (cx, cy, cz), (hx, hy, hz)
 
     used_uv_transform = False
     for mi, mesh in enumerate(meshes):
         sk_i = mesh_to_skin.get(mi)
-        c_pos, h_pos = _box_ch(skin_pos_bounds[sk_i], isotropic=True) if sk_i is not None else _box_ch(mesh_pos_bounds[mi])
+        c_pos, h_pos = _box_ch(skin_pos_bounds[sk_i] if sk_i is not None else mesh_pos_bounds[mi])
         for pr in mesh.get("primitives", []):
             at = pr.get("attributes", {})
             if _is_int(pr.get("indices")):
-                pr["indices"] = _copy_raw_acc(pr["indices"], target=34963)
+                pr["indices"] = _copy_raw_acc(pr["indices"], target=34963, compress_triangles=True)
             for aname in list(at.keys()):
                 ai = at[aname]
                 if aname == "POSITION":
@@ -1183,7 +2032,7 @@ def quantize_pack_glb(in_path: Path, out_path: Path, *, strip_trademark_nodes: b
                             qmin[d] = min(qmin[d], qv)
                             qmax[d] = max(qmax[d], qv)
                         buf_p.extend(struct.pack("<4h", qx, qy, qz, 0))
-                    bvi = _append_bv(bytes(buf_p), stride=8, target=34962)
+                    bvi = _append_bv(bytes(buf_p), stride=8, target=34962, meshopt_mode="ATTRIBUTES", elem_count=len(pts), elem_stride=8)
                     new_accs.append({
                         "bufferView": bvi,
                         "componentType": 5122,
@@ -1206,7 +2055,7 @@ def quantize_pack_glb(in_path: Path, out_path: Path, *, strip_trademark_nodes: b
                             max(-32767, min(32767, int(round((nz / ln) * 32767.0)))),
                             0,
                         ))
-                    bvi = _append_bv(bytes(buf_n), stride=8, target=34962)
+                    bvi = _append_bv(bytes(buf_n), stride=8, target=34962, meshopt_mode="ATTRIBUTES", elem_count=len(nrms), elem_stride=8)
                     new_accs.append({"bufferView": bvi, "componentType": 5122, "normalized": True, "count": len(nrms), "type": "VEC3"})
                     at[aname] = len(new_accs) - 1
                 elif aname == "TANGENT":
@@ -1220,7 +2069,7 @@ def quantize_pack_glb(in_path: Path, out_path: Path, *, strip_trademark_nodes: b
                             max(-32767, min(32767, int(round(max(-1.0, min(1.0, tz)) * 32767.0)))),
                             32767 if tw >= 0.0 else -32767,
                         ))
-                    bvi = _append_bv(bytes(buf_t), stride=8, target=34962)
+                    bvi = _append_bv(bytes(buf_t), stride=8, target=34962, meshopt_mode="ATTRIBUTES", elem_count=len(tgs), elem_stride=8)
                     new_accs.append({"bufferView": bvi, "componentType": 5122, "normalized": True, "count": len(tgs), "type": "VEC4"})
                     at[aname] = len(new_accs) - 1
                 elif aname in ("TEXCOORD_0", "TEXCOORD_1"):
@@ -1235,7 +2084,7 @@ def quantize_pack_glb(in_path: Path, out_path: Path, *, strip_trademark_nodes: b
                         qu = max(0, min(65535, int(round(((u0 - u_off) / u_scl) * 65535.0))))
                         qv = max(0, min(65535, int(round(((v0 - v_off) / v_scl) * 65535.0))))
                         buf_u.extend(struct.pack("<2H", qu, qv))
-                    bvi = _append_bv(bytes(buf_u), stride=4, target=34962)
+                    bvi = _append_bv(bytes(buf_u), stride=4, target=34962, meshopt_mode="ATTRIBUTES", elem_count=len(uvs), elem_stride=4)
                     new_accs.append({"bufferView": bvi, "componentType": 5123, "normalized": True, "count": len(uvs), "type": "VEC2"})
                     at[aname] = len(new_accs) - 1
                     if needs_xform and aname == "TEXCOORD_0" and _is_int(pr.get("material")) and 0 <= pr["material"] < len(mats):
@@ -1258,18 +2107,19 @@ def quantize_pack_glb(in_path: Path, out_path: Path, *, strip_trademark_nodes: b
                             max(0, min(65535, int(round(max(0.0, min(1.0, b_c)) * 65535.0)))),
                             max(0, min(65535, int(round(max(0.0, min(1.0, a_c)) * 65535.0)))),
                         ))
-                    bvi = _append_bv(bytes(buf_c), stride=8, target=34962)
+                    bvi = _append_bv(bytes(buf_c), stride=8, target=34962, meshopt_mode="ATTRIBUTES", elem_count=len(cols), elem_stride=8)
                     new_accs.append({"bufferView": bvi, "componentType": 5123, "normalized": True, "count": len(cols), "type": "VEC4"})
                     at[aname] = len(new_accs) - 1
                 elif aname == "JOINTS_0":
                     jts_v = _read_acc_floats(ai)
                     max_j = max((int(round(max(v))) for v in jts_v), default=0)
                     use_u8 = max_j <= 255
+                    jst = 4 if use_u8 else 8
                     buf_j = bytearray()
                     for j0, j1, j2, j3 in jts_v:
                         ij = (max(0, int(round(j0))), max(0, int(round(j1))), max(0, int(round(j2))), max(0, int(round(j3))))
                         buf_j.extend(struct.pack("<4B" if use_u8 else "<4H", *ij))
-                    bvi = _append_bv(bytes(buf_j), stride=(4 if use_u8 else 8), target=34962)
+                    bvi = _append_bv(bytes(buf_j), stride=jst, target=34962, meshopt_mode="ATTRIBUTES", elem_count=len(jts_v), elem_stride=jst)
                     new_accs.append({"bufferView": bvi, "componentType": (5121 if use_u8 else 5123), "count": len(jts_v), "type": "VEC4"})
                     at[aname] = len(new_accs) - 1
                 elif aname == "WEIGHTS_0":
@@ -1286,7 +2136,7 @@ def quantize_pack_glb(in_path: Path, out_path: Path, *, strip_trademark_nodes: b
                         for c_idx in order[: max(0, rem)]:
                             qw[c_idx] += 1
                         buf_w.extend(struct.pack("<4H", *qw))
-                    bvi = _append_bv(bytes(buf_w), stride=8, target=34962)
+                    bvi = _append_bv(bytes(buf_w), stride=8, target=34962, meshopt_mode="ATTRIBUTES", elem_count=len(wts), elem_stride=8)
                     new_accs.append({"bufferView": bvi, "componentType": 5123, "normalized": True, "count": len(wts), "type": "VEC4"})
                     at[aname] = len(new_accs) - 1
                 else:
@@ -1302,7 +2152,7 @@ def quantize_pack_glb(in_path: Path, out_path: Path, *, strip_trademark_nodes: b
         else:
             old_ibms = [_mat4_identity() for _ in range(jcnt)]
         if si in skin_pos_bounds:
-            c_s, h_s = _box_ch(skin_pos_bounds[si], isotropic=True)
+            c_s, h_s = _box_ch(skin_pos_bounds[si])
             m_deq = [
                 [h_s[0], 0.0, 0.0, c_s[0]],
                 [0.0, h_s[1], 0.0, c_s[1]],
@@ -1342,11 +2192,18 @@ def quantize_pack_glb(in_path: Path, out_path: Path, *, strip_trademark_nodes: b
                     if _is_int(smp.get("output")):
                         smp["output"] = _copy_raw_acc(smp["output"])
 
-    used_l = list(dict.fromkeys([*(gltf.get("extensionsUsed") or []), "KHR_mesh_quantization", *(["KHR_texture_transform"] if used_uv_transform else [])]))
-    req_l = list(dict.fromkeys([*(gltf.get("extensionsRequired") or []), "KHR_mesh_quantization", *(["KHR_texture_transform"] if used_uv_transform else [])]))
+    ext_add = ["KHR_mesh_quantization"]
+    if used_uv_transform:
+        ext_add.append("KHR_texture_transform")
+    if used_meshopt:
+        ext_add.append("EXT_meshopt_compression")
+    used_l = list(dict.fromkeys([*(gltf.get("extensionsUsed") or []), *ext_add]))
+    req_l = list(dict.fromkeys([*(gltf.get("extensionsRequired") or []), *ext_add]))
     gltf["extensionsUsed"] = used_l
     gltf["extensionsRequired"] = req_l
     gltf["buffers"] = [{"byteLength": len(new_bin)}]
+    if used_meshopt:
+        gltf["buffers"].append({"byteLength": fb_cursor, "extensions": {"EXT_meshopt_compression": {"fallback": True}}})
     gltf["bufferViews"] = new_bvs
     gltf["accessors"] = new_accs
 
@@ -1357,6 +2214,7 @@ def quantize_pack_glb(in_path: Path, out_path: Path, *, strip_trademark_nodes: b
         "inBytes": len(raw),
         "outBytes": len(out_bytes),
         "ratio": round(len(out_bytes) / max(1, len(raw)), 4),
+        "meshoptCompressed": used_meshopt,
     }
 
 
@@ -1450,6 +2308,8 @@ def _pack_mesh_glb(
         ub = b"".join(struct.pack("<2f", *u) for u in uvs)
         ia = _add_acc(ib, 5125, len(tris) * 3, "SCALAR")
         pa = _add_acc(pb, 5126, len(pts), "VEC3")
+        accs[pa]["min"] = [min(p[0] for p in pts), min(p[1] for p in pts), min(p[2] for p in pts)]
+        accs[pa]["max"] = [max(p[0] for p in pts), max(p[1] for p in pts), max(p[2] for p in pts)]
         na = _add_acc(nb, 5126, len(nrms), "VEC3")
         ua = _add_acc(ub, 5126, len(uvs), "VEC2")
         attrs: dict[str, int] = {"POSITION": pa, "NORMAL": na, "TEXCOORD_0": ua}
@@ -1486,6 +2346,36 @@ def _pack_mesh_glb(
     }
     if skins_arr:
         gltf["skins"] = skins_arr
+        t_acc = _add_acc(struct.pack("<3f", 0.0, 0.25, 0.50), 5126, 3, "SCALAR")
+        accs[t_acc]["min"] = [0.0]
+        accs[t_acc]["max"] = [0.5]
+        tr_acc = _add_acc(
+            struct.pack("<9f", 0.0, 0.90, 0.0, 0.0, 0.88, -0.025, 0.0, 0.90, 0.0),
+            5126,
+            3,
+            "VEC3",
+        )
+        half_ang = math.radians(6.0)
+        sq, cq = math.sin(half_ang), math.cos(half_ang)
+        rot_acc = _add_acc(
+            struct.pack("<12f", 0.0, 0.0, 0.0, 1.0, sq, 0.0, 0.0, cq, 0.0, 0.0, 0.0, 1.0),
+            5126,
+            3,
+            "VEC4",
+        )
+        gltf["animations"] = [
+            {
+                "name": "Aim_Idle_Cycle",
+                "samplers": [
+                    {"input": t_acc, "interpolation": "LINEAR", "output": tr_acc},
+                    {"input": t_acc, "interpolation": "LINEAR", "output": rot_acc},
+                ],
+                "channels": [
+                    {"sampler": 0, "target": {"node": 0, "path": "translation"}},
+                    {"sampler": 1, "target": {"node": 1, "path": "rotation"}},
+                ],
+            }
+        ]
     return _build_glb_bytes(gltf, bytes(bin_b))
 
 
@@ -1507,15 +2397,22 @@ def run_selftest() -> dict[str, Any]:
         ]
         char_raw = base / "char_raw.glb"
         char_q16 = base / "char_q16.glb"
+        char_mopt = base / "char_q16_meshopt.glb"
         char_raw.write_bytes(_pack_mesh_glb(char_parts, skinned=True))
         qp_char = quantize_pack_glb(char_raw, char_q16)
         if qp_char["ratio"] >= 0.72:
             raise AssertionError(f"16-bit quantization failed to compress skinned character: {qp_char}")
         res_char = audit_dynamic_glb(char_q16, profile="character")
-        if not res_char["ok"] or not res_char["quantized"] or res_char["triangles"] < 4000:
+        if not res_char["ok"] or not res_char["quantized"] or res_char["triangles"] < 4000 or res_char["animations"] != 1:
             raise AssertionError(f"quantized skinned character failed audit: {res_char}")
+        qp_char_mopt = quantize_pack_glb(char_raw, char_mopt, meshopt_compress=True)
+        if not qp_char_mopt["meshoptCompressed"] or qp_char_mopt["ratio"] >= 0.45:
+            raise AssertionError(f"EXT_meshopt_compression failed expected compression ratio (<0.45): {qp_char_mopt}")
+        res_char_mopt = audit_dynamic_glb(char_mopt, profile="character")
+        if not res_char_mopt["ok"] or not res_char_mopt["meshoptCompressed"] or res_char_mopt["triangles"] != res_char["triangles"]:
+            raise AssertionError(f"meshopt skinned character failed audit: {res_char_mopt}")
 
-        # 2. 1P weapon with required sockets -> quantize-pack -> audit PASS
+        # 2. 1P weapon with required sockets -> quantize-pack + meshopt -> audit PASS
         wpn_parts = [
             ("Receiver_Body", *_synth_lobed_tube(0.0, 0.04, 0.12, 0.04, 0.06, 0.42, 2, 28, 30, 0.18), 0),
             ("Barrel_Shroud", *_synth_lobed_tube(0.0, 0.05, 0.46, 0.024, 0.024, 0.36, 2, 26, 28, 0.10), 0),
@@ -1530,12 +2427,12 @@ def run_selftest() -> dict[str, Any]:
         ]
         wpn_raw, wpn_q16 = base / "wpn_raw.glb", base / "wpn_q16.glb"
         wpn_raw.write_bytes(_pack_mesh_glb(wpn_parts, nodes_extra=wpn_sockets))
-        quantize_pack_glb(wpn_raw, wpn_q16)
+        quantize_pack_glb(wpn_raw, wpn_q16, meshopt_compress=True)
         res_wpn = audit_dynamic_glb(wpn_q16, profile="fp_weapon")
-        if not res_wpn["ok"] or res_wpn["triangles"] < 4000:
-            raise AssertionError(f"quantized 1P weapon failed audit: {res_wpn}")
+        if not res_wpn["ok"] or not res_wpn["meshoptCompressed"] or res_wpn["triangles"] < 4000:
+            raise AssertionError(f"quantized+meshopt 1P weapon failed audit: {res_wpn}")
 
-        # 3. Vehicle with trademark badge + 4 wide forged wheels -> unstripped FAIL, stripped quantize-pack PASS
+        # 3. Vehicle with trademark badge + 4 wide forged wheels -> unstripped FAIL, stripped quantize-pack + meshopt PASS
         veh_parts = [
             ("Chassis_Body", *_synth_lobed_tube(0.0, 0.55, 0.0, 0.92, 0.42, 4.20, 2, 44, 42, 0.24), 0),
             ("Cabin_Canopy", *_synth_lobed_tube(0.0, 0.96, -0.15, 0.72, 0.28, 1.85, 2, 24, 28, 0.30), 1),
@@ -1550,25 +2447,26 @@ def run_selftest() -> dict[str, Any]:
         res_veh_dirty = audit_dynamic_glb(veh_raw, profile="vehicle")
         if res_veh_dirty["ok"] or not any(v.startswith("TRADEMARK_NODE_UNSTRIPPED") for v in res_veh_dirty["violations"]):
             raise AssertionError(f"unstripped trademark node escaped audit: {res_veh_dirty}")
-        quantize_pack_glb(veh_raw, veh_q16, strip_trademark_nodes=True)
+        qp_veh = quantize_pack_glb(veh_raw, veh_q16, strip_trademark_nodes=True, meshopt_compress=True)
         res_veh = audit_dynamic_glb(veh_q16, profile="vehicle")
-        if not res_veh["ok"] or res_veh["triangles"] < 8000:
-            raise AssertionError(f"trademark-stripped quantized vehicle failed audit: {res_veh}")
+        if not res_veh["ok"] or not res_veh["meshoptCompressed"] or res_veh["triangles"] < 8000 or qp_veh["ratio"] >= 0.45:
+            raise AssertionError(f"trademark-stripped quantized+meshopt vehicle failed audit: {res_veh} / {qp_veh}")
 
-        # 4. Negative regression: paper-thin wheel (w_scale=0.50 -> width 0.075 / dia 0.68 = 0.11 < 0.22)
+        # 4. Negative regression: paper-thin wheel (even when EXT_meshopt_compression is active!)
         paper_parts = veh_parts[:2] + [
             ("Wheel_FL", *_synth_lobed_tube(-0.88, 0.34, 1.32, 0.34, 0.34, 0.075, 0, 18, 26, 0.0), 1),
             ("Wheel_FR", *_synth_lobed_tube(0.88, 0.34, 1.32, 0.34, 0.34, 0.075, 0, 18, 26, 0.0), 1),
             ("Wheel_RL", *_synth_lobed_tube(-0.90, 0.35, -1.34, 0.35, 0.35, 0.075, 0, 18, 26, 0.0), 1),
             ("Wheel_RR", *_synth_lobed_tube(0.90, 0.35, -1.34, 0.35, 0.35, 0.075, 0, 18, 26, 0.0), 1),
         ]
-        p_paper = base / "paper_veh.glb"
+        p_paper, p_paper_mopt = base / "paper_veh.glb", base / "paper_veh_mopt.glb"
         p_paper.write_bytes(_pack_mesh_glb(paper_parts))
-        res_paper = audit_dynamic_glb(p_paper, profile="vehicle")
-        if not any(v.startswith("VEHICLE_PAPER_WHEEL_SQUASH") for v in res_paper["violations"]):
-            raise AssertionError(f"paper wheel squash escaped audit: {res_paper}")
+        quantize_pack_glb(p_paper, p_paper_mopt, meshopt_compress=True)
+        res_paper = audit_dynamic_glb(p_paper_mopt, profile="vehicle")
+        if not res_paper["meshoptCompressed"] or not any(v.startswith("VEHICLE_PAPER_WHEEL_SQUASH") for v in res_paper["violations"]):
+            raise AssertionError(f"meshopt paper wheel squash escaped audit: {res_paper}")
 
-        # 5. Negative regression: high-subdivision sphere (>4,200 tris) caught by AT-01 primitive silhouette gate
+        # 5. Negative regression: high-subdivision sphere (>4,200 tris, meshopt-compressed) caught by AT-01 primitive silhouette gate
         sph_pts, sph_nrms, sph_uvs, sph_tris = [], [], [], []
         rings_s, segs_s = 46, 48
         for ri in range(rings_s + 1):
@@ -1583,11 +2481,12 @@ def run_selftest() -> dict[str, Any]:
             for si in range(segs_s):
                 a = ri * (segs_s + 1) + si
                 sph_tris.extend(((a, a + segs_s + 1, a + 1), (a + 1, a + segs_s + 1, a + segs_s + 2)))
-        p_sph = base / "sphere_proxy.glb"
+        p_sph, p_sph_mopt = base / "sphere_proxy.glb", base / "sphere_proxy_mopt.glb"
         p_sph.write_bytes(_pack_mesh_glb([("Sphere_Proxy", sph_pts, sph_nrms, sph_uvs, sph_tris, 0)]))
-        res_sph = audit_dynamic_glb(p_sph, profile="landmark")
-        if not any(v.startswith("AT01_PRIMITIVE_SILHOUETTE_DETECTED") for v in res_sph["violations"]):
-            raise AssertionError(f"high-tri sphere proxy escaped AT-01 silhouette gate: {res_sph}")
+        quantize_pack_glb(p_sph, p_sph_mopt, meshopt_compress=True)
+        res_sph = audit_dynamic_glb(p_sph_mopt, profile="landmark")
+        if not res_sph["meshoptCompressed"] or not any(v.startswith("AT01_PRIMITIVE_SILHOUETTE_DETECTED") for v in res_sph["violations"]):
+            raise AssertionError(f"meshopt high-tri sphere proxy escaped AT-01 silhouette gate: {res_sph}")
 
         # 6. Negative regression: stripped-skin character, zero-area [0,0] UV, 0 images & reversed weapon sockets
         deg_parts = [(nm, pts, nrms, [(0.0, 0.0) for _ in uvs], tris, mi_mat) for nm, pts, nrms, uvs, tris, mi_mat in char_parts]
@@ -1610,6 +2509,46 @@ def run_selftest() -> dict[str, Any]:
         res_bwpn = audit_dynamic_glb(bad_wpn_raw, profile="fp_weapon")
         if "MISSING_REQUIRED_SOCKET:Mag_Grab_Socket" not in res_bwpn["violations"] or not any(v.startswith("WEAPON_SOCKET_AXIS_MISALIGNED") for v in res_bwpn["violations"]):
             raise AssertionError(f"misaligned/missing weapon sockets escaped: {res_bwpn}")
+
+        # 6b. Negative regression: non-monotonic animation timestamps & mid-clip posed LBS collapse
+        gltf_bad_anim, bin_bad_anim, _ = _parse_glb(char_raw.read_bytes())
+        b_arr = bytearray(bin_bad_anim)
+        anim0 = gltf_bad_anim["animations"][0]
+        t_bv = gltf_bad_anim["bufferViews"][gltf_bad_anim["accessors"][anim0["samplers"][0]["input"]]["bufferView"]]
+        struct.pack_into("<3f", b_arr, t_bv["byteOffset"], 0.0, 0.50, 0.20)
+        p_bad_ts = base / "bad_anim_ts.glb"
+        p_bad_ts.write_bytes(_build_glb_bytes(gltf_bad_anim, bytes(b_arr)))
+        res_bad_ts = audit_dynamic_glb(p_bad_ts, profile="character")
+        if "ANIMATION_TIMESTAMP_NON_MONOTONIC:0,0" not in res_bad_ts["violations"]:
+            raise AssertionError(f"non-monotonic animation timestamp escaped: {res_bad_ts}")
+
+        gltf_col, bin_col, _ = _parse_glb(char_raw.read_bytes())
+        b_col = bytearray(bin_col)
+        sc_bo = len(b_col)
+        b_col.extend(struct.pack("<9f", 1.0, 1.0, 1.0, 0.01, 0.01, 0.01, 1.0, 1.0, 1.0))
+        gltf_col["buffers"][0]["byteLength"] = len(b_col)
+        gltf_col["bufferViews"].append({"buffer": 0, "byteOffset": sc_bo, "byteLength": 36})
+        gltf_col["accessors"].append({"bufferView": len(gltf_col["bufferViews"]) - 1, "componentType": 5126, "count": 3, "type": "VEC3"})
+        t_in_idx = gltf_col["animations"][0]["samplers"][0]["input"]
+        gltf_col["animations"][0]["samplers"].append({"input": t_in_idx, "interpolation": "LINEAR", "output": len(gltf_col["accessors"]) - 1})
+        gltf_col["animations"][0]["channels"].append({"sampler": 2, "target": {"node": 0, "path": "scale"}})
+        p_col = base / "bad_anim_collapse.glb"
+        p_col.write_bytes(_build_glb_bytes(gltf_col, bytes(b_col)))
+        res_col = audit_dynamic_glb(p_col, profile="character")
+        if not any(v.startswith("POSED_SKIN_AABB_COLLAPSE_OR_EXPLOSION") for v in res_col["violations"]):
+            raise AssertionError(f"posed LBS skin collapse escaped: {res_col}")
+
+        # 6c. WASM meshoptimizer@1.3 reference hex vectors (v0, v1, TRIANGLES, INDICES)
+        ref_attr = bytes.fromhex("112233445566778812223344556677881022334455667788")
+        if decode_meshopt_buffer(bytes.fromhex("a0012c00000003000000000000000000000000000000000000000000000000000000000000001122334455667788"), 3, 8, "ATTRIBUTES") != ref_attr:
+            raise AssertionError("WASM meshopt v0 ATTRIBUTES vector mismatch")
+        if decode_meshopt_buffer(bytes.fromhex("a1abaa000203000000000000000000000000000011223344556677880000"), 3, 8, "ATTRIBUTES") != ref_attr:
+            raise AssertionError("WASM meshopt v1 ATTRIBUTES vector mismatch")
+        ref_idx = struct.pack("<6I", 0, 1, 2, 2, 1, 3)
+        if decode_meshopt_buffer(bytes.fromhex("e1f010007687566778a9866589689801690000"), 6, 4, "TRIANGLES") != ref_idx:
+            raise AssertionError("WASM meshopt v1 TRIANGLES vector mismatch")
+        if decode_meshopt_buffer(bytes.fromhex("d100040400020800000000"), 6, 4, "INDICES") != ref_idx:
+            raise AssertionError("WASM meshopt v1 INDICES vector mismatch")
 
         # 7. Exhaustive EU-27 + EL/EU/EEA/UK/GB/KR Hunyuan3D-2.1, TRELLIS.2 taint & exit-code-2 schema checks
         for r_code in sorted(HUNYUAN3D_21_EXCLUDED_REGIONS):
@@ -1674,6 +2613,7 @@ def main(argv: list[str] | None = None) -> int:
     p_qp.add_argument("in_glb", type=Path)
     p_qp.add_argument("out_glb", type=Path)
     p_qp.add_argument("--strip-trademark-nodes", action="store_true")
+    p_qp.add_argument("--meshopt", action="store_true", help="Also supercompress attributes & triangle indices via EXT_meshopt_compression")
 
     try:
         args = ap.parse_args(argv)
@@ -1700,7 +2640,12 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(res, ensure_ascii=False, indent=2))
             return 0 if res["ok"] else 1
         if args.cmd == "quantize-pack":
-            res_q = quantize_pack_glb(args.in_glb, args.out_glb, strip_trademark_nodes=args.strip_trademark_nodes)
+            res_q = quantize_pack_glb(
+                args.in_glb,
+                args.out_glb,
+                strip_trademark_nodes=args.strip_trademark_nodes,
+                meshopt_compress=args.meshopt,
+            )
             print(json.dumps(res_q, ensure_ascii=False, indent=2))
             return 0
         ap.print_usage(sys.stderr)
