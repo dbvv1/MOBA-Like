@@ -52,7 +52,7 @@ export function createLightingPost(renderer:THREE.WebGLRenderer,scene:THREE.Scen
         vec3 twilightLift=vec3(0.0025,0.0048,0.0052)*(1.0-smoothstep(0.0,0.08,l));
         gl_FragColor=vec4(max(c*balance+twilightLift,vec3(0.0)),source.a);}`
   });
-  const bloom=withBloom?createSelectiveBloom(renderer,scene,camera,.46):null;
+  const bloom=withBloom?createSelectiveBloom(renderer,scene,camera,.34):null;
   const bloomCombine=new ShaderPass({
     uniforms:{tDiffuse:{value:null},tBloom:{value:null},strength:{value:1}},
     vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',

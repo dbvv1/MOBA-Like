@@ -108,8 +108,9 @@ export function createBattlefield(catalog:ContentCatalog,assets:BattleAssets,lig
         const siegeEntry=siegeAssetManifest.assets.find(item=>item.id===id);
         // GLB is already final metres. The 1.85m bar clears its sampled 1.77m arm envelope.
         object.scale.setScalar(1);object.userData['visualHeight']=siege?1.85:entry!.nominalHeight;object.userData['simEntityId']=entity.id;object.name=`entity-${entity.id}`;
-        if(towerRuins&&entity.kind==='structure'&&entity.structureKind==='tower'){
-          towerRuins.attach(object,entity.team);object.userData['visualHeight']=8.05;
+        if(towerRuins&&entity.kind==='structure'){
+          towerRuins.attach(object,entity.team,entity.structureKind);
+          object.userData['visualHeight']=entity.structureKind==='base'?8.85:entity.structureKind==='barracks'?7.05:8.05;
         }
         if(forestLane&&entity.kind==='structure'&&lighting!=='stylized-diffuse')object.add(contactShadow(id));
         const mixer=new THREE.AnimationMixer(object),actions=new Map(model.animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
@@ -181,12 +182,20 @@ export function createBattlefield(catalog:ContentCatalog,assets:BattleAssets,lig
         for(const {bone,sample} of actor.wheelSamples)bone.quaternion.fromArray(sample.evaluate(time));
       }
       if(actor.kind==='structure'){
+        const dt=terminal?0:Math.max(0,seconds);
         const halo=actor.root.getObjectByName('tower-arcane-halo');
         if(halo){
-          const dt=terminal?0:Math.max(0,seconds);
+          const baseY=(halo.userData['baseY'] as number|undefined)??(halo.userData['baseY']=halo.position.y);
           halo.rotation.z+=dt*0.75;
           halo.rotation.y+=dt*0.42;
-          halo.position.y=6.72+Math.sin(actor.visualTime*1.85+id)*0.09;
+          halo.position.y=baseY+Math.sin(actor.visualTime*1.85+id)*0.08;
+        }
+        const haloInner=actor.root.getObjectByName('tower-arcane-halo-inner');
+        if(haloInner){
+          const baseY=(haloInner.userData['baseY'] as number|undefined)??(haloInner.userData['baseY']=haloInner.position.y);
+          haloInner.rotation.z-=dt*0.92;
+          haloInner.rotation.x+=dt*0.36;
+          haloInner.position.y=baseY+Math.sin(actor.visualTime*1.85+id+1.2)*0.06;
         }
       }
     }

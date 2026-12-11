@@ -198,17 +198,30 @@ float nbRoadSignedDist(vec2 p) {
   return min(p.y - e.x, e.y - p.y);
 }
 
-float nbClearingRingMask(vec2 p) {
-  float ring = 0.0;
+float nbClearingPlinthGroove(vec2 p) {
+  float groove = 0.0;
   ${layout.clearings
-    .map(
-      (c) =>
-        `{ float dist = length(p - vec2(${f(c.x)}, 0.0)); ring = max(ring, exp(-pow((dist - ${f(
-          c.radius * 0.72,
-        )}) / 0.24, 2.0)) + 0.65 * exp(-pow((dist - ${f(c.radius * 0.42)}) / 0.19, 2.0))); }`,
-    )
+    .map((c) => {
+      const plinthR = c.kind === 'base' ? 4.42 : c.kind === 'barracks' ? 3.78 : 3.22;
+      return `{ float dist = length(p - vec2(${f(c.x)}, 0.0)); groove = max(groove, exp(-pow((dist - ${f(
+        plinthR,
+      )}) / 0.065, 2.0))); }`;
+    })
     .join('\n  ')}
-  return clamp(ring, 0.0, 1.0);
+  return clamp(groove, 0.0, 1.0);
+}
+
+float nbClearingBasaltApron(vec2 p) {
+  float apron = 0.0;
+  ${layout.clearings
+    .map((c) => {
+      const plinthR = c.kind === 'base' ? 4.55 : c.kind === 'barracks' ? 3.90 : 3.35;
+      return `{ float dist = length(p - vec2(${f(c.x)}, 0.0)); apron = max(apron, smoothstep(${f(
+        plinthR + 1.15,
+      )}, ${f(plinthR - 0.35)}, dist)); }`;
+    })
+    .join('\n  ')}
+  return clamp(apron, 0.0, 1.0);
 }
 
 float nbHash(vec2 p) {
@@ -246,7 +259,7 @@ export function bindNanoBananaTerrainSplat(
   // (total fragment samplers = 3 built-in + 7 splat + 2 CSM shadow maps = 12 <= 16 WebGL2 limit!)
   material.map = pack.stoneSlabs.baseColor;
   material.normalMap = pack.stoneSlabs.normal;
-  material.normalScale.set(1.18, 1.18);
+  material.normalScale.set(1.28, 1.28);
   material.roughnessMap = pack.stoneSlabs.orm;
   material.aoMap = null;
   material.aoMapIntensity = 0.72;
@@ -332,30 +345,32 @@ ${GLSL_ROAD_SDF}
       // Organic noise-modulated splat weights: carved warm limestone bridge -> weathered basalt curb -> lush mossy woodland
       float edgeWarp = (nbMacro - 0.5) * 1.35 + (nbDetail - 0.5) * 0.72;
       float wRoad = smoothstep(-1.15 + edgeWarp, 0.65 + edgeWarp * 0.45, nbDist);
-      float curbBand = exp(-pow((nbDist + 0.18 + edgeWarp * 0.35) / 1.05, 2.0));
-      float clearingApron = nbClearingRingMask(nbP);
-      float wBasalt = clamp(curbBand * 0.62 + clearingApron * 0.58 + (1.0 - wRoad) * smoothstep(0.56, 0.86, nbMacro) * 0.44, 0.0, 0.90);
-      float mossCreep = smoothstep(0.40, 0.80, nbDetail) * smoothstep(2.4, -0.2, nbDist) * 0.48;
-      float wMoss = clamp((1.0 - wRoad) * (1.0 - wBasalt * 0.62) + mossCreep, 0.0, 1.0);
-      float wStone = max(0.0, 1.0 - wMoss - wBasalt * 0.70);
+      float curbBand = exp(-pow((nbDist + 0.18 + edgeWarp * 0.35) / 0.95, 2.0));
+      float plinthApron = nbClearingBasaltApron(nbP);
+      float plinthGroove = nbClearingPlinthGroove(nbP);
+      float wBasalt = clamp(curbBand * 0.68 + plinthApron * 0.64 + (1.0 - wRoad) * smoothstep(0.54, 0.84, nbMacro) * 0.46, 0.0, 0.92);
+      float mossCreep = smoothstep(0.38, 0.78, nbDetail) * smoothstep(2.1, -0.2, nbDist) * 0.52;
+      float wMoss = clamp((1.0 - wRoad) * (1.0 - wBasalt * 0.60) + mossCreep, 0.0, 1.0);
+      float wStone = max(0.0, 1.0 - wMoss - wBasalt * 0.72);
       float wSum = max(0.0001, wStone + wMoss + wBasalt);
       wStone /= wSum; wMoss /= wSum; wBasalt /= wSum;
 
-      // Carved Arcane Leyline channels encircling tower clearings, curb rune seams & center bridge groove
-      float centerGroove = exp(-pow(nbP.y / 0.16, 2.0)) * smoothstep(0.38, 0.72, sin(nbP.x * 0.42) * 0.5 + 0.5) * wRoad * 0.50;
-      float curbRune = exp(-pow((nbDist - 0.32) / 0.15, 2.0)) * smoothstep(0.52, 0.80, sin(nbP.x * 0.65 + nbDetail * 2.2) * 0.5 + 0.5) * 0.36;
-      float wLeyline = clamp(clearingApron * 0.82 + centerGroove + curbRune, 0.0, 0.88);
+      // Narrow carved Arcane plinth rune seam & mortar-joint water pools (ZERO wide horizontal lane beams or flat decal wash)
+      float mortarCrevice = smoothstep(0.66, 0.34, stoneOrm.r);
+      float wLeyline = clamp(plinthGroove * (0.52 + 0.48 * mortarCrevice) + plinthApron * mortarCrevice * 0.28, 0.0, 0.82);
 
-      // Stylized Arcane tonal hierarchy: warm sunlit lane slabs vs lush readable emerald moss (zero crushed black)
+      // Stylized Arcane tonal hierarchy: crisp carved sunlit stone slabs vs lush emerald moss (zero crushed black)
       float deepForestShade = mix(0.76, 1.0, smoothstep(-15.0, -0.5, nbDist));
-      vec3 blendedBase = (stoneCol * vec3(1.06, 1.01, 0.93) * wStone)
+      vec3 blendedBase = (stoneCol * vec3(1.04, 0.99, 0.92) * wStone)
                        + (mossCol * vec3(0.92, 1.04, 0.92) * deepForestShade * wMoss)
-                       + (basaltCol * vec3(0.94, 0.95, 1.02) * wBasalt);
-      blendedBase = mix(blendedBase, waterCol * vec3(0.88, 1.22, 1.28), wLeyline * 0.70);
+                       + (basaltCol * vec3(0.90, 0.92, 0.98) * wBasalt);
+      // Darken carved rune joint borders slightly before inlaying deep-set Arcane water sheen
+      blendedBase *= (1.0 - plinthGroove * 0.22);
+      blendedBase = mix(blendedBase, waterCol * vec3(0.76, 1.08, 1.16), wLeyline * 0.58);
       diffuseColor.rgb *= blendedBase;
 
       vec3 nbBlendedOrm = stoneOrm * wStone + mossOrm * wMoss + basaltOrm * wBasalt;
-      nbBlendedOrm = mix(nbBlendedOrm, waterOrm, wLeyline * 0.75);
+      nbBlendedOrm = mix(nbBlendedOrm, waterOrm, wLeyline * 0.68);
       `,
     );
 
@@ -390,8 +405,8 @@ ${GLSL_ROAD_SDF}
       '#include <emissivemap_fragment>',
       `
       #include <emissivemap_fragment>
-      vec3 nbTeamTint = nbP.x < 0.0 ? vec3(0.16, 0.88, 0.86) : vec3(1.0, 0.46, 0.24);
-      totalEmissiveRadiance += nbTeamTint * (wLeyline * 0.42);
+      vec3 nbTeamTint = nbP.x < 0.0 ? vec3(0.12, 0.78, 0.84) : vec3(0.96, 0.42, 0.18);
+      totalEmissiveRadiance += nbTeamTint * (wLeyline * 0.18);
       `,
     );
   };

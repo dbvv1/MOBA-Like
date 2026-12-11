@@ -182,13 +182,153 @@ export function decodeCc0NatureBinary(buffer: ArrayBuffer | Uint8Array): Cc0Natu
   }
 
   return {
-    pineTree: buildNormalizedBufferGeometry(pineRaw, 0.92),
+    pineTree: buildCompoundConiferPineGeometry(pineRaw, shrub2Raw, 0.92),
     shrubA: buildNormalizedBufferGeometry(shrub2Raw, 0.82),
     shrubB: buildNormalizedBufferGeometry(shrub3Raw, 0.80),
     rockA: buildNormalizedBufferGeometry(rock9Raw, 0.50),
     rockB: buildNormalizedBufferGeometry(rockFaceRaw, 0.50),
     source: 'polyhaven-cc0-aaam',
   };
+}
+
+/**
+ * Assembles a dense, unmistakable 5-tier conical Conifer Pine Tree from Poly Haven CC0-1.0
+ * photogrammetry botanical boughs (`shrub_02` + `pine_sapling_small`) anchored onto an
+ * organic fluted reddish-brown cedar-bark trunk, strictly bounded within horizontal `maxRadius`
+ * and `y in [0, 1]` so `WALKABLE_HALF_DEPTH` clearance holds identically.
+ */
+function buildCompoundConiferPineGeometry(
+  pineRaw: RawDecodedMesh,
+  boughRaw: RawDecodedMesh,
+  maxRadius: number,
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const colors: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  // 1. Organic fluted cedar-bark trunk (y in [0, 0.78])
+  const radialSegs = 10;
+  const stemRings = 5;
+  for (let r = 0; r <= stemRings; r++) {
+    const v = r / stemRings;
+    const y = v * 0.78;
+    const twist = v * 0.48;
+    const baseRad = maxRadius * (0.18 * (1 - v * 0.72));
+    for (let s = 0; s <= radialSegs; s++) {
+      const u = s / radialSegs;
+      const ang = u * Math.PI * 2 + twist;
+      const flute = 1 + (1 - v) * 0.28 * Math.cos(ang * 4);
+      const rad = baseRad * flute;
+      const nx = Math.cos(ang);
+      const nz = Math.sin(ang);
+      positions.push(nx * rad, y, nz * rad);
+      normals.push(nx, 0.12, nz);
+      colors.push(0.32 + 0.06 * v, 0.19 + 0.04 * v, 0.11 + 0.02 * v);
+      uvs.push(u, v * 0.8);
+    }
+  }
+  const stride = radialSegs + 1;
+  for (let r = 0; r < stemRings; r++) {
+    for (let s = 0; s < radialSegs; s++) {
+      const a = r * stride + s;
+      const b = a + 1;
+      const c = a + stride;
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+
+  const appendCc0BotanicalTier = (
+    src: RawDecodedMesh,
+    yBase: number,
+    yHeight: number,
+    tierRadius: number,
+    yaw: number,
+    taperStrength: number,
+    tintLow: readonly [number, number, number],
+    tintHigh: readonly [number, number, number],
+  ) => {
+    const vCount = src.positions.length / 3;
+    const cx = (src.min[0] + src.max[0]) * 0.5;
+    const cz = (src.min[2] + src.max[2]) * 0.5;
+    const minY = src.min[1];
+    const spanY = Math.max(1e-4, src.max[1] - src.min[1]);
+    let maxH = 1e-4;
+    for (let i = 0; i < vCount; i++) {
+      const r = Math.hypot(src.positions[i * 3]! - cx, src.positions[i * 3 + 2]! - cz);
+      if (r > maxH) maxH = r;
+    }
+    const hScale = tierRadius / maxH;
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
+    const remap = new Int32Array(vCount).fill(-1);
+    const triCount = Math.floor(src.indices.length / 3);
+
+    for (let t = 0; t < triCount; t++) {
+      const i0 = src.indices[t * 3]!;
+      const i1 = src.indices[t * 3 + 1]!;
+      const i2 = src.indices[t * 3 + 2]!;
+      for (const vi of [i0, i1, i2]) {
+        if (remap[vi]! >= 0) continue;
+        const lx = (src.positions[vi * 3]! - cx) * hScale;
+        const ly = (src.positions[vi * 3 + 1]! - minY) / spanY;
+        const lz = (src.positions[vi * 3 + 2]! - cz) * hScale;
+        const taper = Math.max(0.08, 1.0 - ly * taperStrength);
+        const rx = (lx * cosY - lz * sinY) * taper;
+        const rz = (lx * sinY + lz * cosY) * taper;
+        const ry = Math.min(1.0, Math.max(0.0, yBase + ly * yHeight));
+
+        const nx0 = src.normals[vi * 3]!;
+        const ny0 = src.normals[vi * 3 + 1]!;
+        const nz0 = src.normals[vi * 3 + 2]!;
+        const outLen = Math.hypot(rx, (ly - 0.28) * 0.65, rz) || 1;
+        const onx = rx / outLen;
+        const ony = ((ly - 0.28) * 0.65) / outLen;
+        const onz = rz / outLen;
+        const fnx = (nx0 * cosY - nz0 * sinY) * 0.42 + onx * 0.58;
+        const fny = ny0 * 0.42 + ony * 0.58 + 0.24;
+        const fnz = (nx0 * sinY + nz0 * cosY) * 0.42 + onz * 0.58;
+        const fnLen = Math.hypot(fnx, fny, fnz) || 1;
+
+        const radialFactor = Math.min(1, Math.hypot(rx, rz) / Math.max(0.08, tierRadius));
+        const g = Math.min(1, Math.max(0, ly * 0.62 + radialFactor * 0.38));
+        const cr = tintLow[0] + (tintHigh[0] - tintLow[0]) * g;
+        const cg = tintLow[1] + (tintHigh[1] - tintLow[1]) * g;
+        const cb = tintLow[2] + (tintHigh[2] - tintLow[2]) * g;
+
+        const newIdx = positions.length / 3;
+        remap[vi] = newIdx;
+        positions.push(rx, ry, rz);
+        normals.push(fnx / fnLen, fny / fnLen, fnz / fnLen);
+        colors.push(cr, cg, cb);
+        uvs.push(rx * 0.9 + ry * 0.35, rz * 0.9 + ry * 0.65);
+      }
+      indices.push(remap[i0]!, remap[i1]!, remap[i2]!);
+    }
+  };
+
+  // 5 overlapping rotated Poly Haven CC0 conifer bough skirts + pointed pine leader crown
+  appendCc0BotanicalTier(boughRaw, 0.16, 0.32, maxRadius * 0.96, 0.0, 0.36, [0.10, 0.26, 0.16], [0.24, 0.52, 0.27]);
+  appendCc0BotanicalTier(boughRaw, 0.34, 0.30, maxRadius * 0.80, 2.399, 0.42, [0.12, 0.31, 0.18], [0.30, 0.60, 0.30]);
+  appendCc0BotanicalTier(boughRaw, 0.50, 0.27, maxRadius * 0.62, 4.798, 0.48, [0.15, 0.36, 0.20], [0.36, 0.68, 0.33]);
+  appendCc0BotanicalTier(boughRaw, 0.66, 0.23, maxRadius * 0.44, 1.199, 0.58, [0.18, 0.42, 0.22], [0.42, 0.75, 0.36]);
+  appendCc0BotanicalTier(pineRaw, 0.78, 0.22, maxRadius * 0.28, 3.599, 0.82, [0.20, 0.46, 0.24], [0.48, 0.80, 0.40]);
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  const uvAttr = new THREE.Float32BufferAttribute(uvs, 2);
+  geometry.setAttribute('uv', uvAttr);
+  geometry.setAttribute('uv1', uvAttr);
+  geometry.setIndex(indices);
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  geometry.userData['assetLicense'] = 'CC0-1.0';
+  geometry.userData['assetProvider'] = 'Poly Haven';
+  return geometry;
 }
 
 /**

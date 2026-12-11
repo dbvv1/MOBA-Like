@@ -1,13 +1,25 @@
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import type {StructureKind} from '../content/types.js';
 import {surfaceMaterial,type LightingStyle} from './lighting-style.js';
 import {CRYSTAL_BLOOM_LAYER} from './selective-bloom.js';
 import {ensureUv1Attribute,type NanoBananaEnvironmentPack} from './nano-banana-pbr.js';
 
-const STONE={base:'#c2b9a5',shaft:'#dfd6c2',shaftLight:'#f2e9d5',coping:'#fbf3e0',recess:'#a8a090',moss:'#95b089'} as const;
-const RADIANS=Math.PI*2/3;
+const STONE={
+  base:'#bfb59e',
+  shaft:'#dad0b8',
+  shaftLight:'#f0e6ce',
+  coping:'#fbf2dc',
+  recess:'#9e9582',
+  moss:'#88a57d',
+} as const;
 
-function applyTriplanarMasonryUvs(geometry:THREE.BufferGeometry,scale=0.38):THREE.BufferGeometry{
+/**
+ * Un-indexes stone masonry triangles and assigns orthogonal box-projected world-meter UVs
+ * (`uv` + `uv1`) so tangent-space normal maps (`det(TBN) > 0`) never collapse on vertical walls
+ * and outward wall normals never average with bottom caps.
+ */
+function applyBoxProjectedMasonryUvs(geometry:THREE.BufferGeometry,scale=0.42):THREE.BufferGeometry{
   const nonIndexed=geometry.index?geometry.toNonIndexed():geometry;
   if(nonIndexed!==geometry)geometry.dispose();
   nonIndexed.computeVertexNormals();
@@ -31,8 +43,6 @@ function applyTriplanarMasonryUvs(geometry:THREE.BufferGeometry,scale=0.38):THRE
   return nonIndexed;
 }
 
-/** A four-sided tapered prism. Un-indexed per face so outward stone wall normals
- * never average with the bottom cap (preventing dark normal-inverted lower shafts). */
 function wedge(xInBottom:number,xOutBottom:number,zHalfBottom:number,xInTop:number,xOutTop:number,zHalfTop:number,height:number){
   const positions=[
     xInBottom,0,-zHalfBottom, xOutBottom,0,-zHalfBottom, xOutBottom,0,zHalfBottom, xInBottom,0,zHalfBottom,
@@ -49,24 +59,34 @@ function wedge(xInBottom:number,xOutBottom:number,zHalfBottom:number,xInTop:numb
   const geometry=new THREE.BufferGeometry();
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
   geometry.setIndex(indices);
-  return applyTriplanarMasonryUvs(geometry,0.42);
+  return applyBoxProjectedMasonryUvs(geometry,0.42);
 }
 
-function paint(geometry:THREE.BufferGeometry,color:THREE.Color){
-  const prepared=applyTriplanarMasonryUvs(geometry,0.42);
+function paintPrepared(geometry:THREE.BufferGeometry,color:THREE.Color){
+  const prepared=applyBoxProjectedMasonryUvs(geometry,0.42);
   const count=prepared.getAttribute('position').count,values=new Float32Array(count*3);
   for(let i=0;i<count;i++)color.toArray(values,i*3);
-  prepared.setAttribute('color',new THREE.BufferAttribute(values,3));return prepared;
+  prepared.setAttribute('color',new THREE.BufferAttribute(values,3));
+  return prepared;
 }
 
 function transformed(geometry:THREE.BufferGeometry,matrix:THREE.Matrix4,color:THREE.Color){
-  const clone=geometry.clone().applyMatrix4(matrix);return paint(clone,color);
+  const clone=geometry.clone().applyMatrix4(matrix);
+  return paintPrepared(clone,color);
 }
 
-/** Tall, faceted energy shard. Kept separate from the stone merge so it can
- * occupy the selective-bloom layer and carry controlled emissive. */
-function shard(height:number,width:number){
-  const rings=[{y:0,r:width*.58},{y:.22*height,r:width},{y:.62*height,r:width*.86},{y:height,r:width*.03}];
+/**
+ * Builds a high-contrast 6-sided faceted Hextech crystal shard where every hexagonal plane
+ * receives distinct alternating dark-sapphire/bright-cyan (or dark-ruby/solar-amber) vertex albedo
+ * plus root-to-apex gradient so crystal facets never blow out into a flat white silhouette.
+ */
+function facetedShard(height:number,width:number,team:0|1){
+  const rings=[
+    {y:0,r:width*.48,v:0.0},
+    {y:.24*height,r:width,v:0.32},
+    {y:.66*height,r:width*.82,v:0.74},
+    {y:height,r:width*.025,v:1.0},
+  ];
   const sides=6,positions:number[]=[],indices:number[]=[];
   for(const ring of rings)for(let i=0;i<sides;i++){
     const angle=i/sides*Math.PI*2;positions.push(Math.cos(angle)*ring.r,ring.y,Math.sin(angle)*ring.r);
@@ -76,196 +96,325 @@ function shard(height:number,width:number){
     indices.push(a,c,b,b,c,d);
   }
   for(let i=1;i<sides-1;i++)indices.push(0,i,i+1);
-  const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
-  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(Array.from({length:positions.length/3*2},(_,i)=>(i%2)*.5),2));
-  geometry.setIndex(indices);geometry.computeVertexNormals();return geometry;
+  const indexed=new THREE.BufferGeometry();
+  indexed.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  indexed.setIndex(indices);
+  const prepared=applyBoxProjectedMasonryUvs(indexed,0.65);
+
+  const faceTints=team===0
+    ?['#0a3642','#5ef6ff','#166f80','#082733','#8cfbff','#2096a8'].map(c=>new THREE.Color(c))
+    :['#3b120a','#ffc266','#8a2e16','#260b06','#ffe094','#b8481e'].map(c=>new THREE.Color(c));
+  const pos=prepared.getAttribute('position');
+  const nrm=prepared.getAttribute('normal');
+  const colors=new Float32Array(pos.count*3);
+  const tmp=new THREE.Color();
+  for(let i=0;i<pos.count;i++){
+    const nx=nrm.getX(i),nz=nrm.getZ(i);
+    const sector=((Math.round(Math.atan2(nz,nx)/(Math.PI/3))%6)+6)%6;
+    const hNorm=THREE.MathUtils.clamp(pos.getY(i)/Math.max(0.1,height),0,1);
+    tmp.copy(faceTints[sector]!).multiplyScalar(0.58+0.54*hNorm);
+    colors[i*3]=Math.min(1,tmp.r);
+    colors[i*3+1]=Math.min(1,tmp.g);
+    colors[i*3+2]=Math.min(1,tmp.b);
+  }
+  prepared.setAttribute('color',new THREE.BufferAttribute(colors,3));
+  return prepared;
 }
 
 function compose(x:number,y:number,z:number,rotation=0){
-  return new THREE.Matrix4().compose(new THREE.Vector3(x,y,z),new THREE.Quaternion().setFromEuler(new THREE.Euler(0,rotation,0)),new THREE.Vector3(1,1,1));
+  return new THREE.Matrix4().compose(
+    new THREE.Vector3(x,y,z),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(0,rotation,0)),
+    new THREE.Vector3(1,1,1),
+  );
 }
 
-function ruinGeometry(){
+function buildSanctumStoneGeometry(buttressCount:number,radiusScale:number,heightScale:number,addObelisks:boolean){
   const parts:THREE.BufferGeometry[]=[];
   const color=(value:string)=>new THREE.Color(value);
-  const base=new THREE.CylinderGeometry(2.4,2.58,.26,8);
-  parts.push(transformed(base,compose(0,.13,0,Math.PI/8),color(STONE.base)));base.dispose();
-  for(let index=0;index<3;index++){
-    const angle=index*RADIANS+Math.PI/6;
-    const lower=wedge(1.05,3.04,.94,1.5,2.62,.7,2.52);
-    parts.push(transformed(lower,compose(0,.2,0,angle),color(index===1?STONE.shaftLight:STONE.shaft)));lower.dispose();
-    const upper=wedge(1.45,2.66,.7,1.66,2.28,.42,1.86);
-    parts.push(transformed(upper,compose(0,2.72,0,angle),color(STONE.shaft)));upper.dispose();
-    const plinth=new THREE.BoxGeometry(1.99,.32,1.7);
-    const plinthMatrix=compose(0,.28,0,angle).multiply(new THREE.Matrix4().makeTranslation(2.04,0,0));
+  const stepAngle=(Math.PI*2)/buttressCount;
+
+  // Stepped carved Arcane foundation plinth & central fluted masonry drum (completely replaces legacy toy castle)
+  const outerPlinth=new THREE.CylinderGeometry(2.68*radiusScale,2.96*radiusScale,.36,12);
+  parts.push(transformed(outerPlinth,compose(0,.18,0,Math.PI/12),color(STONE.base)));outerPlinth.dispose();
+
+  const stepPlinth=new THREE.CylinderGeometry(2.26*radiusScale,2.52*radiusScale,.28,12);
+  parts.push(transformed(stepPlinth,compose(0,.46,0,0),color(STONE.recess)));stepPlinth.dispose();
+
+  const innerCore=new THREE.CylinderGeometry(1.56*radiusScale,1.90*radiusScale,4.35*heightScale,12);
+  parts.push(transformed(innerCore,compose(0,2.42*heightScale,0,Math.PI/12),color(STONE.shaft)));innerCore.dispose();
+
+  for(let index=0;index<buttressCount;index++){
+    const angle=index*stepAngle+Math.PI/6;
+    const lower=wedge(1.02*radiusScale,3.08*radiusScale,.84,1.44*radiusScale,2.54*radiusScale,.60,2.50*heightScale);
+    parts.push(transformed(lower,compose(0,.24,0,angle),color(index%2===1?STONE.shaftLight:STONE.shaft)));lower.dispose();
+
+    const upper=wedge(1.36*radiusScale,2.58*radiusScale,.62,1.54*radiusScale,2.16*radiusScale,.38,1.88*heightScale);
+    parts.push(transformed(upper,compose(0,2.72*heightScale,0,angle),color(STONE.shaftLight)));upper.dispose();
+
+    // Recessed dark stone cheek frames flanking the inlaid rune channel on each buttress
+    for(const zSide of [-1,1] as const){
+      const cheek=wedge(2.20*radiusScale,2.96*radiusScale,.12,1.88*radiusScale,2.48*radiusScale,.09,2.15*heightScale);
+      const cheekM=compose(0,.42,0,angle).multiply(new THREE.Matrix4().makeTranslation(0,0,zSide*.22));
+      parts.push(transformed(cheek,cheekM,color(STONE.recess)));cheek.dispose();
+    }
+
+    const plinth=new THREE.BoxGeometry(1.92*radiusScale,.34,1.52);
+    const plinthMatrix=compose(0,.30,0,angle).multiply(new THREE.Matrix4().makeTranslation(2.04*radiusScale,0,0));
     parts.push(transformed(plinth,plinthMatrix,color(STONE.recess)));plinth.dispose();
-    const cap=new THREE.BoxGeometry(.94,.28,.94);
-    const capMatrix=compose(0,4.62,0,angle).multiply(new THREE.Matrix4().makeTranslation(1.92,0,0));
+
+    const cap=new THREE.BoxGeometry(.96,.30,.88);
+    const capMatrix=compose(0,4.62*heightScale,0,angle).multiply(new THREE.Matrix4().makeTranslation(1.86*radiusScale,0,0));
     parts.push(transformed(cap,capMatrix,color(STONE.coping)));cap.dispose();
+
+    if(addObelisks&&index%2===0){
+      const obelisk=wedge(.18,.62,.30,.06,.28,.14,1.72*heightScale);
+      const obMatrix=compose(0,3.88*heightScale,0,angle).multiply(new THREE.Matrix4().makeTranslation(2.26*radiusScale,0,0));
+      parts.push(transformed(obelisk,obMatrix,color(STONE.coping)));obelisk.dispose();
+    }
   }
+
   const cornices=[
-    [2.06,2.2,.22,4.67,STONE.shaftLight],
-    [1.86,2.04,.2,4.98,STONE.coping],
-    [2.04,1.84,.3,5.28,STONE.shaft],
-    [1.74,2.02,.28,5.58,STONE.coping],
+    [2.08*radiusScale,2.24*radiusScale,.24,4.67*heightScale,STONE.shaftLight],
+    [1.88*radiusScale,2.06*radiusScale,.22,4.98*heightScale,STONE.coping],
+    [2.06*radiusScale,1.86*radiusScale,.30,5.28*heightScale,STONE.shaft],
+    [1.74*radiusScale,2.04*radiusScale,.28,5.58*heightScale,STONE.coping],
   ] as const;
   for(const [top,bottom,height,y,tint] of cornices){
-    const ring=new THREE.CylinderGeometry(top,bottom,height,8);parts.push(transformed(ring,compose(0,y,0,Math.PI/8),color(tint)));ring.dispose();
+    const ring=new THREE.CylinderGeometry(top,bottom,height,12);
+    parts.push(transformed(ring,compose(0,y,0,Math.PI/12),color(tint)));ring.dispose();
   }
+
   for(let index=0;index<6;index++){
     const angle=index/6*Math.PI*2;
-    const block=new THREE.BoxGeometry(.66,.46,.38);
-    const matrix=compose(Math.cos(angle)*1.38,5.92,Math.sin(angle)*1.38,Math.PI/2-angle);
+    const block=new THREE.BoxGeometry(.64,.46,.38);
+    const matrix=compose(Math.cos(angle)*1.42*radiusScale,5.90*heightScale,Math.sin(angle)*1.42*radiusScale,Math.PI/2-angle);
     parts.push(transformed(block,matrix,color(index%2===0?STONE.coping:STONE.shaftLight)));block.dispose();
-    const cap=new THREE.BoxGeometry(.76,.12,.46);
-    parts.push(transformed(cap,compose(Math.cos(angle)*1.38,6.21,Math.sin(angle)*1.38,Math.PI/2-angle),color(STONE.recess)));cap.dispose();
+    const cap=new THREE.BoxGeometry(.74,.14,.46);
+    parts.push(transformed(cap,compose(Math.cos(angle)*1.42*radiusScale,6.19*heightScale,Math.sin(angle)*1.42*radiusScale,Math.PI/2-angle),color(STONE.recess)));cap.dispose();
   }
-  // Four worn stone prongs clasp the energy core instead of making it look
-  // dropped onto the roof.
+
+  // Sculpted stone claw prongs cradling the floating Hextech crystal cluster
   for(let index=0;index<4;index++){
-    const angle=index/4*Math.PI*2;
-    const prong=new THREE.ConeGeometry(.17,.86,4);
-    parts.push(transformed(prong,compose(Math.cos(angle)*.9,6.04,Math.sin(angle)*.9,angle),color(STONE.recess)));prong.dispose();
+    const angle=index/4*Math.PI*2+Math.PI/4;
+    const claw=wedge(.08,.36,.18,.03,.16,.10,1.24*heightScale);
+    claw.rotateZ(-.22);
+    parts.push(transformed(claw,compose(Math.cos(angle)*1.02*radiusScale,5.72*heightScale,Math.sin(angle)*1.02*radiusScale,angle),color(STONE.coping)));claw.dispose();
   }
-  // A few large, low fragments tie the monumental base into the forest floor.
-  for(const [x,z,size,angle] of [[-3.05,.5,1.05,.3],[3,-.6,.8,-.4],[.9,3,.74,.8],[-.8,-3.05,.62,-.2]] as const){
-    const fragment=new THREE.BoxGeometry(size,.22+size*.12,size*.55);
-    parts.push(transformed(fragment,compose(x,.12,z,angle),color(STONE.moss)));fragment.dispose();
+
+  for(const [x,z,size,angle] of [[-3.05,.5,1.05,.3],[3,-.6,.85,-.4],[.9,3,.78,.8],[-.8,-3.05,.68,-.2]] as const){
+    const fragment=new THREE.BoxGeometry(size,.24+size*.12,size*.58);
+    parts.push(transformed(fragment,compose(x*radiusScale,.12,z*radiusScale,angle),color(STONE.moss)));fragment.dispose();
   }
+
   const merged=mergeGeometries(parts,false);
   for(const part of parts)part.dispose();
-  if(!merged)throw new Error('Tower ruin stone merge failed');
-  merged.computeBoundingSphere();return merged;
+  if(!merged)throw new Error('Arcane sanctum stone merge failed');
+  merged.computeBoundingSphere();
+  return merged;
 }
 
-function crystalGeometry(){
+function buildRuneVeinsGeometry(buttressCount:number,radiusScale:number,heightScale:number){
   const parts:THREE.BufferGeometry[]=[];
-  parts.push(shard(2.06,.62));
+  const stepAngle=(Math.PI*2)/buttressCount;
+  for(let index=0;index<buttressCount;index++){
+    const angle=index*stepAngle+Math.PI/6;
+    // Fine recessed rune filigree channels nestled between the dark stone cheek frames (never fat white strips)
+    const stripLower=new THREE.BoxGeometry(.075,1.88*heightScale,.09);
+    stripLower.rotateZ(.19);
+    parts.push(applyBoxProjectedMasonryUvs(stripLower.applyMatrix4(compose(0,1.46*heightScale,0,angle).multiply(new THREE.Matrix4().makeTranslation(2.74*radiusScale,0,0))),0.5));
+    const stripUpper=new THREE.BoxGeometry(.065,1.34*heightScale,.08);
+    stripUpper.rotateZ(.20);
+    parts.push(applyBoxProjectedMasonryUvs(stripUpper.applyMatrix4(compose(0,3.58*heightScale,0,angle).multiply(new THREE.Matrix4().makeTranslation(2.36*radiusScale,0,0))),0.5));
+  }
+  const merged=mergeGeometries(parts,false);
+  for(const p of parts)p.dispose();
+  if(!merged)throw new Error('Tower rune veins merge failed');
+  merged.computeBoundingSphere();
+  return merged;
+}
+
+function crystalClusterGeometry(team:0|1){
+  const parts:THREE.BufferGeometry[]=[];
+  parts.push(facetedShard(2.22,.64,team));
   function side(height:number,width:number,x:number,y:number,z:number,tiltX:number,tiltZ:number,yaw:number){
-    const geometry=shard(height,width);
+    const geometry=facetedShard(height,width,team);
     const matrix=new THREE.Matrix4().compose(new THREE.Vector3(x,y,z),new THREE.Quaternion().setFromEuler(new THREE.Euler(tiltX,yaw,tiltZ)),new THREE.Vector3(1,1,1));
     parts.push(geometry.clone().applyMatrix4(matrix));geometry.dispose();
   }
-  side(.95,.34,.47,.02,.13,.08,-.42,.4);
-  side(.72,.29,-.43,.01,-.1,.1,.34,-.7);
-  side(.52,.24,.08,.03,-.48,-.18,.15,1.4);
+  side(1.12,.34,.52,.06,.16,.12,-.46,.42);
+  side(.92,.30,-.48,.05,-.14,.14,.38,-.72);
+  side(.74,.25,.10,.08,-.52,-.22,.16,1.42);
   const merged=mergeGeometries(parts,false);
   for(const part of parts)part.dispose();
   if(!merged)throw new Error('Tower crystal merge failed');
-  merged.computeBoundingSphere();return merged;
+  merged.computeBoundingSphere();
+  return merged;
 }
 
-function runeVeinsGeometry(){
-  const parts:THREE.BufferGeometry[]=[];
-  for(let index=0;index<3;index++){
-    const angle=index*RADIANS+Math.PI/6;
-    // Vertical glowing Arcane rune channel inlaid along each sculpted stone buttress spine
-    const lowerVein=new THREE.BoxGeometry(.14,2.24,.18);
-    lowerVein.rotateZ(.16);
-    const mLow=compose(0,1.42,0,angle).multiply(new THREE.Matrix4().makeTranslation(2.84,0,0));
-    parts.push(applyTriplanarMasonryUvs(lowerVein.applyMatrix4(mLow),0.5));
-    const upperVein=new THREE.BoxGeometry(.12,1.62,.15);
-    upperVein.rotateZ(.19);
-    const mUp=compose(0,3.62,0,angle).multiply(new THREE.Matrix4().makeTranslation(2.48,0,0));
-    parts.push(applyTriplanarMasonryUvs(upperVein.applyMatrix4(mUp),0.5));
-  }
-  // Carved octagonal glowing rune ring embedded around the stone plinth
-  const baseRing=new THREE.TorusGeometry(2.64,.055,6,24);
-  baseRing.rotateX(Math.PI/2);
-  baseRing.translate(0,.27,0);
-  parts.push(applyTriplanarMasonryUvs(baseRing,0.5));
-  const merged=mergeGeometries(parts,false);
-  for(const part of parts)part.dispose();
-  if(!merged)throw new Error('Tower rune veins merge failed');
-  merged.computeBoundingSphere();return merged;
-}
+export type TowerRuins={attach(root:THREE.Object3D,team:0|1,kind?:StructureKind):THREE.Group;dispose():void};
 
-export type TowerRuins={attach(root:THREE.Object3D,team:0|1):THREE.Group;dispose():void};
-
-/** Shared geometry and stone material across all four towers. The crystal, inlaid rune
- * channels, and painted cornice band carry the team colour; energy elements join the bloom layer. */
+/**
+ * Replaces ALL legacy toy castle structures (`tower`, `barracks`, `base`) in `forest-lane-v1`
+ * with sculpted Arcane Limestone Rune Monuments, high-contrast 3D faceted Hextech Energy Crystal
+ * Clusters (Layer 0 crisp MSAA facets + slender Layer 1 inner bloom core), recessed Rune Filigree
+ * channels, and slender counter-rotating Arcane Gyroscope Halo Rings.
+ */
 export function createTowerRuins(lighting:LightingStyle,nbPack?:NanoBananaEnvironmentPack):TowerRuins{
-  const stoneGeometry=ruinGeometry(),crystalGeometryValue=crystalGeometry(),veinGeometry=runeVeinsGeometry();
-  ensureUv1Attribute(stoneGeometry);ensureUv1Attribute(crystalGeometryValue);ensureUv1Attribute(veinGeometry);
+  const stoneByKind:Record<StructureKind,THREE.BufferGeometry>={
+    tower:buildSanctumStoneGeometry(3,1.0,1.0,false),
+    barracks:buildSanctumStoneGeometry(4,1.16,0.86,true),
+    base:buildSanctumStoneGeometry(6,1.36,1.08,true),
+  };
+  const veinsByKind:Record<StructureKind,THREE.BufferGeometry>={
+    tower:buildRuneVeinsGeometry(3,1.0,1.0),
+    barracks:buildRuneVeinsGeometry(4,1.16,0.86),
+    base:buildRuneVeinsGeometry(6,1.36,1.08),
+  };
+  const crystalGeoByTeam:[THREE.BufferGeometry,THREE.BufferGeometry]=[
+    crystalClusterGeometry(0),
+    crystalClusterGeometry(1),
+  ];
+  const innerCoreGeometry=facetedShard(1.55,.28,0);
+  for(const g of [...Object.values(stoneByKind),...Object.values(veinsByKind),...crystalGeoByTeam,innerCoreGeometry])ensureUv1Attribute(g);
+
   const stoneMaterial=surfaceMaterial(lighting,{color:0xffffff,vertexColors:true});
   if(stoneMaterial instanceof THREE.MeshStandardMaterial){
-    stoneMaterial.roughness=.76;stoneMaterial.metalness=.06;stoneMaterial.flatShading=false;
-    stoneMaterial.emissive.set('#162623');stoneMaterial.emissiveIntensity=.22;
+    stoneMaterial.roughness=.76;stoneMaterial.metalness=.05;stoneMaterial.flatShading=false;
     if(nbPack){
       stoneMaterial.map=nbPack.stoneSlabs.baseColor;
       stoneMaterial.normalMap=nbPack.stoneSlabs.normal;
-      stoneMaterial.normalScale.set(1.38,1.38);
+      stoneMaterial.normalScale.set(1.32,1.32);
       stoneMaterial.roughnessMap=nbPack.stoneSlabs.orm;
       stoneMaterial.aoMap=nbPack.stoneSlabs.orm;
-      stoneMaterial.aoMapIntensity=.62;
-      if(nbPack.pmremTexture){
-        stoneMaterial.envMap=nbPack.pmremTexture;
-        stoneMaterial.envMapIntensity=.78;
-      }
+      stoneMaterial.aoMapIntensity=.70;
+      if(nbPack.pmremTexture){stoneMaterial.envMap=nbPack.pmremTexture;stoneMaterial.envMapIntensity=.88;}
     }
   }
-  const crystals=[0,1].map(team=>{
-    const tint=team===0?{surface:'#228f84',glow:'#4cf0ff'}:{surface:'#8f3c24',glow:'#ff8a4c'};
-    const material=surfaceMaterial(lighting,{color:tint.surface});
-    material.emissive.set(tint.glow);material.emissiveIntensity=1.55;
-    if(material instanceof THREE.MeshStandardMaterial){material.roughness=.2;material.metalness=.14;material.flatShading=true;}
-    return material;
-  });
+
   const veins=[0,1].map(team=>{
-    const tint=team===0?{color:'#66f6ff',glow:'#34e6ff'}:{color:'#ffb372',glow:'#ff7b3a'};
+    const tint=team===0?{color:'#4ae4ff',glow:'#1cc8f0'}:{color:'#ffa45e',glow:'#f06024'};
     const material=surfaceMaterial(lighting,{color:tint.color});
-    material.emissive.set(tint.glow);material.emissiveIntensity=1.35;
-    if(material instanceof THREE.MeshStandardMaterial){material.roughness=.24;material.metalness=.22;}
+    material.emissive.set(tint.glow);material.emissiveIntensity=.88;
+    if(material instanceof THREE.MeshStandardMaterial){material.roughness=.26;material.metalness=.36;}
     return material;
   });
-  // Matte, saturated band on the widest cornice: reads at the top-down camera without glowing.
-  const bandGeometry=new THREE.CylinderGeometry(2.09,2.09,.28,8,1,true);bandGeometry.rotateY(Math.PI/8);ensureUv1Attribute(bandGeometry);
-  const bands=['#29b3a0','#db5938'].map(color=>{
+
+  // Outer faceted crystal shell stays on Layer 0 with per-face vertex contrast & low uniform emissive so facets stay razor-sharp
+  const crystals=[0,1].map(team=>{
+    const tint=team===0?{glow:'#14b8dc'}:{glow:'#dc4c18'};
+    const material=surfaceMaterial(lighting,{color:0xffffff,vertexColors:true});
+    material.emissive.set(tint.glow);material.emissiveIntensity=.30;
+    if(material instanceof THREE.MeshStandardMaterial){
+      material.roughness=.14;material.metalness=.24;material.flatShading=true;
+      if(nbPack?.pmremTexture){material.envMap=nbPack.pmremTexture;material.envMapIntensity=1.35;}
+    }
+    return material;
+  });
+
+  // Slender inner Hextech energy core on CRYSTAL_BLOOM_LAYER casts a tight selective-bloom aura from inside the faceted crystal
+  const innerCores=[0,1].map(team=>{
+    const tint=team===0?{color:'#6af4ff',glow:'#2ce4ff'}:{color:'#ffb870',glow:'#ff7430'};
+    const material=surfaceMaterial(lighting,{color:tint.color});
+    material.emissive.set(tint.glow);material.emissiveIntensity=1.18;
+    if(material instanceof THREE.MeshStandardMaterial){material.roughness=.15;material.metalness=.10;}
+    return material;
+  });
+
+  const bandGeometry=new THREE.CylinderGeometry(2.08,2.08,.26,12,1,true);
+  bandGeometry.rotateY(Math.PI/12);
+  const preparedBand=applyBoxProjectedMasonryUvs(bandGeometry,0.45);
+  const bands=['#1e9c8c','#c84a2c'].map(color=>{
     const material=surfaceMaterial(lighting,{color});material.side=THREE.DoubleSide;
     if(material instanceof THREE.MeshStandardMaterial){
-      material.roughness=.68;material.metalness=.10;
+      material.roughness=.72;material.metalness=.08;
       if(nbPack){
         material.normalMap=nbPack.stoneSlabs.normal;
-        material.normalScale.set(.85,.85);
+        material.normalScale.set(.78,.78);
         material.roughnessMap=nbPack.stoneSlabs.orm;
         material.aoMap=nbPack.stoneSlabs.orm;
-        if(nbPack.pmremTexture){
-          material.envMap=nbPack.pmremTexture;
-          material.envMapIntensity=.65;
-        }
+        if(nbPack.pmremTexture){material.envMap=nbPack.pmremTexture;material.envMapIntensity=.68;}
       }
     }
     return material;
   });
-  // Orbiting Arcane Rune Halo encircling the floating tower energy crystal
-  const haloGeometry=new THREE.TorusGeometry(1.12,.048,8,32);ensureUv1Attribute(haloGeometry);
+
+  // Slender sculpted metallic gyroscope rings encircling the elevated crystal apex (never ground decals)
+  const haloGeometry=new THREE.TorusGeometry(1.06,.032,8,36);ensureUv1Attribute(haloGeometry);
+  const innerHaloGeometry=new THREE.TorusGeometry(.80,.024,8,32);ensureUv1Attribute(innerHaloGeometry);
   const halos=[0,1].map(team=>{
-    const tint=team===0?{color:'#7bf6ff',glow:'#42ecff'}:{color:'#ffb878',glow:'#ff8248'};
+    const tint=team===0?{color:'#5cecff',glow:'#26d4f2'}:{color:'#ffad66',glow:'#f26c2e'};
     const material=surfaceMaterial(lighting,{color:tint.color});
-    material.emissive.set(tint.glow);material.emissiveIntensity=1.42;
-    if(material instanceof THREE.MeshStandardMaterial){material.roughness=.2;material.metalness=.42;}
+    material.emissive.set(tint.glow);material.emissiveIntensity=.84;
+    if(material instanceof THREE.MeshStandardMaterial){material.roughness=.20;material.metalness=.55;}
     return material;
   });
+
   let disposed=false;
   return {
-    attach(root,team){
+    attach(root,team,kind:StructureKind='tower'){
+      // Hide legacy blocky green-roofed / wooden-slatted toy castle meshes while preserving root & picking via sculpted stone
+      root.traverse(node=>{
+        const m=node as THREE.Mesh;
+        if(m.isMesh)m.visible=false;
+      });
+      const rScale=kind==='base'?1.36:kind==='barracks'?1.16:1.0;
+      const hScale=kind==='base'?1.08:kind==='barracks'?0.86:1.0;
+      const cScale=kind==='base'?1.32:kind==='barracks'?1.10:1.0;
+
       const group=new THREE.Group();group.name='tower-ruin-architecture';
-      const stone=new THREE.Mesh(stoneGeometry,stoneMaterial);stone.name='tower-buttresses-and-cornices';
-      stone.castShadow=true;stone.receiveShadow=true;stone.raycast=()=>{};
-      const veinMesh=new THREE.Mesh(veinGeometry,veins[team]!);veinMesh.name='tower-rune-veins';
+      const stone=new THREE.Mesh(stoneByKind[kind],stoneMaterial);stone.name='tower-buttresses-and-cornices';
+      stone.castShadow=true;stone.receiveShadow=true;
+
+      const veinMesh=new THREE.Mesh(veinsByKind[kind],veins[team]!);veinMesh.name='tower-rune-veins';
       veinMesh.castShadow=false;veinMesh.receiveShadow=false;veinMesh.raycast=()=>{};
       veinMesh.layers.enable(CRYSTAL_BLOOM_LAYER);
-      const crystal=new THREE.Mesh(crystalGeometryValue,crystals[team]!);crystal.name='tower-energy-crystal';
-      crystal.position.y=5.76;crystal.castShadow=false;crystal.receiveShadow=false;crystal.raycast=()=>{};
-      crystal.layers.enable(CRYSTAL_BLOOM_LAYER);
+
+      const crystal=new THREE.Mesh(crystalGeoByTeam[team],crystals[team]!);crystal.name='tower-energy-crystal';
+      crystal.position.y=5.76*hScale;crystal.scale.setScalar(cScale);
+      crystal.castShadow=true;crystal.receiveShadow=false;crystal.raycast=()=>{};
+
+      const innerCore=new THREE.Mesh(innerCoreGeometry,innerCores[team]!);innerCore.name='tower-crystal-core';
+      innerCore.position.y=6.02*hScale;innerCore.scale.setScalar(cScale);
+      innerCore.castShadow=false;innerCore.receiveShadow=false;innerCore.raycast=()=>{};
+      innerCore.layers.enable(CRYSTAL_BLOOM_LAYER);
+
       const halo=new THREE.Mesh(haloGeometry,halos[team]!);halo.name='tower-arcane-halo';
-      halo.position.y=6.72;halo.rotation.set(Math.PI*.38,0,.22);halo.castShadow=false;halo.receiveShadow=false;halo.raycast=()=>{};
+      halo.position.y=kind==='tower'?6.72:6.72*hScale;halo.scale.setScalar(cScale);
+      halo.rotation.set(Math.PI*.38,0,.22);halo.castShadow=false;halo.receiveShadow=false;halo.raycast=()=>{};
       halo.layers.enable(CRYSTAL_BLOOM_LAYER);
-      const band=new THREE.Mesh(bandGeometry,bands[team]!);band.name='tower-team-band';band.position.y=5.28;band.raycast=()=>{};
-      const coreLight=new THREE.PointLight(team===0?'#5bf0ff':'#ff9654',3.8,11.5,1.65);
-      coreLight.name='tower-crystal-light';coreLight.position.set(0,6.15,0);coreLight.castShadow=false;
-      group.add(stone,veinMesh,band,crystal,halo,coreLight);root.add(group);return group;
+
+      const haloInner=new THREE.Mesh(innerHaloGeometry,halos[team]!);haloInner.name='tower-arcane-halo-inner';
+      haloInner.position.y=(kind==='tower'?6.72:6.72*hScale)-.12;haloInner.scale.setScalar(cScale);
+      haloInner.rotation.set(-Math.PI*.34,.45,-.28);haloInner.castShadow=false;haloInner.receiveShadow=false;haloInner.raycast=()=>{};
+      haloInner.layers.enable(CRYSTAL_BLOOM_LAYER);
+
+      const band=new THREE.Mesh(preparedBand,bands[team]!);band.name='tower-team-band';
+      band.position.y=5.28*hScale;band.scale.set(rScale,1,rScale);band.raycast=()=>{};
+
+      const coreLight=new THREE.PointLight(team===0?'#4de8ff':'#ff8e4d',3.0,13.5,1.6);
+      coreLight.name='tower-crystal-light';coreLight.position.set(0,6.10*hScale,0);coreLight.castShadow=false;
+
+      group.add(stone,band,veinMesh,crystal,innerCore,halo,haloInner,coreLight);
+      root.add(group);
+      return group;
     },
-    dispose(){if(disposed)return;disposed=true;stoneGeometry.dispose();crystalGeometryValue.dispose();veinGeometry.dispose();stoneMaterial.dispose();for(const material of crystals)material.dispose();for(const material of veins)material.dispose();bandGeometry.dispose();for(const material of bands)material.dispose();haloGeometry.dispose();for(const material of halos)material.dispose();}
+    dispose(){
+      if(disposed)return;
+      disposed=true;
+      for(const g of Object.values(stoneByKind))g.dispose();
+      for(const g of Object.values(veinsByKind))g.dispose();
+      for(const g of crystalGeoByTeam)g.dispose();
+      innerCoreGeometry.dispose();
+      stoneMaterial.dispose();
+      for(const material of veins)material.dispose();
+      for(const material of crystals)material.dispose();
+      for(const material of innerCores)material.dispose();
+      preparedBand.dispose();
+      for(const material of bands)material.dispose();
+      haloGeometry.dispose();
+      innerHaloGeometry.dispose();
+      for(const material of halos)material.dispose();
+    }
   };
 }
