@@ -410,10 +410,12 @@ export function createTowerRuins(lighting:LightingStyle,nbPack?:NanoBananaEnviro
       const band=new THREE.Mesh(preparedBand,bands[team]!);band.name='tower-team-band';
       band.position.y=5.28*hScale;band.scale.set(rScale,1,rScale);band.raycast=()=>{};
 
-      const coreLight=new THREE.PointLight(team===0?'#4de8ff':'#ff8e4d',3.0,13.5,1.6);
-      coreLight.name='tower-crystal-light';coreLight.position.set(0,6.10*hScale,0);coreLight.castShadow=false;
-
-      group.add(stone,band,veinMesh,crystal,innerCore,halo,coreLight);
+      group.add(stone,band,veinMesh,crystal,innerCore,halo);
+      if(kind!=='barracks'){
+        const coreLight=new THREE.PointLight(team===0?'#4de8ff':'#ff8e4d',3.0,13.5,1.6);
+        coreLight.name='tower-crystal-light';coreLight.position.set(0,6.10*hScale,0);coreLight.castShadow=false;
+        group.add(coreLight);
+      }
       root.add(group);
       return group;
     },

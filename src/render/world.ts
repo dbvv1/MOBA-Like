@@ -144,13 +144,11 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
         if(rootObj)applyEnvironmentIblToRoot(rootObj,activeEnvTex,0.74);
       }
     }
-    // Combat Arena Focal Spotlights (warm mid-lane clash pool + Blue/Red sanctum pools) without lifting sRGB P5 shadows
-    for(const [hex,int,dist,x,y,z] of [[0xffe5b8,7.2,34,0,10.5,0],[0x4ae6ff,5.4,28,-38,8.5,0],[0xff8c48,5.4,28,38,8.5,0]] as const){
-      const pl=new THREE.PointLight(hex,int,dist,1.7);
-      pl.position.set(x,y,z);
-      scene.add(pl);
-      arenaSpotlights.push(pl);
-    }
+    // Single camera-anchored Combat Arena Focal Pool Light (illuminates active battle zone without inflating NUM_POINT_LIGHTS)
+    const focalPool=new THREE.PointLight(0xffe6bd,6.8,32,1.7);
+    focalPool.position.set(0,10.5,0);
+    scene.add(focalPool);
+    arenaSpotlights.push(focalPool);
     lifetime.defer(()=>{for(const pl of arenaSpotlights){scene.remove(pl);pl.dispose();}arenaSpotlights.length=0;});
   }
   const byDefinition=aaaChampions?.byDefinition??{veyra:{blue:assets.models['veyra-teal']!,amber:assets.models['veyra-rust']!,motionOptions:{recoilLayer:'torso-additive' as const,firstDrawRelease:.1}}};
@@ -275,6 +273,7 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
     else if(pointerInside){const speed=24*seconds;if(cursor.x>.88)focus.x+=speed;if(cursor.x<-.88)focus.x-=speed;if(cursor.y>.88)focus.z-=speed;if(cursor.y<-.88)focus.z+=speed;}
     focus.x=THREE.MathUtils.clamp(focus.x,catalog.map.world.minX,catalog.map.world.maxX);
     focus.z=THREE.MathUtils.clamp(focus.z,catalog.map.world.minZ,catalog.map.world.maxZ);
+    if(arenaSpotlights[0])arenaSpotlights[0].position.set(focus.x,10.5,focus.z*.35);
     mist?.update(focus.x,seconds);
     if(trauma)trauma.sample(seconds,traumaOffset,captureView!==null||standards!==null||reducedMotion());else{traumaOffset.x=0;traumaOffset.z=0;}
     positionCamera();
