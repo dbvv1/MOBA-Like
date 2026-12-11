@@ -29,8 +29,11 @@ This document defines the Phase 1 architectural rebuild of **Ashen Furrow (`MOBA
 2. **WebGL2 `<= 16` Fragment Sampler Budget (`src/render/nano-banana-pbr.ts`)**:
    - Layer 0 (`stone_slabs`) reuses Three.js built-in `map`, `normalMap`, and `roughnessMap` (`aoMap = null`, reading `.r` for AO and `.g` for Roughness inside `onBeforeCompile`), keeping total fragment texture units well below the WebGL2 `MAX_TEXTURE_IMAGE_UNITS = 16` ceiling.
    - Legacy flat untextured `GroundShoulderPatches` polygon fans and toy `tree.glb` accent meshes are excluded in `forest-lane-v1` + Nano Banana mode so 100% of visible ground and foliage uses physical PBR + Poly Haven `CC0-1.0` `AAAM` quantized botanical/rock geometry (`asset-pipeline/cc0-nature/cc0-nature.bin`).
-3. **Sculpted Arcane Rune Towers (`src/render/ruin-towers.ts`)**:
-   - Multi-buttress carved limestone towers with tri-axial masonry UVs, `stone_slabs` PBR + PMREM IBL reflections, inlaid vertical glowing Arcane rune channels (`CRYSTAL_BLOOM_LAYER`), orbiting rune halos, and local crystal core illumination.
+3. **Sculpted Arcane Rune Towers & Combat Arena Spotlights (`src/render/ruin-towers.ts`, `src/render/world.ts`)**:
+   - Multi-buttress 24-flute Gothic-Arcane carved limestone towers (`rScale = 1.18..1.48`, 6 sculpted stone claw prongs) with tri-axial masonry UVs, `stone_slabs` PBR + PMREM IBL reflections, inlaid vertical glowing Arcane rune channels (`CRYSTAL_BLOOM_LAYER`), orbiting rune halos, local crystal core illumination, and mid-lane / sanctum Combat Arena Focal Spotlights.
+4. **Four Distinct High-Poly 16-bit Quantized Skinned Champions & Bipolar SDF VFX (`src/render/aaa-champions.ts`, `src/render/effects.ts`)**:
+   - Replaces shared 0-image low-poly hero proxies in `forest-lane-v1` with 4 distinct `4,848..5,020`-triangle 16-bit `KHR_mesh_quantization` skinned GLBs (`veyra`, `morrow`, `solen`, `kael` x `teal`/`rust`) using **isotropic skin dequantization** (`0.000-deg` LBS normal distortion) and embedded 6-band Nano Banana PBR trim atlases (`1` draw call per hero, passing `tools/audit_aaa_dynamic_glb_gate.py`).
+   - Enforces `toneMapped: false` across all combat projectiles, telegraphs, zones, and impact bursts (`a1dbv` 09 §9), upgrading ground AoE zones with GLSL `fwidth()` screen-space derivative bipolar SDF Arcane rune rings.
 
 ## 5. Complete Elimination of Browser-Native `<select>` / `<input>` HUD (`AT-05`)
 

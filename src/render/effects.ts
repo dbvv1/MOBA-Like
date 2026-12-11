@@ -204,13 +204,13 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
   const morrowCrownGeometry=createMorrowCrownGeometry();
   const morrowMaterials=[
     {
-      body:new THREE.MeshBasicMaterial({color:0x5fd372,side:THREE.DoubleSide}),
-      crown:new THREE.MeshBasicMaterial({color:0xc9f59b,transparent:true,opacity:.88,side:THREE.DoubleSide,depthWrite:false}),
+      body:new THREE.MeshBasicMaterial({color:0x5fd372,side:THREE.DoubleSide,toneMapped:false}),
+      crown:new THREE.MeshBasicMaterial({color:0xc9f59b,transparent:true,opacity:.88,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),
       trail:new THREE.MeshBasicMaterial({color:0x6ce37e,map:lancetTrailMask,transparent:true,opacity:.68,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),
     },
     {
-      body:new THREE.MeshBasicMaterial({color:0xe38c3d,side:THREE.DoubleSide}),
-      crown:new THREE.MeshBasicMaterial({color:0xffd28a,transparent:true,opacity:.88,side:THREE.DoubleSide,depthWrite:false}),
+      body:new THREE.MeshBasicMaterial({color:0xe38c3d,side:THREE.DoubleSide,toneMapped:false}),
+      crown:new THREE.MeshBasicMaterial({color:0xffd28a,transparent:true,opacity:.88,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),
       trail:new THREE.MeshBasicMaterial({color:0xea9644,map:lancetTrailMask,transparent:true,opacity:.68,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),
     },
   ];
@@ -219,13 +219,13 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
   const solenHaloGeometry=new THREE.RingGeometry(.62,.92,24);solenHaloGeometry.rotateX(-Math.PI/2);
   const solenMaterials=[
     {
-      body:new THREE.MeshBasicMaterial({color:0xf6c95d,side:THREE.DoubleSide}),
-      halo:new THREE.MeshBasicMaterial({color:0xfff1a8,transparent:true,opacity:.72,side:THREE.DoubleSide,depthWrite:false}),
+      body:new THREE.MeshBasicMaterial({color:0xf6c95d,side:THREE.DoubleSide,toneMapped:false}),
+      halo:new THREE.MeshBasicMaterial({color:0xfff1a8,transparent:true,opacity:.72,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),
       trail:new THREE.MeshBasicMaterial({color:0xffd56b,map:lancetTrailMask,transparent:true,opacity:.72,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),
     },
     {
-      body:new THREE.MeshBasicMaterial({color:0xff6b3d,side:THREE.DoubleSide}),
-      halo:new THREE.MeshBasicMaterial({color:0xffba82,transparent:true,opacity:.72,side:THREE.DoubleSide,depthWrite:false}),
+      body:new THREE.MeshBasicMaterial({color:0xff6b3d,side:THREE.DoubleSide,toneMapped:false}),
+      halo:new THREE.MeshBasicMaterial({color:0xffba82,transparent:true,opacity:.72,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),
       trail:new THREE.MeshBasicMaterial({color:0xff7847,map:lancetTrailMask,transparent:true,opacity:.72,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),
     },
   ];
@@ -234,13 +234,13 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
   const kaelCrestGeometry=createKaelCleaveCrestGeometry();
   const kaelMaterials=[
     {
-      body:new THREE.MeshBasicMaterial({color:0xd9a45b,side:THREE.DoubleSide}),
-      crest:new THREE.MeshBasicMaterial({color:0xffe4a8,transparent:true,opacity:.9,side:THREE.DoubleSide,depthWrite:false}),
+      body:new THREE.MeshBasicMaterial({color:0xd9a45b,side:THREE.DoubleSide,toneMapped:false}),
+      crest:new THREE.MeshBasicMaterial({color:0xffe4a8,transparent:true,opacity:.9,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),
       trail:new THREE.MeshBasicMaterial({color:0xf0be6e,map:lancetTrailMask,transparent:true,opacity:.72,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),
     },
     {
-      body:new THREE.MeshBasicMaterial({color:0xc95238,side:THREE.DoubleSide}),
-      crest:new THREE.MeshBasicMaterial({color:0xffb088,transparent:true,opacity:.9,side:THREE.DoubleSide,depthWrite:false}),
+      body:new THREE.MeshBasicMaterial({color:0xc95238,side:THREE.DoubleSide,toneMapped:false}),
+      crest:new THREE.MeshBasicMaterial({color:0xffb088,transparent:true,opacity:.9,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),
       trail:new THREE.MeshBasicMaterial({color:0xe86a48,map:lancetTrailMask,transparent:true,opacity:.72,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),
     },
   ];
@@ -258,13 +258,45 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
   const zoneBackdropGeometry=new THREE.RingGeometry(.90,1.035,48);
   const outlineGeometry=new THREE.RingGeometry(.938,1,48);
   const zoneRuneGeometry=createAstrolabeZoneRuneGeometry();
+  function patchBipolarArcaneZoneShader(mat:THREE.MeshBasicMaterial,teamIndex:number):THREE.MeshBasicMaterial{
+    const darkHex=teamIndex===0?0x061a22:0x22080d;
+    const brightHex=teamIndex===0?0xd8fbff:0xffe2d6;
+    const darkCol=new THREE.Color(darkHex);
+    const brightCol=new THREE.Color(brightHex);
+    const tag=`arcane-bipolar-zone-v1-${teamIndex}`;
+    mat.customProgramCacheKey=()=>tag;
+    mat.onBeforeCompile=(shader)=>{
+      shader.uniforms['uZoneDark']={value:darkCol};
+      shader.uniforms['uZoneBright']={value:brightCol};
+      shader.vertexShader=shader.vertexShader
+        .replace('#include <common>','#include <common>\nvarying vec2 vArcaneZonePos;')
+        .replace('#include <begin_vertex>','#include <begin_vertex>\nvArcaneZonePos=position.xy;');
+      shader.fragmentShader=shader.fragmentShader
+        .replace('#include <common>','#include <common>\nuniform vec3 uZoneDark;\nuniform vec3 uZoneBright;\nvarying vec2 vArcaneZonePos;')
+        .replace(
+          'vec4 diffuseColor = vec4( diffuse, opacity );',
+          `float azR = length(vArcaneZonePos);
+          float azW = max(fwidth(azR), 0.008);
+          float azAng = atan(vArcaneZonePos.y, vArcaneZonePos.x);
+          float outerBack = smoothstep(0.91 - azW, 0.94 + azW, azR) * (1.0 - smoothstep(0.985 - azW, 1.0 + azW, azR));
+          float innerRim = smoothstep(0.86 - azW, 0.89 + azW, azR) * (1.0 - smoothstep(0.93 - azW, 0.955 + azW, azR));
+          float runeRing = smoothstep(0.56 - azW, 0.58 + azW, azR) * (1.0 - smoothstep(0.60 - azW, 0.62 + azW, azR));
+          float ticks = step(0.35, cos(azAng * 12.0)) * runeRing;
+          vec3 azRgb = mix(diffuse, uZoneDark, outerBack * 0.82);
+          azRgb = mix(azRgb, uZoneBright, clamp(innerRim * 0.75 + ticks * 0.55, 0.0, 1.0));
+          float azAlpha = opacity * (0.52 + 0.48 * smoothstep(0.15, 0.92, azR)) + outerBack * 0.34 + innerRim * 0.28 + ticks * 0.18;
+          vec4 diffuseColor = vec4(azRgb, clamp(azAlpha, 0.0, 0.92));`,
+        );
+    };
+    return mat;
+  }
   const materials=[0x70d9ff,0xf45b67].map((color,teamIndex)=>({
-    projectile:new THREE.MeshBasicMaterial({color}),
-    backdrop:new THREE.MeshBasicMaterial({color:teamIndex===0?0x071b22:0x24090e,transparent:true,opacity:.56,side:THREE.DoubleSide,depthWrite:false}),
-    fill:new THREE.MeshBasicMaterial({color,transparent:true,opacity:.23,side:THREE.DoubleSide,depthWrite:false}),
-    outline:new THREE.MeshBasicMaterial({color,side:THREE.DoubleSide,depthWrite:false}),
-    rune:new THREE.MeshBasicMaterial({color:teamIndex===0?0xc4f6ff:0xffb5a8,transparent:true,opacity:.62,side:THREE.DoubleSide,depthWrite:false}),
-    progress:new THREE.MeshBasicMaterial({color,transparent:true,opacity:.58,side:THREE.DoubleSide,depthWrite:false}),
+    projectile:new THREE.MeshBasicMaterial({color,toneMapped:false}),
+    backdrop:new THREE.MeshBasicMaterial({color:teamIndex===0?0x071b22:0x24090e,transparent:true,opacity:.56,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),
+    fill:patchBipolarArcaneZoneShader(new THREE.MeshBasicMaterial({color,transparent:true,opacity:.23,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),teamIndex),
+    outline:new THREE.MeshBasicMaterial({color,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),
+    rune:new THREE.MeshBasicMaterial({color:teamIndex===0?0xc4f6ff:0xffb5a8,transparent:true,opacity:.62,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),
+    progress:new THREE.MeshBasicMaterial({color,transparent:true,opacity:.58,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),
   }));
 
   const projectiles=new Map<number,Visual>(),zones=new Map<number,Visual>(),warnings=new Map<number,Visual>();

@@ -1,0 +1,103 @@
+{
+  "schema": "moba-like-aaa-champions/v1",
+  "generator": "tools/build_aaa_champions.py + tools/audit_aaa_dynamic_glb_gate.py (isotropic skin KHR_mesh_quantization)",
+  "license": "Project-Owned First-Party Stylized Art (CC0/MIT internal synthesis + Nano Banana PBR trim)",
+  "champions": [
+    {
+      "id": "veyra-teal",
+      "heroId": "veyra",
+      "team": "teal",
+      "file": "runtime/champions/veyra-teal.glb",
+      "bytes": 358984,
+      "sha256": "48831360d1685d4539d6482dd7269267a2557a0ab328668eeed65bfe5fe859ce",
+      "triangles": 5020,
+      "images": 4,
+      "quantized": true,
+      "compressionRatio": 0.9076
+    },
+    {
+      "id": "veyra-rust",
+      "heroId": "veyra",
+      "team": "rust",
+      "file": "runtime/champions/veyra-rust.glb",
+      "bytes": 358908,
+      "sha256": "903d229b438f8162c7e1177ef569433df49f18b17e7ef7631ba123e3a68ce39a",
+      "triangles": 5020,
+      "images": 4,
+      "quantized": true,
+      "compressionRatio": 0.9076
+    },
+    {
+      "id": "morrow-teal",
+      "heroId": "morrow",
+      "team": "teal",
+      "file": "runtime/champions/morrow-teal.glb",
+      "bytes": 350504,
+      "sha256": "453561450391331acd5081f0d4dbef29aa1ce31cf02799c0f427de2e22fd680b",
+      "triangles": 4848,
+      "images": 4,
+      "quantized": true,
+      "compressionRatio": 0.9087
+    },
+    {
+      "id": "morrow-rust",
+      "heroId": "morrow",
+      "team": "rust",
+      "file": "runtime/champions/morrow-rust.glb",
+      "bytes": 350428,
+      "sha256": "2b9ef0cddafd06089d4f27c6fde192b337dcad3a906feedd1f8756a8853c3347",
+      "triangles": 4848,
+      "images": 4,
+      "quantized": true,
+      "compressionRatio": 0.9087
+    },
+    {
+      "id": "solen-teal",
+      "heroId": "solen",
+      "team": "teal",
+      "file": "runtime/champions/solen-teal.glb",
+      "bytes": 356136,
+      "sha256": "571de7300e54bd19daac246ffe9de3a6888fe8a77b7e67ef6713cd26c7687e44",
+      "triangles": 5000,
+      "images": 4,
+      "quantized": true,
+      "compressionRatio": 0.9061
+    },
+    {
+      "id": "solen-rust",
+      "heroId": "solen",
+      "team": "rust",
+      "file": "runtime/champions/solen-rust.glb",
+      "bytes": 356060,
+      "sha256": "57844aba3781b2942a0374df9e12e32815fad6cbeaea03377da23c1d49625d03",
+      "triangles": 5000,
+      "images": 4,
+      "quantized": true,
+      "compressionRatio": 0.9061
+    },
+    {
+      "id": "kael-teal",
+      "heroId": "kael",
+      "team": "teal",
+      "file": "runtime/champions/kael-teal.glb",
+      "bytes": 353432,
+      "sha256": "d15392b3f4d2a6371e0721a5c3889ecda60d604cb97d62fc5728daa31a1904d3",
+      "triangles": 4952,
+      "images": 4,
+      "quantized": true,
+      "compressionRatio": 0.9077
+    },
+    {
+      "id": "kael-rust",
+      "heroId": "kael",
+      "team": "rust",
+      "file": "runtime/champions/kael-rust.glb",
+      "bytes": 353356,
+      "sha256": "bca3409a8ca981e5fb1784b37d27f40403f2a4f9e02a7bb7bae06909532dbf9f",
+      "triangles": 4952,
+      "images": 4,
+      "quantized": true,
+      "compressionRatio": 0.9077
+    }
+  ]
+}

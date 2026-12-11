@@ -7,6 +7,7 @@ import {loadQuietFamily,inspectMaterialFamily,type QuietTextures,type MaterialFa
 import {createLightingPost} from './lighting-post.js';
 import {createCrystalBloomPost} from './selective-bloom.js';
 import {applyEnvironmentIblToRoot,applyHeroRimLight,createForestEnvironmentIbl,createTwilightCanyonMist} from './aaa-atmosphere.js';
+import {loadAaaChampions,type AaaChampionsPack} from './aaa-champions.js';
 import {preloadCc0NatureMeshes} from './cc0-nature-meshes.js';
 import {applyNanoBananaSurfacePbr,loadNanoBananaEnvironmentPack,type NanoBananaEnvironmentPack} from './nano-banana-pbr.js';
 import {type SceneDressing} from './scene-dressing.js';
@@ -114,7 +115,13 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
   terrainTextures=quiet??own(await loadTerrainTextures(signal));alive();
   statusTexture=own(await new THREE.TextureLoader().loadAsync(new URL('../../asset-pipeline/icons/exported/bright/control.svg',import.meta.url).href));alive();
   statusTexture.colorSpace=THREE.SRGBColorSpace;
+  let aaaChampions:AaaChampionsPack|undefined;
+  const arenaSpotlights:THREE.PointLight[]=[];
   if(forestLane){
+    const activeEnvTex=nbPack?.pmremTexture??envIbl?.texture;
+    if(typeof loadAaaChampions==='function'){
+      aaaChampions=own(await loadAaaChampions(signal,activeEnvTex));alive();
+    }
     if(assets.models['hero-teal']?.scene)applyHeroRimLight(assets.models['hero-teal'].scene,0x7efaff,1.85);
     if(assets.models['veyra-teal']?.scene)applyHeroRimLight(assets.models['veyra-teal'].scene,0x7efaff,1.85);
     if(assets.models['hero-rust']?.scene)applyHeroRimLight(assets.models['hero-rust'].scene,0xffad66,1.85);
@@ -131,15 +138,23 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
         if(rootObj)applyNanoBananaSurfacePbr(rootObj,nbPack.stoneSlabs,{normalScale:0.92,roughness:0.84,aoIntensity:0.75});
       }
     }
-    const activeEnvTex=nbPack?.pmremTexture??envIbl?.texture;
     if(activeEnvTex){
       for(const key of ['hero-teal','veyra-teal','hero-rust','veyra-rust','tower-teal','tower-rust','barracks-teal','barracks-rust','base-teal','base-rust','melee-teal','melee-rust','ranged-teal','ranged-rust','siege-teal','siege-rust'] as const){
         const rootObj=assets.models[key]?.scene;
         if(rootObj)applyEnvironmentIblToRoot(rootObj,activeEnvTex,0.74);
       }
     }
+    // Combat Arena Focal Spotlights (warm mid-lane clash pool + Blue/Red sanctum pools) without lifting sRGB P5 shadows
+    for(const [hex,int,dist,x,y,z] of [[0xffe5b8,7.2,34,0,10.5,0],[0x4ae6ff,5.4,28,-38,8.5,0],[0xff8c48,5.4,28,38,8.5,0]] as const){
+      const pl=new THREE.PointLight(hex,int,dist,1.7);
+      pl.position.set(x,y,z);
+      scene.add(pl);
+      arenaSpotlights.push(pl);
+    }
+    lifetime.defer(()=>{for(const pl of arenaSpotlights){scene.remove(pl);pl.dispose();}arenaSpotlights.length=0;});
   }
-  view=own(createPresentation({catalog,assets:{blue:assets.models['hero-teal']!,amber:assets.models['hero-rust']!,byDefinition:{veyra:{blue:assets.models['veyra-teal']!,amber:assets.models['veyra-rust']!,motionOptions:{recoilLayer:'torso-additive',firstDrawRelease:.1}}}},heroesOnly:true}));
+  const byDefinition=aaaChampions?.byDefinition??{veyra:{blue:assets.models['veyra-teal']!,amber:assets.models['veyra-rust']!,motionOptions:{recoilLayer:'torso-additive' as const,firstDrawRelease:.1}}};
+  view=own(createPresentation({catalog,assets:{blue:assets.models['hero-teal']!,amber:assets.models['hero-rust']!,byDefinition},heroesOnly:true}));
   const loadedAssets=assets, presentation=view;
   const battlefield=own(createBattlefield(catalog,loadedAssets,lighting,terrainTextures,quiet,forestLane,nbPack));const actors=new THREE.Group();actors.userData['renderRole']='world';actors.add(presentation.root,battlefield.root);
   const mist=forestLane?own(createTwilightCanyonMist()):null;if(mist)actors.add(mist.root);
@@ -307,6 +322,9 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
       return {
         hdrIblLoaded:Boolean(nbPack?.pmremTexture),
         pbrSplatActive:Boolean(nbPack),
+        aaaChampionsLoaded:Boolean(aaaChampions),
+        aaaChampionTriangles:aaaChampions?.totalTriangles??0,
+        arenaSpotlights:arenaSpotlights.length,
         cc0NatureSource:(forestGroup?.userData['cc0NatureSource'] as string|undefined)??null,
         shadowMapType:renderer.shadowMap.type===THREE.PCFShadowMap?'PCFShadowMap':'PCFSoftShadowMap',
         csmCascades:1,

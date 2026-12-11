@@ -23,6 +23,7 @@ import { createTerrainComposition } from '../../src/render/terrain-composition.j
 import type { BattleAssets } from '../../src/render/battle-assets.js';
 import { createHeroSelection } from '../../src/ui/hero-selection.js';
 import { createHud } from '../../src/ui/hud.js';
+import { createEffects } from '../../src/render/effects.js';
 import { Simulation } from '../../src/sim/simulation.js';
 import { createDetourNavigation } from '../../src/sim/navigation.js';
 
@@ -258,7 +259,70 @@ describe('AAA Rebuild Phase 1 — Stylized Arcane Target Look, Nano Banana VP8L 
     expect(halo).toBeDefined();
     expect(veins).toBeDefined();
     expect(crystalGlow?.isPointLight).toBe(true);
-    expect(halo!.position.y).toBeCloseTo(6.72 * 1.12, 2);
+    expect(halo!.position.y).toBeCloseTo(6.72 * 1.16, 2);
     ruins.dispose();
+  });
+
+  it('ships 4 distinct high-poly (>=4,800 tris) 16-bit KHR_mesh_quantization champion GLBs and toneMapped:false bipolar SDF skill zones', () => {
+    const champManifest = JSON.parse(
+      readFileSync(resolve('asset-pipeline/nano-banana/runtime/champions/manifest.json'), 'utf8'),
+    );
+    expect(champManifest.champions).toHaveLength(8);
+    const tealHashes = new Set<string>();
+    for (const entry of champManifest.champions) {
+      expect(entry.triangles).toBeGreaterThanOrEqual(4800);
+      expect(entry.images).toBe(4);
+      expect(entry.quantized).toBe(true);
+      const glbBytes = readFileSync(resolve('asset-pipeline/nano-banana', entry.file));
+      expect(createHash('sha256').update(glbBytes).digest('hex')).toBe(entry.sha256);
+      const jsonLen = glbBytes.readUInt32LE(12);
+      const gltf = JSON.parse(glbBytes.subarray(20, 20 + jsonLen).toString('utf8'));
+      expect(gltf.extensionsUsed).toContain('KHR_mesh_quantization');
+      expect(gltf.extensionsRequired).toContain('KHR_mesh_quantization');
+      expect(gltf.meshes[0].primitives[0].attributes.TEXCOORD_0).toBeDefined();
+      expect(gltf.meshes[0].primitives[0].attributes.TEXCOORD_1).toBeDefined();
+      if (entry.team === 'teal') tealHashes.add(entry.sha256);
+    }
+    expect(tealHashes.size).toBe(4);
+
+    // Verify a1dbv 09 §9 toneMapped:false & fwidth() bipolar SDF zone shader contract
+    const scene = new THREE.Scene();
+    const effects = createEffects(scene);
+    const dummySnap: any = {
+      contentVersion: 11,
+      tick: 10,
+      timeSeconds: 0.33,
+      status: 'running',
+      heroes: [],
+      entities: [],
+      projectiles: [
+        { id: 101, team: 0, abilityId: 'solen.q', position: { x: 0, z: 0 }, direction: { x: 1, z: 0 }, width: 0.6 },
+        { id: 102, team: 1, abilityId: 'kael.q', position: { x: 2, z: 0 }, direction: { x: -1, z: 0 }, width: 0.8 },
+      ],
+      zones: [{ id: 201, team: 0, position: { x: 1, z: 1 }, radius: 2.5, expiresTick: 40 }],
+      delayedAreas: [{ id: 301, team: 1, position: { x: -1, z: 1 }, radius: 2.2, triggerTick: 25 }],
+      events: [],
+    };
+    effects.sync(dummySnap);
+    effects.root.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) {
+        expect((m as THREE.Material).toneMapped, `${mesh.name} must exempt ACES toneMapping`).toBe(false);
+      }
+    });
+    const zoneNode = effects.root.getObjectByName('zone-201')!;
+    const fillMesh = zoneNode.getObjectByName('zone-fill') as THREE.Mesh;
+    const fillMat = fillMesh.material as THREE.MeshBasicMaterial;
+    expect(fillMat.customProgramCacheKey()).toContain('arcane-bipolar-zone-v1');
+    const zoneShader = {
+      uniforms: {} as Record<string, unknown>,
+      vertexShader: '#include <common>\n#include <begin_vertex>\n',
+      fragmentShader: '#include <common>\nvec4 diffuseColor = vec4( diffuse, opacity );\n',
+    };
+    fillMat.onBeforeCompile(zoneShader as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
+    expect(zoneShader.fragmentShader).toContain('fwidth(azR)');
+    effects.dispose();
   });
 });

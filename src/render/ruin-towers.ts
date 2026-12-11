@@ -131,9 +131,9 @@ function compose(x:number,y:number,z:number,rotation=0){
 
 /** Heroic Arcane landmark proportions per structure kind (silhouette must read from the 45-degree MOBA camera). */
 const KIND_TUNING:Record<StructureKind,{buttresses:number;rScale:number;hScale:number;cScale:number;obelisks:boolean}>={
-  tower:{buttresses:4,rScale:1.14,hScale:1.12,cScale:1.36,obelisks:false},
-  barracks:{buttresses:4,rScale:1.26,hScale:.98,cScale:1.30,obelisks:true},
-  base:{buttresses:6,rScale:1.46,hScale:1.22,cScale:1.52,obelisks:true},
+  tower:{buttresses:4,rScale:1.18,hScale:1.16,cScale:1.42,obelisks:false},
+  barracks:{buttresses:4,rScale:1.28,hScale:1.02,cScale:1.36,obelisks:true},
+  base:{buttresses:6,rScale:1.48,hScale:1.25,cScale:1.56,obelisks:true},
 };
 const KINDS=Object.keys(KIND_TUNING) as StructureKind[];
 
@@ -142,15 +142,15 @@ function buildSanctumStoneGeometry(buttressCount:number,radiusScale:number,heigh
   const color=(value:string)=>new THREE.Color(value);
   const stepAngle=(Math.PI*2)/buttressCount;
 
-  // Stepped carved octagonal foundation plinth (vertices aligned with the octagonal moat) & central fluted masonry drum
-  const outerPlinth=new THREE.CylinderGeometry(2.68*radiusScale,2.96*radiusScale,.36,8);
-  parts.push(transformed(outerPlinth,compose(0,.18,0,Math.PI/8),color(STONE.base)));outerPlinth.dispose();
+  // Stepped carved octagonal foundation plinth (vertices aligned with the octagonal moat) & 24-flute Gothic-Arcane masonry drum
+  const outerPlinth=new THREE.CylinderGeometry(2.68*radiusScale,2.96*radiusScale,.36,16);
+  parts.push(transformed(outerPlinth,compose(0,.18,0,Math.PI/16),color(STONE.base)));outerPlinth.dispose();
 
-  const stepPlinth=new THREE.CylinderGeometry(2.26*radiusScale,2.52*radiusScale,.28,8);
-  parts.push(transformed(stepPlinth,compose(0,.46,0,Math.PI/8),color(STONE.recess)));stepPlinth.dispose();
+  const stepPlinth=new THREE.CylinderGeometry(2.26*radiusScale,2.52*radiusScale,.28,16);
+  parts.push(transformed(stepPlinth,compose(0,.46,0,Math.PI/16),color(STONE.recess)));stepPlinth.dispose();
 
-  const innerCore=new THREE.CylinderGeometry(1.56*radiusScale,1.90*radiusScale,4.35*heightScale,12);
-  parts.push(transformed(innerCore,compose(0,2.42*heightScale,0,Math.PI/12),color(STONE.shaft)));innerCore.dispose();
+  const innerCore=new THREE.CylinderGeometry(1.56*radiusScale,1.90*radiusScale,4.35*heightScale,24);
+  parts.push(transformed(innerCore,compose(0,2.42*heightScale,0,Math.PI/24),color(STONE.shaft)));innerCore.dispose();
 
   for(let index=0;index<buttressCount;index++){
     const angle=index*stepAngle+Math.PI/6;
@@ -204,8 +204,8 @@ function buildSanctumStoneGeometry(buttressCount:number,radiusScale:number,heigh
     [1.74*radiusScale,2.04*radiusScale,.28,5.58*heightScale,STONE.coping],
   ] as const;
   for(const [top,bottom,height,y,tint] of cornices){
-    const ring=new THREE.CylinderGeometry(top,bottom,height,12);
-    parts.push(transformed(ring,compose(0,y,0,Math.PI/12),color(tint)));ring.dispose();
+    const ring=new THREE.CylinderGeometry(top,bottom,height,24);
+    parts.push(transformed(ring,compose(0,y,0,Math.PI/24),color(tint)));ring.dispose();
   }
 
   for(let index=0;index<6;index++){
@@ -217,12 +217,12 @@ function buildSanctumStoneGeometry(buttressCount:number,radiusScale:number,heigh
     parts.push(transformed(cap,compose(Math.cos(angle)*1.42*radiusScale,6.19*heightScale,Math.sin(angle)*1.42*radiusScale,Math.PI/2-angle),color(STONE.recess)));cap.dispose();
   }
 
-  // Sculpted stone claw prongs cradling the floating Hextech crystal cluster
-  for(let index=0;index<4;index++){
-    const angle=index/4*Math.PI*2+Math.PI/4;
-    const claw=wedge(.08,.36,.18,.03,.16,.10,1.24*heightScale);
-    claw.rotateZ(-.22);
-    parts.push(transformed(claw,compose(Math.cos(angle)*1.02*radiusScale,5.72*heightScale,Math.sin(angle)*1.02*radiusScale,angle),color(STONE.coping)));claw.dispose();
+  // 6 sculpted stone claw prongs cradling the floating Hextech crystal cluster
+  for(let index=0;index<6;index++){
+    const angle=index/6*Math.PI*2+Math.PI/6;
+    const claw=wedge(.08,.40,.20,.03,.17,.10,1.38*heightScale);
+    claw.rotateZ(-.24);
+    parts.push(transformed(claw,compose(Math.cos(angle)*1.05*radiusScale,5.72*heightScale,Math.sin(angle)*1.05*radiusScale,angle),color(STONE.coping)));claw.dispose();
   }
 
   for(const [x,z,size,angle] of [[-3.05,.5,1.05,.3],[3,-.6,.85,-.4],[.9,3,.78,.8],[-.8,-3.05,.68,-.2]] as const){

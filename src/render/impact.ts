@@ -82,10 +82,11 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
       mat.side=THREE.DoubleSide;
       mat.depthTest=true;
       mat.depthWrite=false;
+      mat.toneMapped=false;
       if(needsRecompile)mat.needsUpdate=true;
       return mat;
     }
-    return new THREE.MeshBasicMaterial({color,vertexColors,map,transparent:true,opacity,side:THREE.DoubleSide,depthTest:true,depthWrite:false});
+    return new THREE.MeshBasicMaterial({color,vertexColors,map,transparent:true,opacity,side:THREE.DoubleSide,depthTest:true,depthWrite:false,toneMapped:false});
   }
 
   function acquireLineMaterial(color:number,opacity:number):THREE.LineBasicMaterial{
@@ -95,9 +96,10 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
       mat.opacity=opacity;
       mat.transparent=true;
       mat.depthWrite=false;
+      mat.toneMapped=false;
       return mat;
     }
-    return new THREE.LineBasicMaterial({color,transparent:true,opacity,depthWrite:false});
+    return new THREE.LineBasicMaterial({color,transparent:true,opacity,depthWrite:false,toneMapped:false});
   }
 
   function releaseBurst(burst:Burst){
