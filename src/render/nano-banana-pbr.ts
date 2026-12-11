@@ -205,7 +205,7 @@ float nbClearingPlinthGroove(vec2 p) {
       const plinthR = c.kind === 'base' ? 4.42 : c.kind === 'barracks' ? 3.78 : 3.22;
       return `{ float dist = length(p - vec2(${f(c.x)}, 0.0)); groove = max(groove, exp(-pow((dist - ${f(
         plinthR,
-      )}) / 0.065, 2.0))); }`;
+      )}) / 0.36, 2.0)) * 0.42); }`;
     })
     .join('\n  ')}
   return clamp(groove, 0.0, 1.0);
@@ -275,7 +275,7 @@ export function bindNanoBananaTerrainSplat(
   // (total fragment samplers = 3 built-in + 7 splat + 2 CSM shadow maps = 12 <= 16 WebGL2 limit!)
   material.map = pack.stoneSlabs.baseColor;
   material.normalMap = pack.stoneSlabs.normal;
-  material.normalScale.set(1.62, 1.62);
+  material.normalScale.set(0.78, 0.78);
   material.roughnessMap = pack.stoneSlabs.orm;
   material.aoMap = null;
   material.aoMapIntensity = 0.72;
@@ -352,10 +352,10 @@ ${GLSL_ROAD_SDF}
 
       float mossVar = smoothstep(0.28, 0.72, nbMacro2);
       vec3 stoneRaw = mix(texture2D(map, uvStoneA).rgb, texture2D(map, uvStoneB).rgb, stonePatch);
-      vec3 stoneMacroTint = mix(vec3(0.91, 0.94, 0.98), vec3(1.08, 1.02, 0.92), nbMacro);
+      vec3 stoneMacroTint = mix(vec3(0.88, 0.91, 0.98), vec3(1.02, 0.97, 0.90), nbMacro);
       vec3 stoneOrm = mix(texture2D(roughnessMap, uvStoneA).rgb, texture2D(roughnessMap, uvStoneB).rgb, stonePatch);
-      // Deepen carved flagstone mortar crevices so every hand-painted slab pops in crisp 3D relief
-      float slabRelief = mix(0.62, 1.08, smoothstep(0.28, 0.84, stoneOrm.r));
+      // Soft painterly Arcane relief without harsh procedural dark crack lines
+      float slabRelief = mix(0.90, 1.05, smoothstep(0.45, 0.90, stoneOrm.r));
       vec3 stoneCol = stoneRaw * stoneMacroTint * slabRelief;
 
       vec3 mossCol = mix(texture2D(uNbMossBase, uvMossA).rgb, texture2D(uNbMossBase, uvMossB).rgb, mossVar * 0.36);
@@ -395,11 +395,11 @@ ${GLSL_ROAD_SDF}
       float mortarCrevice = smoothstep(0.64, 0.32, stoneOrm.r);
       float wLeyline = clamp(plinthGroove * (0.60 + 0.40 * mortarCrevice), 0.0, 0.82);
 
-      // Stylized Arcane tonal hierarchy: crisp carved sunlit stone slabs vs lush emerald moss (zero crushed black)
-      float deepForestShade = mix(0.78, 1.0, smoothstep(-15.0, -0.5, nbDist));
-      vec3 blendedBase = (stoneCol * vec3(1.03, 0.99, 0.92) * wStone)
-                       + (mossCol * vec3(0.92, 1.05, 0.92) * deepForestShade * wMoss)
-                       + (basaltCol * vec3(0.88, 0.90, 0.96) * wBasalt);
+      // Stylized Arcane twilight hierarchy: rich dusk slate road so bright lit hero silhouettes pop clearly
+      float deepForestShade = mix(0.80, 1.0, smoothstep(-15.0, -0.5, nbDist));
+      vec3 blendedBase = (stoneCol * vec3(0.88, 0.89, 0.95) * wStone)
+                       + (mossCol * vec3(0.92, 1.04, 0.92) * deepForestShade * wMoss)
+                       + (basaltCol * vec3(0.86, 0.89, 0.96) * wBasalt);
       blendedBase *= (1.0 - plinthGroove * 0.25) * (1.0 - leyMargin * 0.22);
       blendedBase = mix(blendedBase, waterCol * vec3(0.74, 1.08, 1.16), wLeyline * 0.62);
       diffuseColor.rgb *= blendedBase;

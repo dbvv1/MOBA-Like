@@ -69,13 +69,13 @@ class MeshData{
     this.face(profile.map((_,j)=>at(p0,j)),inside,color);
     this.face(profile.map((_,j)=>at(p1,j)),inside,color);
   }
-  /** Mitred octagon ring around (cx,cz); radii are apothems so neighbouring rings stay concentric. */
+  /** Smooth 48-segment carved circular basin ring around (cx,cz) (eliminates sharp 8-sided octagon wireframe edges). */
   ring(cx:number,cz:number,profile:Profile,color:THREE.Color|((x:number)=>THREE.Color)){
+    const SEG=48,step=(Math.PI*2)/SEG;
     const k=profile.length;let rc=0,yc=0;for(const [r,y] of profile){rc+=r/k;yc+=y/k;}
-    const circumradius=(r:number)=>r/Math.cos(Math.PI/8);
-    const at=(i:number,j:number):P3=>{const a=(i+.5)*Math.PI/4,R=circumradius(profile[j]![0]);return [cx+Math.cos(a)*R,profile[j]![1],cz+Math.sin(a)*R];};
-    for(let i=0;i<8;i++){
-      const side=(i+1)*Math.PI/4,inside:P3=[cx+Math.cos(side)*rc,yc,cz+Math.sin(side)*rc];
+    const at=(i:number,j:number):P3=>{const a=(i+.5)*step,R=profile[j]![0];return [cx+Math.cos(a)*R,profile[j]![1],cz+Math.sin(a)*R];};
+    for(let i=0;i<SEG;i++){
+      const side=(i+1)*step,inside:P3=[cx+Math.cos(side)*rc,yc,cz+Math.sin(side)*rc];
       for(let j=0;j<k;j++){
         const m=(j+1)%k,pts=[at(i,j),at(i+1,j),at(i+1,m),at(i,m)];
         const c=typeof color==='function'?pts.map(p=>color(p[0])):color;
@@ -106,10 +106,10 @@ function ribbon(d:MeshData,samples:readonly Sample[],halfWidth:number,lateral:re
   }
 }
 function annulus(d:MeshData,cx:number,cz:number,r0:number,r1:number,y:number,colorAt:(x:number)=>THREE.Color){
-  const R0=r0/Math.cos(Math.PI/8),R1=r1/Math.cos(Math.PI/8);
-  for(let i=0;i<8;i++){
-    const a=(i+.5)*Math.PI/4,b=(i+1.5)*Math.PI/4;
-    const pts:P3[]=[[cx+Math.cos(a)*R0,y,cz+Math.sin(a)*R0],[cx+Math.cos(b)*R0,y,cz+Math.sin(b)*R0],[cx+Math.cos(b)*R1,y,cz+Math.sin(b)*R1],[cx+Math.cos(a)*R1,y,cz+Math.sin(a)*R1]];
+  const SEG=48,step=(Math.PI*2)/SEG;
+  for(let i=0;i<SEG;i++){
+    const a=(i+.5)*step,b=(i+1.5)*step;
+    const pts:P3[]=[[cx+Math.cos(a)*r0,y,cz+Math.sin(a)*r0],[cx+Math.cos(b)*r0,y,cz+Math.sin(b)*r0],[cx+Math.cos(b)*r1,y,cz+Math.sin(b)*r1],[cx+Math.cos(a)*r1,y,cz+Math.sin(a)*r1]];
     d.face(pts,[cx,y-1,cz],pts.map(p=>colorAt(p[0])));
   }
 }
@@ -236,7 +236,6 @@ export function buildArcaneLeylineArchitecture(root:THREE.Group,nbPack:NanoBanan
   }
   for(const c of layout.clearings){
     const R=moatRadius(c.kind);
-    annulus(cores,c.x,0,R-.06,R+.06,.028,runeColor);
     for(const s of sides){
       const row=feederHeights(c.x,R+.33,.018,-.205);
       ribbon(cores,row.map(p=>({x:p.x,y:p.y,z:s*p.z})),.05,[1,0],p=>runeColor(p.x));

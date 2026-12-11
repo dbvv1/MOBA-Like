@@ -100,15 +100,15 @@ function prepareChampionModel(model: GLTF, team: 0 | 1, envTexture?: THREE.Textu
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const mat of mats) {
       if (mat instanceof THREE.MeshStandardMaterial) {
-        mat.emissiveIntensity = 0.72;
-        mat.aoMapIntensity = 0.78;
+        mat.emissiveIntensity = 0.88;
+        mat.aoMapIntensity = 0.65;
         mat.needsUpdate = true;
       }
     }
   });
-  applyHeroRimLight(model.scene, team === 0 ? 0x7efaff : 0xffad66, 1.95);
+  applyHeroRimLight(model.scene, team === 0 ? 0x7efaff : 0xffb366, 2.35);
   if (envTexture) {
-    applyEnvironmentIblToRoot(model.scene, envTexture, 0.86);
+    applyEnvironmentIblToRoot(model.scene, envTexture, 1.15);
   }
   return tris;
 }

@@ -69,15 +69,15 @@ function prepareMinionModel(model: GLTF, team: 0 | 1, envTexture?: THREE.Texture
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const mat of mats) {
       if (mat instanceof THREE.MeshStandardMaterial) {
-        mat.emissiveIntensity = 0.68;
-        mat.aoMapIntensity = 0.76;
+        mat.emissiveIntensity = 0.82;
+        mat.aoMapIntensity = 0.64;
         mat.needsUpdate = true;
       }
     }
   });
-  applyHeroRimLight(model.scene, team === 0 ? 0x72f0ff : 0xff9e66, 1.12);
+  applyHeroRimLight(model.scene, team === 0 ? 0x72f0ff : 0xffa666, 1.55);
   if (envTexture) {
-    applyEnvironmentIblToRoot(model.scene, envTexture, 0.78);
+    applyEnvironmentIblToRoot(model.scene, envTexture, 1.05);
   }
 }
 
