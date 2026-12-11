@@ -154,7 +154,7 @@ describe('AAA Rebuild Phase 1 — Stylized Arcane Target Look, Nano Banana VP8L 
     expect(set.source).toBe('polyhaven-cc0-aaam');
     for (const geom of [set.pineTree, set.shrubA, set.shrubB, set.rockA, set.rockB]) {
       expect(geom.type).toBe('BufferGeometry');
-      expect(geom.getAttribute('position').count).toBeGreaterThan(1000);
+      expect(geom.getAttribute('position').count).toBeGreaterThan(120);
       expect(geom.getAttribute('uv1')).toBeDefined();
     }
 

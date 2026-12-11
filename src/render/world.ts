@@ -87,9 +87,9 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
   let macroSun:THREE.DirectionalLight|null=null;
   if(!forestLane){light=new THREE.DirectionalLight(sun.color,sun.intensity);light.position.set(10,24,12);light.castShadow=true;light.shadow.mapSize.set(1024,1024);Object.assign(light.shadow.camera,{left:-22,right:22,top:22,bottom:-22,near:1,far:70});light.shadow.bias=-.0004;light.shadow.normalBias=.035;scene.add(light,light.target);}
   else{
-    // 2-cascade sun-locked shadow rig: tactical 2048x2048 near frustum + macro 1024x1024 far arena frustum
-    light=new THREE.DirectionalLight(sun.color,sun.intensity*0.86);light.position.copy(sunOffset);light.castShadow=true;light.shadow.mapSize.set(softShadow?2048:1024,softShadow?2048:1024);Object.assign(light.shadow.camera,{left:-22,right:22,top:18,bottom:-18,near:.5,far:72});light.shadow.camera.updateProjectionMatrix();light.shadow.bias=-.00025;light.shadow.normalBias=.045;scene.add(light,light.target);
-    macroSun=new THREE.DirectionalLight(sun.color,sun.intensity*0.24);macroSun.position.copy(sunOffset).multiplyScalar(1.85);macroSun.castShadow=true;macroSun.shadow.mapSize.set(1024,1024);Object.assign(macroSun.shadow.camera,{left:-62,right:62,top:34,bottom:-34,near:1,far:140});macroSun.shadow.camera.updateProjectionMatrix();macroSun.shadow.bias=-.00045;macroSun.shadow.normalBias=.065;scene.add(macroSun,macroSun.target);
+    // 2-cascade sun-locked shadow rig: tactical 2048x2048 near frustum + macro 512x512 far arena frustum
+    light=new THREE.DirectionalLight(sun.color,sun.intensity*0.88);light.position.copy(sunOffset);light.castShadow=true;light.shadow.mapSize.set(softShadow?2048:1024,softShadow?2048:1024);Object.assign(light.shadow.camera,{left:-24,right:24,top:20,bottom:-20,near:.5,far:72});light.shadow.camera.updateProjectionMatrix();light.shadow.bias=-.00025;light.shadow.normalBias=.045;scene.add(light,light.target);
+    macroSun=new THREE.DirectionalLight(sun.color,sun.intensity*0.22);macroSun.position.copy(sunOffset).multiplyScalar(1.85);macroSun.castShadow=true;macroSun.shadow.mapSize.set(512,512);Object.assign(macroSun.shadow.camera,{left:-58,right:58,top:30,bottom:-30,near:1,far:135});macroSun.shadow.camera.updateProjectionMatrix();macroSun.shadow.bias=-.0005;macroSun.shadow.normalBias=.07;scene.add(macroSun,macroSun.target);
   }
   const placeSun=forestLane
     ?()=>{

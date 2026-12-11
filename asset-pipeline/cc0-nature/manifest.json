@@ -3,8 +3,8 @@
   "license": "CC0-1.0",
   "binary": {
     "file": "cc0-nature.bin",
-    "bytes": 253200,
-    "sha256": "0f7e4f42079f4de41ce09a68af68d544d60ddbb5b96eea77cb0edd4280006289"
+    "bytes": 43448,
+    "sha256": "75f23adc152be32af2a0065d9303100bd606169e9772b86208b13f01ba8d6eab"
   },
   "sources": {
     "pine_sapling_small": {
@@ -40,79 +40,39 @@
   },
   "meshes": {
     "rock_09": {
-      "verts": 1860,
-      "tris": 4086,
-      "min": [
-        -0.4943,
-        0.0072,
-        -0.4979
-      ],
-      "span": [
-        0.9929,
-        0.9831,
-        0.9967
-      ],
-      "bytes": 43152
+      "verts": 457,
+      "tris": 1118,
+      "sourceVerts": 1860,
+      "sourceTris": 4086,
+      "bytes": 11316
     },
     "rock_face_01": {
-      "verts": 1902,
-      "tris": 4823,
-      "min": [
-        -0.4997,
-        0.0013,
-        -0.4822
-      ],
-      "span": [
-        0.9987,
-        0.9975,
-        0.9713
-      ],
-      "bytes": 48004
+      "verts": 241,
+      "tris": 774,
+      "sourceVerts": 1902,
+      "sourceTris": 4823,
+      "bytes": 7100
     },
     "pine_tree_cc0": {
-      "verts": 6615,
-      "tris": 4075,
-      "min": [
-        -1.7366,
-        0.0431,
-        -1.3326
-      ],
-      "span": [
-        3.195,
-        4.2612,
-        2.5215
-      ],
-      "bytes": 90644
+      "verts": 996,
+      "tris": 402,
+      "sourceVerts": 6615,
+      "sourceTris": 4075,
+      "bytes": 12416
     },
     "shrub_02": {
-      "verts": 2072,
-      "tris": 4159,
-      "min": [
-        -0.7393,
-        0.0099,
-        -1.0379
-      ],
-      "span": [
-        1.4954,
-        0.9154,
-        1.809
-      ],
-      "bytes": 45716
+      "verts": 306,
+      "tris": 925,
+      "sourceVerts": 2072,
+      "sourceTris": 4159,
+      "bytes": 8652
     },
     "shrub_03": {
-      "verts": 1439,
-      "tris": 1860,
-      "min": [
-        -0.3191,
-        -0.02,
-        -0.2163
-      ],
-      "span": [
-        0.6704,
-        0.6268,
-        0.5604
-      ],
-      "bytes": 25592
+      "verts": 248,
+      "tris": 225,
+      "sourceVerts": 1439,
+      "sourceTris": 1860,
+      "bytes": 3872
     }
   }
 }

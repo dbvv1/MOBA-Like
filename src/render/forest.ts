@@ -248,9 +248,12 @@ export function createForest(
     new THREE.Color('#ffffff'),
   ];
 
-  const shrubMeshA = new THREE.InstancedMesh(nature.set.shrubA, shrubMatA, shrubs.length);
-  const shrubMeshB = new THREE.InstancedMesh(nature.set.shrubB, shrubMatB, shrubs.length);
-  const pineMesh = new THREE.InstancedMesh(nature.set.pineTree, pineMaterial, trees.length);
+  const nearTrees = trees.filter((t) => Math.abs(t.z) <= 24);
+  const farTrees = trees.filter((t) => Math.abs(t.z) > 24);
+  const shrubMeshA = new THREE.InstancedMesh(nature.set.shrubA, shrubMatA, Math.max(1, shrubs.length));
+  const shrubMeshB = new THREE.InstancedMesh(nature.set.shrubB, shrubMatB, Math.max(1, shrubs.length));
+  const pineNearMesh = new THREE.InstancedMesh(nature.set.pineTree, pineMaterial, Math.max(1, nearTrees.length));
+  const pineFarMesh = new THREE.InstancedMesh(nature.set.pineTree, pineMaterial, Math.max(1, farTrees.length));
 
   let shrubIdxA = 0;
   let shrubIdxB = 0;
@@ -285,14 +288,14 @@ export function createForest(
     );
   }
 
-  let pineIdx = 0;
-  for (const tree of trees) {
+  let pineNearIdx = 0;
+  for (const tree of nearTrees) {
     const baseY = groundHeightAt(tree.x, tree.z);
     const canopy = tree.height * (tree.band === 'mid' ? 0.31 : 0.34);
     const shade = tree.band === 'mid' ? 0.28 + tree.shade * 0.62 : 0.14 + tree.shade * 0.56;
     transform(
-      pineMesh,
-      pineIdx++,
+      pineNearMesh,
+      pineNearIdx++,
       tree.x,
       baseY,
       tree.z,
@@ -305,7 +308,27 @@ export function createForest(
     );
   }
 
-  const addInstanced = (name: string, mesh: THREE.InstancedMesh, count: number) => {
+  let pineFarIdx = 0;
+  for (const tree of farTrees) {
+    const baseY = groundHeightAt(tree.x, tree.z);
+    const canopy = tree.height * 0.34;
+    const shade = 0.12 + tree.shade * 0.48;
+    transform(
+      pineFarMesh,
+      pineFarIdx++,
+      tree.x,
+      baseY,
+      tree.z,
+      canopy,
+      tree.height,
+      canopy,
+      tree.rotation,
+      shade,
+      pinePalette,
+    );
+  }
+
+  const addInstanced = (name: string, mesh: THREE.InstancedMesh, count: number, castShadow = true) => {
     if (count <= 0) {
       mesh.dispose();
       return;
@@ -314,7 +337,7 @@ export function createForest(
     mesh.count = count;
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    mesh.castShadow = true;
+    mesh.castShadow = castShadow;
     mesh.receiveShadow = true;
     mesh.raycast = () => {};
     mesh.computeBoundingSphere();
@@ -322,9 +345,10 @@ export function createForest(
     owned.push(mesh);
   };
 
-  addInstanced('Forest-understory-a', shrubMeshA, shrubIdxA);
-  addInstanced('Forest-understory-b', shrubMeshB, shrubIdxB);
-  addInstanced('Forest-pines-cc0', pineMesh, pineIdx);
+  addInstanced('Forest-understory-a', shrubMeshA, shrubIdxA, false);
+  addInstanced('Forest-understory-b', shrubMeshB, shrubIdxB, false);
+  addInstanced('Forest-pines-cc0', pineNearMesh, pineNearIdx, true);
+  addInstanced('Forest-horizon-pines-cc0', pineFarMesh, pineFarIdx, false);
 
   if (rocks.length > 0) {
     const rocksA = rocks.filter((_, idx) => idx % 2 === 0);
