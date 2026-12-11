@@ -208,25 +208,25 @@ function buildCompoundConiferPineGeometry(
   const uvs: number[] = [];
   const indices: number[] = [];
 
-  // 1. Organic fluted cedar-bark trunk (y in [0, 0.78])
+  // 1. Compact flared root & lower cedar-bark base (y in [0, 0.34]) — never an exposed bare pole!
   const radialSegs = 10;
-  const stemRings = 5;
+  const stemRings = 4;
   for (let r = 0; r <= stemRings; r++) {
     const v = r / stemRings;
-    const y = v * 0.78;
-    const twist = v * 0.48;
-    const baseRad = maxRadius * (0.18 * (1 - v * 0.72));
+    const y = v * 0.34;
+    const twist = v * 0.32;
+    const baseRad = maxRadius * (0.20 * (1 - v * 0.62));
     for (let s = 0; s <= radialSegs; s++) {
       const u = s / radialSegs;
       const ang = u * Math.PI * 2 + twist;
-      const flute = 1 + (1 - v) * 0.28 * Math.cos(ang * 4);
+      const flute = 1 + (1 - v) * 0.32 * Math.cos(ang * 4);
       const rad = baseRad * flute;
       const nx = Math.cos(ang);
       const nz = Math.sin(ang);
       positions.push(nx * rad, y, nz * rad);
       normals.push(nx, 0.12, nz);
-      colors.push(0.32 + 0.06 * v, 0.19 + 0.04 * v, 0.11 + 0.02 * v);
-      uvs.push(u, v * 0.8);
+      colors.push(0.24 + 0.05 * v, 0.16 + 0.03 * v, 0.11 + 0.02 * v);
+      uvs.push(u * 0.5, v * 0.4);
     }
   }
   const stride = radialSegs + 1;
@@ -239,6 +239,71 @@ function buildCompoundConiferPineGeometry(
       indices.push(a, c, b, b, c, d);
     }
   }
+
+  // 2. Lush volumetric multi-lobed painterly foliage cushions inside each bough tier so canopy reads
+  // dense and rich like Arcane / LoL woodland foliage (zero sparse gaps or bare-trunk strip look!)
+  const appendVolumetricBoughCushion = (
+    yBase: number,
+    yTop: number,
+    radius: number,
+    lobes: number,
+    phase: number,
+    tintLow: readonly [number, number, number],
+    tintHigh: readonly [number, number, number],
+  ) => {
+    const segU = 18;
+    const segV = 4;
+    const baseIdx = positions.length / 3;
+    for (let rv = 0; rv <= segV; rv++) {
+      const v = rv / segV;
+      // Full rounded dome profile from drooping lower skirt to soft crown shoulder
+      const profile = Math.sin(v * Math.PI * 0.86 + 0.18);
+      const y = yBase + Math.pow(v, 0.88) * (yTop - yBase);
+      for (let su = 0; su <= segU; su++) {
+        const u = su / segU;
+        const ang = u * Math.PI * 2 + phase;
+        const lobeWave =
+          0.80 +
+          0.14 * Math.sin(ang * lobes + phase * 1.7) +
+          0.08 * Math.cos(ang * (lobes + 2) - v * 2.4);
+        const r = radius * profile * lobeWave * (1.0 - v * 0.34);
+        const droop = (1.0 - v) * 0.045 * Math.cos(ang * lobes);
+        const px = Math.cos(ang) * r;
+        const py = Math.max(0.02, y - droop);
+        const pz = Math.sin(ang) * r;
+
+        const nx = Math.cos(ang) * (1.0 - v * 0.45);
+        const ny = 0.32 + v * 0.68;
+        const nz = Math.sin(ang) * (1.0 - v * 0.45);
+        const nl = Math.hypot(nx, ny, nz) || 1;
+
+        const shade = Math.min(1, Math.max(0, v * 0.68 + (lobeWave - 0.66) * 0.9));
+        positions.push(px, py, pz);
+        normals.push(nx / nl, ny / nl, nz / nl);
+        colors.push(
+          tintLow[0] + (tintHigh[0] - tintLow[0]) * shade,
+          tintLow[1] + (tintHigh[1] - tintLow[1]) * shade,
+          tintLow[2] + (tintHigh[2] - tintLow[2]) * shade,
+        );
+        uvs.push(px * 0.72 + phase * 0.17, pz * 0.72 + py * 0.55);
+      }
+    }
+    const rowStride = segU + 1;
+    for (let rv = 0; rv < segV; rv++) {
+      for (let su = 0; su < segU; su++) {
+        const a = baseIdx + rv * rowStride + su;
+        const b = a + 1;
+        const c = a + rowStride;
+        const d = c + 1;
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+  };
+
+  appendVolumetricBoughCushion(0.08, 0.46, maxRadius * 0.92, 5, 0.2, [0.16, 0.36, 0.22], [0.42, 0.74, 0.38]);
+  appendVolumetricBoughCushion(0.28, 0.66, maxRadius * 0.76, 5, 1.5, [0.18, 0.42, 0.24], [0.50, 0.82, 0.42]);
+  appendVolumetricBoughCushion(0.48, 0.84, maxRadius * 0.58, 4, 2.9, [0.22, 0.48, 0.26], [0.58, 0.88, 0.46]);
+  appendVolumetricBoughCushion(0.66, 0.98, maxRadius * 0.38, 4, 4.1, [0.26, 0.54, 0.28], [0.66, 0.94, 0.50]);
 
   const appendCc0BotanicalTier = (
     src: RawDecodedMesh,

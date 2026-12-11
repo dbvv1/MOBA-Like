@@ -70,7 +70,7 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=lightingState(lighting,false,forestLane).exposure;
   if(lighting==='forest-light-v1')renderer.shadowMap.type=THREE.PCFShadowMap;
   const scene=new THREE.Scene();scene.userData['renderRole']='cue';
-  if(forestLane){scene.background=new THREE.Color('#19332b');scene.fog=new THREE.FogExp2('#1f3a32',0.0068);}
+  if(forestLane){scene.background=new THREE.Color('#19332b');scene.fog=new THREE.Fog('#193832',35.5,66);}
   else{scene.background=new THREE.Color('#304c49');scene.fog=new THREE.Fog('#304c49',75,160);}
   const camera=new THREE.PerspectiveCamera(45,1,.1,200);
   const focus=new THREE.Vector3(0,0,0),lookTarget=new THREE.Vector3(0,0,0);
@@ -115,10 +115,16 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
   statusTexture=own(await new THREE.TextureLoader().loadAsync(new URL('../../asset-pipeline/icons/exported/bright/control.svg',import.meta.url).href));alive();
   statusTexture.colorSpace=THREE.SRGBColorSpace;
   if(forestLane){
-    if(assets.models['hero-teal']?.scene)applyHeroRimLight(assets.models['hero-teal'].scene,0x7ceeff,0.40);
-    if(assets.models['veyra-teal']?.scene)applyHeroRimLight(assets.models['veyra-teal'].scene,0x7ceeff,0.40);
-    if(assets.models['hero-rust']?.scene)applyHeroRimLight(assets.models['hero-rust'].scene,0xff9c6e,0.40);
-    if(assets.models['veyra-rust']?.scene)applyHeroRimLight(assets.models['veyra-rust'].scene,0xff9c6e,0.40);
+    if(assets.models['hero-teal']?.scene)applyHeroRimLight(assets.models['hero-teal'].scene,0x7ef6ff,0.96);
+    if(assets.models['veyra-teal']?.scene)applyHeroRimLight(assets.models['veyra-teal'].scene,0x7ef6ff,0.96);
+    if(assets.models['hero-rust']?.scene)applyHeroRimLight(assets.models['hero-rust'].scene,0xffa66e,0.96);
+    if(assets.models['veyra-rust']?.scene)applyHeroRimLight(assets.models['veyra-rust'].scene,0xffa66e,0.96);
+    for(const key of ['melee-teal','ranged-teal','siege-teal'] as const){
+      if(assets.models[key]?.scene)applyHeroRimLight(assets.models[key].scene,0x72f0ff,0.62);
+    }
+    for(const key of ['melee-rust','ranged-rust','siege-rust'] as const){
+      if(assets.models[key]?.scene)applyHeroRimLight(assets.models[key].scene,0xff9e66,0.62);
+    }
     if(nbPack){
       for(const key of ['tower-teal','tower-rust','barracks-teal','barracks-rust','base-teal','base-rust'] as const){
         const rootObj=assets.models[key]?.scene;

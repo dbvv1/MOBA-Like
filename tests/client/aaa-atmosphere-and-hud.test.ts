@@ -255,7 +255,7 @@ describe('AAA Rebuild Phase 1 — Stylized Arcane Target Look, Nano Banana VP8L 
     expect(halo).toBeDefined();
     expect(veins).toBeDefined();
     expect(crystalGlow?.isPointLight).toBe(true);
-    expect(halo!.position.y).toBeCloseTo(6.72, 2);
+    expect(halo!.position.y).toBeCloseTo(5.376, 2);
     ruins.dispose();
   });
 });

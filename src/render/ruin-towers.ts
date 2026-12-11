@@ -262,14 +262,14 @@ export type TowerRuins={attach(root:THREE.Object3D,team:0|1,kind?:StructureKind)
  */
 export function createTowerRuins(lighting:LightingStyle,nbPack?:NanoBananaEnvironmentPack):TowerRuins{
   const stoneByKind:Record<StructureKind,THREE.BufferGeometry>={
-    tower:buildSanctumStoneGeometry(3,1.0,1.0,false),
-    barracks:buildSanctumStoneGeometry(4,1.16,0.86,true),
-    base:buildSanctumStoneGeometry(6,1.36,1.08,true),
+    tower:buildSanctumStoneGeometry(3,1.0,0.80,false),
+    barracks:buildSanctumStoneGeometry(4,1.16,0.72,true),
+    base:buildSanctumStoneGeometry(6,1.36,0.86,true),
   };
   const veinsByKind:Record<StructureKind,THREE.BufferGeometry>={
-    tower:buildRuneVeinsGeometry(3,1.0,1.0),
-    barracks:buildRuneVeinsGeometry(4,1.16,0.86),
-    base:buildRuneVeinsGeometry(6,1.36,1.08),
+    tower:buildRuneVeinsGeometry(3,1.0,0.80),
+    barracks:buildRuneVeinsGeometry(4,1.16,0.72),
+    base:buildRuneVeinsGeometry(6,1.36,0.86),
   };
   const crystalGeoByTeam:[THREE.BufferGeometry,THREE.BufferGeometry]=[
     crystalClusterGeometry(0),
@@ -339,14 +339,14 @@ export function createTowerRuins(lighting:LightingStyle,nbPack?:NanoBananaEnviro
     return material;
   });
 
-  // Slender sculpted metallic gyroscope rings encircling the elevated crystal apex (never ground decals)
-  const haloGeometry=new THREE.TorusGeometry(1.06,.032,8,36);ensureUv1Attribute(haloGeometry);
-  const innerHaloGeometry=new THREE.TorusGeometry(.80,.024,8,32);ensureUv1Attribute(innerHaloGeometry);
+  // Sculpted glowing Arcane rune gyroscope rings encircling the crystal apex (boldly legible at MOBA camera altitude)
+  const haloGeometry=new THREE.TorusGeometry(1.16,.068,10,40);ensureUv1Attribute(haloGeometry);
+  const innerHaloGeometry=new THREE.TorusGeometry(.84,.052,10,36);ensureUv1Attribute(innerHaloGeometry);
   const halos=[0,1].map(team=>{
-    const tint=team===0?{color:'#5cecff',glow:'#26d4f2'}:{color:'#ffad66',glow:'#f26c2e'};
+    const tint=team===0?{color:'#78f6ff',glow:'#32e4ff'}:{color:'#ffc27a',glow:'#ff7c36'};
     const material=surfaceMaterial(lighting,{color:tint.color});
-    material.emissive.set(tint.glow);material.emissiveIntensity=.84;
-    if(material instanceof THREE.MeshStandardMaterial){material.roughness=.20;material.metalness=.55;}
+    material.emissive.set(tint.glow);material.emissiveIntensity=1.34;
+    if(material instanceof THREE.MeshStandardMaterial){material.roughness=.18;material.metalness=.48;}
     return material;
   });
 
@@ -359,8 +359,8 @@ export function createTowerRuins(lighting:LightingStyle,nbPack?:NanoBananaEnviro
         if(m.isMesh)m.visible=false;
       });
       const rScale=kind==='base'?1.36:kind==='barracks'?1.16:1.0;
-      const hScale=kind==='base'?1.08:kind==='barracks'?0.86:1.0;
-      const cScale=kind==='base'?1.32:kind==='barracks'?1.10:1.0;
+      const hScale=kind==='base'?0.86:kind==='barracks'?0.72:0.80;
+      const cScale=kind==='base'?1.28:kind==='barracks'?1.08:1.0;
 
       const group=new THREE.Group();group.name='tower-ruin-architecture';
       const stone=new THREE.Mesh(stoneByKind[kind],stoneMaterial);stone.name='tower-buttresses-and-cornices';
@@ -380,12 +380,12 @@ export function createTowerRuins(lighting:LightingStyle,nbPack?:NanoBananaEnviro
       innerCore.layers.enable(CRYSTAL_BLOOM_LAYER);
 
       const halo=new THREE.Mesh(haloGeometry,halos[team]!);halo.name='tower-arcane-halo';
-      halo.position.y=kind==='tower'?6.72:6.72*hScale;halo.scale.setScalar(cScale);
+      halo.position.y=6.72*hScale;halo.scale.setScalar(cScale);
       halo.rotation.set(Math.PI*.38,0,.22);halo.castShadow=false;halo.receiveShadow=false;halo.raycast=()=>{};
       halo.layers.enable(CRYSTAL_BLOOM_LAYER);
 
       const haloInner=new THREE.Mesh(innerHaloGeometry,halos[team]!);haloInner.name='tower-arcane-halo-inner';
-      haloInner.position.y=(kind==='tower'?6.72:6.72*hScale)-.12;haloInner.scale.setScalar(cScale);
+      haloInner.position.y=6.72*hScale-.12;haloInner.scale.setScalar(cScale);
       haloInner.rotation.set(-Math.PI*.34,.45,-.28);haloInner.castShadow=false;haloInner.receiveShadow=false;haloInner.raycast=()=>{};
       haloInner.layers.enable(CRYSTAL_BLOOM_LAYER);
 

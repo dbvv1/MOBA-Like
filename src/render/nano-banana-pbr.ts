@@ -259,7 +259,7 @@ export function bindNanoBananaTerrainSplat(
   // (total fragment samplers = 3 built-in + 7 splat + 2 CSM shadow maps = 12 <= 16 WebGL2 limit!)
   material.map = pack.stoneSlabs.baseColor;
   material.normalMap = pack.stoneSlabs.normal;
-  material.normalScale.set(1.28, 1.28);
+  material.normalScale.set(1.62, 1.62);
   material.roughnessMap = pack.stoneSlabs.orm;
   material.aoMap = null;
   material.aoMapIntensity = 0.72;
@@ -320,53 +320,70 @@ ${GLSL_ROAD_SDF}
       `
       vec2 nbP = vNbWorldPos.xz;
       float nbDist = nbRoadSignedDist(nbP);
-      float nbMacro = nbNoise(nbP * 0.055 + vec2(4.2, 9.1));
-      float nbDetail = nbNoise(nbP * 0.23 + vec2(13.7, 2.8));
+      float nbMacro = nbNoise(nbP * 0.052 + vec2(4.2, 9.1));
+      float nbMacro2 = nbNoise(nbP * 0.047 + vec2(19.4, 3.6));
+      float nbDetail = nbNoise(nbP * 0.24 + vec2(13.7, 2.8));
 
-      // Dual-scale rotated anti-tiling UVs (stone_slabs reuses built-in map/normalMap/roughnessMap!)
-      vec2 uvStoneA = nbP / 7.2;
-      vec2 uvStoneB = nbRotUv(nbP + vec2(17.3, 9.4), 1.0 / 16.5, 0.54);
-      vec2 uvMossA = nbP / 8.0;
-      vec2 uvMossB = nbRotUv(nbP + vec2(5.1, 21.7), 1.0 / 19.0, -0.68);
-      vec2 uvBasalt = nbRotUv(nbP + vec2(3.7, 11.2), 1.0 / 6.8, 0.27);
+      // Single-layer domain-warped UVs for carved stone slabs (ZERO 50/50 double-grid ghosting!)
+      // Every flagstone pixel stays 100% opaque and 1-to-1 locked to its tangent-space normal & mortar AO.
+      vec2 stoneWarp = (vec2(nbMacro, nbMacro2) - 0.5) * 0.16;
+      vec2 uvStoneA = nbP / 9.2 + stoneWarp;
+      vec2 uvMossA = nbP / 7.6 + stoneWarp * 0.8;
+      vec2 uvMossB = nbRotUv(nbP + vec2(5.1, 21.7), 1.0 / 16.5, -0.68);
+      vec2 uvBasalt = nbRotUv(nbP + vec2(3.7, 11.2), 1.0 / 7.4, 0.27) + stoneWarp * 0.5;
       vec2 uvWater = nbRotUv(nbP, 1.0 / 6.2, -0.35);
 
-      float antiTile = smoothstep(0.32, 0.68, nbMacro);
-      vec3 stoneCol = mix(texture2D(map, uvStoneA).rgb, texture2D(map, uvStoneB).rgb, antiTile * 0.48);
-      vec3 mossCol = mix(texture2D(uNbMossBase, uvMossA).rgb, texture2D(uNbMossBase, uvMossB).rgb, antiTile * 0.52);
+      float mossVar = smoothstep(0.28, 0.72, nbMacro2);
+      vec3 stoneRaw = texture2D(map, uvStoneA).rgb;
+      vec3 stoneMacroTint = mix(vec3(0.90, 0.93, 0.98), vec3(1.09, 1.02, 0.91), nbMacro);
+      vec3 stoneOrm = texture2D(roughnessMap, uvStoneA).rgb;
+      // Deepen carved flagstone mortar crevices so every hand-painted slab pops in crisp 3D relief
+      float slabRelief = mix(0.62, 1.08, smoothstep(0.28, 0.84, stoneOrm.r));
+      vec3 stoneCol = stoneRaw * stoneMacroTint * slabRelief;
+
+      vec3 mossCol = mix(texture2D(uNbMossBase, uvMossA).rgb, texture2D(uNbMossBase, uvMossB).rgb, mossVar * 0.36);
       vec3 basaltCol = texture2D(uNbBasaltBase, uvBasalt).rgb;
       vec3 waterCol = texture2D(uNbWaterBase, uvWater).rgb;
 
-      vec3 stoneOrm = mix(texture2D(roughnessMap, uvStoneA).rgb, texture2D(roughnessMap, uvStoneB).rgb, antiTile * 0.48);
-      vec3 mossOrm = mix(texture2D(uNbMossOrm, uvMossA).rgb, texture2D(uNbMossOrm, uvMossB).rgb, antiTile * 0.52);
+      vec3 mossOrm = mix(texture2D(uNbMossOrm, uvMossA).rgb, texture2D(uNbMossOrm, uvMossB).rgb, mossVar * 0.36);
       vec3 basaltOrm = texture2D(uNbBasaltOrm, uvBasalt).rgb;
       vec3 waterOrm = vec3(0.95, 0.18, 0.08);
 
-      // Organic noise-modulated splat weights: carved warm limestone bridge -> weathered basalt curb -> lush mossy woodland
-      float edgeWarp = (nbMacro - 0.5) * 1.35 + (nbDetail - 0.5) * 0.72;
-      float wRoad = smoothstep(-1.15 + edgeWarp, 0.65 + edgeWarp * 0.45, nbDist);
-      float curbBand = exp(-pow((nbDist + 0.18 + edgeWarp * 0.35) / 0.95, 2.0));
+      // Height-Map Winner-Takes-All Splat Blending (ZERO ghosted semi-transparent stone/crack overlays!)
+      // Proud limestone flagstones stay 100% solid stone; basalt & moss emerge cleanly inside recessed mortar & road shoulders.
+      float edgeWarp = (nbMacro - 0.5) * 1.25 + (nbDetail - 0.5) * 0.68;
+      float roadMask = smoothstep(-0.95 + edgeWarp, 0.55 + edgeWarp * 0.40, nbDist);
+      float curbMask = exp(-pow((nbDist + 0.12 + edgeWarp * 0.30) / 0.78, 2.0));
       float plinthApron = nbClearingBasaltApron(nbP);
       float plinthGroove = nbClearingPlinthGroove(nbP);
-      float wBasalt = clamp(curbBand * 0.68 + plinthApron * 0.64 + (1.0 - wRoad) * smoothstep(0.54, 0.84, nbMacro) * 0.46, 0.0, 0.92);
-      float mossCreep = smoothstep(0.38, 0.78, nbDetail) * smoothstep(2.1, -0.2, nbDist) * 0.52;
-      float wMoss = clamp((1.0 - wRoad) * (1.0 - wBasalt * 0.60) + mossCreep, 0.0, 1.0);
-      float wStone = max(0.0, 1.0 - wMoss - wBasalt * 0.72);
+
+      float hStone = roadMask * (0.72 + stoneOrm.r * 0.58) - plinthApron * 0.18;
+      float hBasalt = (curbMask * 0.82 + plinthApron * 0.74 + (1.0 - roadMask) * smoothstep(0.55, 0.85, nbMacro) * 0.52) * (0.56 + basaltOrm.r * 0.48);
+      float hMoss = ((1.0 - roadMask) * 0.96 + smoothstep(1.65, -0.25, nbDist) * smoothstep(0.42, 0.76, nbDetail) * 0.54) * (0.58 + mossOrm.r * 0.46);
+
+      float maxH = max(hStone, max(hBasalt, hMoss));
+      float sharpness = 0.085;
+      float wStone = exp((hStone - maxH) / sharpness);
+      float wBasalt = exp((hBasalt - maxH) / sharpness);
+      float wMoss = exp((hMoss - maxH) / sharpness);
+      // Eliminate residual ghosting when a layer loses the height contest
+      wStone *= step(maxH - 0.18, hStone);
+      wBasalt *= step(maxH - 0.18, hBasalt);
+      wMoss *= step(maxH - 0.18, hMoss);
       float wSum = max(0.0001, wStone + wMoss + wBasalt);
       wStone /= wSum; wMoss /= wSum; wBasalt /= wSum;
 
-      // Narrow carved Arcane plinth rune seam & mortar-joint water pools (ZERO wide horizontal lane beams or flat decal wash)
-      float mortarCrevice = smoothstep(0.66, 0.34, stoneOrm.r);
-      float wLeyline = clamp(plinthGroove * (0.52 + 0.48 * mortarCrevice) + plinthApron * mortarCrevice * 0.28, 0.0, 0.82);
+      // Narrow carved Arcane plinth rune seam strictly hugging monument bases
+      float mortarCrevice = smoothstep(0.64, 0.32, stoneOrm.r);
+      float wLeyline = clamp(plinthGroove * (0.60 + 0.40 * mortarCrevice), 0.0, 0.82);
 
       // Stylized Arcane tonal hierarchy: crisp carved sunlit stone slabs vs lush emerald moss (zero crushed black)
-      float deepForestShade = mix(0.76, 1.0, smoothstep(-15.0, -0.5, nbDist));
-      vec3 blendedBase = (stoneCol * vec3(1.04, 0.99, 0.92) * wStone)
-                       + (mossCol * vec3(0.92, 1.04, 0.92) * deepForestShade * wMoss)
-                       + (basaltCol * vec3(0.90, 0.92, 0.98) * wBasalt);
-      // Darken carved rune joint borders slightly before inlaying deep-set Arcane water sheen
-      blendedBase *= (1.0 - plinthGroove * 0.22);
-      blendedBase = mix(blendedBase, waterCol * vec3(0.76, 1.08, 1.16), wLeyline * 0.58);
+      float deepForestShade = mix(0.78, 1.0, smoothstep(-15.0, -0.5, nbDist));
+      vec3 blendedBase = (stoneCol * vec3(1.03, 0.99, 0.92) * wStone)
+                       + (mossCol * vec3(0.92, 1.05, 0.92) * deepForestShade * wMoss)
+                       + (basaltCol * vec3(0.88, 0.90, 0.96) * wBasalt);
+      blendedBase *= (1.0 - plinthGroove * 0.25);
+      blendedBase = mix(blendedBase, waterCol * vec3(0.74, 1.08, 1.16), wLeyline * 0.62);
       diffuseColor.rgb *= blendedBase;
 
       vec3 nbBlendedOrm = stoneOrm * wStone + mossOrm * wMoss + basaltOrm * wBasalt;
