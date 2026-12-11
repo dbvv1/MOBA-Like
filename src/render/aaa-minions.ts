@@ -4,7 +4,13 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { applyEnvironmentIblToRoot, applyHeroRimLight } from './aaa-atmosphere.js';
 import { ensureUv1Attribute } from './nano-banana-pbr.js';
 
-export type AaaMinionKey = 'melee-teal' | 'melee-rust' | 'ranged-teal' | 'ranged-rust';
+export type AaaMinionKey =
+  | 'melee-teal'
+  | 'melee-rust'
+  | 'ranged-teal'
+  | 'ranged-rust'
+  | 'siege-teal'
+  | 'siege-rust';
 
 export interface AaaMinionsPack {
   readonly models: Readonly<Record<AaaMinionKey, GLTF>>;
@@ -16,9 +22,18 @@ const MINION_URLS: Readonly<Record<AaaMinionKey, string>> = {
   'melee-rust': new URL('../../asset-pipeline/nano-banana/runtime/minions/melee-rust.glb', import.meta.url).href,
   'ranged-teal': new URL('../../asset-pipeline/nano-banana/runtime/minions/ranged-teal.glb', import.meta.url).href,
   'ranged-rust': new URL('../../asset-pipeline/nano-banana/runtime/minions/ranged-rust.glb', import.meta.url).href,
+  'siege-teal': new URL('../../asset-pipeline/nano-banana/runtime/minions/siege-teal.glb', import.meta.url).href,
+  'siege-rust': new URL('../../asset-pipeline/nano-banana/runtime/minions/siege-rust.glb', import.meta.url).href,
 };
 
-const MINION_KEYS: readonly AaaMinionKey[] = ['melee-teal', 'melee-rust', 'ranged-teal', 'ranged-rust'];
+const MINION_KEYS: readonly AaaMinionKey[] = [
+  'melee-teal',
+  'melee-rust',
+  'ranged-teal',
+  'ranged-rust',
+  'siege-teal',
+  'siege-rust',
+];
 
 function collectResources(models: readonly GLTF[]): Set<{ dispose(): void }> {
   const resources = new Set<{ dispose(): void }>();

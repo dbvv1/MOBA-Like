@@ -139,9 +139,118 @@ def _clamp_u8(v: float) -> int:
     return max(0, min(255, int(round(v))))
 
 
-def _build_team_trim_atlas(team: str) -> tuple[bytes, bytes, bytes, bytes]:
-    """Builds 96x96 entropy-friendly lossless (baseColor_png, normal_png, orm_png, emissive_png) from Nano Banana PBR maps."""
-    size = 96
+UNIT_TRIM_STYLES: dict[str, dict[str, Any]] = {
+    "veyra": {
+        "dark": (38, 48, 64),
+        "steel_teal": (176, 196, 214),
+        "steel_rust": (192, 178, 176),
+        "team_teal": (22, 152, 184),
+        "team_rust": (182, 44, 72),
+        "gold": (232, 194, 110),
+        "wood": (96, 66, 48),
+        "crys_teal": (86, 240, 255),
+        "crys_rust": (255, 134, 92),
+        "motif_freq": 6.0,
+        "motif_phase": 0.35,
+        "metal_bias": 12,
+        "rough_bias": -8,
+    },
+    "morrow": {
+        "dark": (34, 50, 44),
+        "steel_teal": (148, 174, 162),
+        "steel_rust": (166, 156, 144),
+        "team_teal": (26, 156, 118),
+        "team_rust": (158, 58, 42),
+        "gold": (206, 174, 88),
+        "wood": (84, 58, 36),
+        "crys_teal": (96, 252, 196),
+        "crys_rust": (252, 146, 64),
+        "motif_freq": 8.0,
+        "motif_phase": 1.15,
+        "metal_bias": -14,
+        "rough_bias": 12,
+    },
+    "solen": {
+        "dark": (48, 44, 54),
+        "steel_teal": (188, 198, 206),
+        "steel_rust": (204, 184, 168),
+        "team_teal": (34, 162, 174),
+        "team_rust": (196, 64, 34),
+        "gold": (246, 202, 96),
+        "wood": (118, 78, 44),
+        "crys_teal": (124, 246, 255),
+        "crys_rust": (255, 176, 62),
+        "motif_freq": 10.0,
+        "motif_phase": 2.05,
+        "metal_bias": 18,
+        "rough_bias": -14,
+    },
+    "kael": {
+        "dark": (32, 36, 42),
+        "steel_teal": (152, 168, 182),
+        "steel_rust": (168, 154, 148),
+        "team_teal": (20, 128, 148),
+        "team_rust": (172, 42, 30),
+        "gold": (218, 164, 78),
+        "wood": (102, 64, 42),
+        "crys_teal": (68, 224, 248),
+        "crys_rust": (255, 118, 44),
+        "motif_freq": 5.0,
+        "motif_phase": 2.85,
+        "metal_bias": 22,
+        "rough_bias": -6,
+    },
+    "melee": {
+        "dark": (42, 50, 58),
+        "steel_teal": (162, 180, 194),
+        "steel_rust": (178, 168, 160),
+        "team_teal": (28, 142, 158),
+        "team_rust": (174, 54, 40),
+        "gold": (222, 176, 90),
+        "wood": (106, 72, 46),
+        "crys_teal": (78, 228, 250),
+        "crys_rust": (250, 144, 66),
+        "motif_freq": 7.0,
+        "motif_phase": 3.65,
+        "metal_bias": 8,
+        "rough_bias": 4,
+    },
+    "ranged": {
+        "dark": (40, 44, 62),
+        "steel_teal": (158, 176, 198),
+        "steel_rust": (176, 162, 164),
+        "team_teal": (30, 148, 172),
+        "team_rust": (184, 48, 56),
+        "gold": (230, 186, 102),
+        "wood": (98, 68, 48),
+        "crys_teal": (92, 238, 255),
+        "crys_rust": (255, 138, 78),
+        "motif_freq": 9.0,
+        "motif_phase": 4.45,
+        "metal_bias": -6,
+        "rough_bias": 8,
+    },
+    "siege": {
+        "dark": (36, 40, 46),
+        "steel_teal": (156, 172, 184),
+        "steel_rust": (174, 158, 148),
+        "team_teal": (24, 136, 154),
+        "team_rust": (168, 48, 34),
+        "gold": (236, 184, 84),
+        "wood": (114, 76, 44),
+        "crys_teal": (84, 244, 255),
+        "crys_rust": (255, 158, 56),
+        "motif_freq": 12.0,
+        "motif_phase": 5.25,
+        "metal_bias": 16,
+        "rough_bias": -4,
+    },
+}
+
+
+def build_unit_trim_atlas(unit_id: str, team: str, size: int = 128) -> tuple[bytes, bytes, bytes, bytes]:
+    """Builds archetype-unique 128x128 POT mipmapped lossless (baseColor_png, normal_png, orm_png, emissive_png) from Nano Banana PBR masters."""
+    style = UNIT_TRIM_STYLES.get(unit_id, UNIT_TRIM_STYLES["veyra"])
     stone_bc = Image.open(PBR_DIR / "stone_slabs_basecolor.webp").convert("RGB").resize((size, size), Image.Resampling.BILINEAR)
     stone_nm = Image.open(PBR_DIR / "stone_slabs_normal.webp").convert("RGB").resize((size, size), Image.Resampling.BILINEAR)
     basalt_bc = Image.open(PBR_DIR / "cracked_basalt_basecolor.webp").convert("RGB").resize((size, size), Image.Resampling.BILINEAR)
@@ -169,98 +278,108 @@ def _build_team_trim_atlas(team: str) -> tuple[bytes, bytes, bytes, bytes]:
     o_em = em_img.load()
 
     is_teal = team == "teal"
+    team_phase = 0.0 if is_teal else 0.78
+    mfreq = float(style["motif_freq"])
+    mphase = float(style["motif_phase"]) + team_phase
+    mbias = int(style["metal_bias"])
+    rbias = int(style["rough_bias"])
     band_h = size / 6.0
+
+    c_dark = style["dark"]
+    c_steel = style["steel_teal"] if is_teal else style["steel_rust"]
+    c_team = style["team_teal"] if is_teal else style["team_rust"]
+    c_gold = style["gold"]
+    c_wood = style["wood"]
+    c_crys = style["crys_teal"] if is_teal else style["crys_rust"]
 
     for y in range(size):
         band = min(5, int(y / band_h))
         local_v = (y - band * band_h) / band_h
-        # Subtle bevel rib near band borders for hand-painted trim richness
-        rib = 0.86 + 0.22 * math.sin(local_v * math.pi)
+        rib = 0.85 + 0.24 * math.sin(local_v * math.pi)
+        bevel_ny = 0.16 * math.cos(local_v * math.pi)
         for x in range(size):
-            sr, sg, sb = s_bc[x, y]
+            u_ang = (x / float(size)) * math.pi * 2.0
+            filigree = math.sin(u_ang * mfreq + mphase + local_v * 2.4)
+            rune_trace = max(0.0, filigree - 0.58) / 0.42
+
+            sr, sg, sb_c = s_bc[x, y]
             br, bg, bb = b_bc[x, y]
             wr, wg, wb = w_bc[x, y]
             mr, mg, mb = m_bc[x, y]
-            lum_s = (0.299 * sr + 0.587 * sg + 0.114 * sb) / 255.0
+            lum_s = (0.299 * sr + 0.587 * sg + 0.114 * sb_c) / 255.0
             lum_b = (0.299 * br + 0.587 * bg + 0.114 * bb) / 255.0
             lum_w = (0.299 * wr + 0.587 * wg + 0.114 * wb) / 255.0
             lum_m = (0.299 * mr + 0.587 * mg + 0.114 * mb) / 255.0
 
             em_r = em_g = em_b = 0
+            flute_nx = 0.10 * math.cos(u_ang * mfreq + mphase)
 
             if band == BAND_DARK:
-                # Charcoal-slate leather & under-armor
-                k = (0.42 + 0.58 * lum_b) * rib
-                cr, cg, cb = 44 * k, 54 * k, 62 * k
+                k = (0.42 + 0.58 * lum_b) * rib * (0.95 + 0.08 * filigree)
+                cr, cg, cb = c_dark[0] * k, c_dark[1] * k, c_dark[2] * k
                 nx, ny, nz = b_nm[x, y]
-                ao = _clamp_u8(155 + 85 * lum_b)
-                rough = 196
-                metal = 32
+                ao = _clamp_u8(152 + 86 * lum_b)
+                rough = _clamp_u8(196 + rbias)
+                metal = _clamp_u8(32 + mbias // 2)
             elif band == BAND_STEEL:
-                # Brushed Arcane silver-steel plate
-                k = (0.62 + 0.56 * lum_s) * rib
-                if is_teal:
-                    cr, cg, cb = 166 * k, 184 * k, 196 * k
-                else:
-                    cr, cg, cb = 182 * k, 174 * k, 168 * k
+                k = (0.62 + 0.56 * lum_s) * rib * (0.96 + 0.07 * filigree)
+                cr, cg, cb = c_steel[0] * k, c_steel[1] * k, c_steel[2] * k
                 nx, ny, nz = s_nm[x, y]
                 ao = _clamp_u8(170 + 75 * lum_s)
-                rough = 96
-                metal = 205
+                rough = _clamp_u8(94 + rbias)
+                metal = _clamp_u8(206 + mbias)
             elif band == BAND_TEAM:
-                # Team Arcane enamel & royal woven mantle
                 k = (0.56 + 0.68 * (0.65 * lum_s + 0.35 * lum_m)) * rib
-                if is_teal:
-                    cr, cg, cb = 24 * k, 148 * k, 162 * k
-                else:
-                    cr, cg, cb = 178 * k, 52 * k, 38 * k
+                cr = c_team[0] * k + c_gold[0] * 0.16 * rune_trace
+                cg = c_team[1] * k + c_gold[1] * 0.16 * rune_trace
+                cb = c_team[2] * k + c_gold[2] * 0.16 * rune_trace
                 nx, ny, nz = s_nm[x, y]
                 ao = _clamp_u8(165 + 80 * lum_s)
-                rough = 136
-                metal = 68
+                rough = _clamp_u8(134 + rbias)
+                metal = _clamp_u8(70 + mbias)
+                if rune_trace > 0.35:
+                    em_r = _clamp_u8(c_crys[0] * 0.24 * rune_trace)
+                    em_g = _clamp_u8(c_crys[1] * 0.24 * rune_trace)
+                    em_b = _clamp_u8(c_crys[2] * 0.24 * rune_trace)
             elif band == BAND_GOLD:
-                # Burnished Hextech brass & gilded filigree
-                k = (0.64 + 0.62 * lum_s) * rib
-                if is_teal:
-                    cr, cg, cb = 228 * k, 182 * k, 92 * k
-                else:
-                    cr, cg, cb = 236 * k, 168 * k, 78 * k
+                k = (0.64 + 0.62 * lum_s) * rib * (0.94 + 0.10 * filigree)
+                cr, cg, cb = c_gold[0] * k, c_gold[1] * k, c_gold[2] * k
                 nx, ny, nz = s_nm[x, y]
                 ao = _clamp_u8(175 + 75 * lum_s)
-                rough = 82
-                metal = 228
+                rough = _clamp_u8(80 + rbias // 2)
+                metal = _clamp_u8(228 + mbias // 2)
             elif band == BAND_WOOD:
-                # Carved ironwood & briar-bark
-                grain = 0.78 + 0.22 * math.sin((x * 0.22) + lum_b * 4.0)
+                grain = 0.78 + 0.22 * math.sin((x * 0.16 + mphase) + lum_b * 4.2)
                 k = (0.50 + 0.62 * lum_b) * grain
-                cr, cg, cb = 108 * k, 72 * k, 46 * k
+                cr, cg, cb = c_wood[0] * k, c_wood[1] * k, c_wood[2] * k
                 nx, ny, nz = b_nm[x, y]
                 ao = _clamp_u8(150 + 88 * lum_b)
-                rough = 204
-                metal = 18
+                rough = _clamp_u8(204 + rbias // 2)
+                metal = _clamp_u8(20)
             else:
-                # Luminous faceted Hextech crystal & rune blade
-                k = (0.68 + 0.64 * lum_w) * rib
-                if is_teal:
-                    cr, cg, cb = 82 * k, 236 * k, 255 * k
-                    em_r, em_g, em_b = _clamp_u8(46 * k), _clamp_u8(186 * k), _clamp_u8(224 * k)
-                else:
-                    cr, cg, cb = 255 * k, 152 * k, 68 * k
-                    em_r, em_g, em_b = _clamp_u8(224 * k), _clamp_u8(102 * k), _clamp_u8(36 * k)
+                k = (0.68 + 0.64 * lum_w) * rib * (0.92 + 0.14 * rune_trace)
+                cr, cg, cb = c_crys[0] * k, c_crys[1] * k, c_crys[2] * k
+                em_scale = 0.74 + 0.26 * rune_trace
+                em_r = _clamp_u8(c_crys[0] * em_scale * 0.85)
+                em_g = _clamp_u8(c_crys[1] * em_scale * 0.85)
+                em_b = _clamp_u8(c_crys[2] * em_scale * 0.85)
                 nx, ny, nz = w_nm[x, y]
-                ao = 235
-                rough = 48
-                metal = 112
+                ao = _clamp_u8(232 + int(16 * rune_trace))
+                rough = _clamp_u8(46 + int(10 * (1.0 - rune_trace)))
+                metal = _clamp_u8(112 + mbias // 2)
 
-            # 3-LSB entropy-friendly quantization + exact unit-normal renormalization (a1dbv Wave AAA-3, bad_unit=0.0000)
-            fnx = (((nx & 0xF8) / 255.0) * 2.0 - 1.0)
-            fny = (((ny & 0xF8) / 255.0) * 2.0 - 1.0)
-            fnz = max(0.25, ((nz & 0xF8) / 255.0) * 2.0 - 1.0)
-            inv = 1.0 / math.sqrt(fnx * fnx + fny * fny + fnz * fnz)
+            # Archetype-engraved tangent normal + 3-LSB entropy quantization + exact unit renormalization (bad_unit=0.0000)
+            raw_nx = ((nx / 255.0) * 2.0 - 1.0) + flute_nx
+            raw_ny = ((ny / 255.0) * 2.0 - 1.0) + bevel_ny
+            raw_nz = max(0.28, (nz / 255.0) * 2.0 - 1.0)
+            q_nx = ((_clamp_u8((raw_nx * 0.5 + 0.5) * 255.0) & 0xF8) / 255.0) * 2.0 - 1.0
+            q_ny = ((_clamp_u8((raw_ny * 0.5 + 0.5) * 255.0) & 0xF8) / 255.0) * 2.0 - 1.0
+            q_nz = max(0.25, ((_clamp_u8((raw_nz * 0.5 + 0.5) * 255.0) & 0xF8) / 255.0) * 2.0 - 1.0)
+            inv = 1.0 / math.sqrt(q_nx * q_nx + q_ny * q_ny + q_nz * q_nz)
             o_nm[x, y] = (
-                _clamp_u8((fnx * inv * 0.5 + 0.5) * 255.0),
-                _clamp_u8((fny * inv * 0.5 + 0.5) * 255.0),
-                _clamp_u8((fnz * inv * 0.5 + 0.5) * 255.0),
+                _clamp_u8((q_nx * inv * 0.5 + 0.5) * 255.0),
+                _clamp_u8((q_ny * inv * 0.5 + 0.5) * 255.0),
+                _clamp_u8((q_nz * inv * 0.5 + 0.5) * 255.0),
             )
             o_bc[x, y] = (_clamp_u8(cr), _clamp_u8(cg), _clamp_u8(cb))
             o_orm[x, y] = (ao & 0xF8, rough & 0xF8, metal & 0xF8)
@@ -272,7 +391,6 @@ def _build_team_trim_atlas(team: str) -> tuple[bytes, bytes, bytes, bytes]:
         out_im.save(buf, format="PNG", optimize=True)
         return buf.getvalue()
 
-    # Palette-compress sRGB BaseColor/Emissive while keeping full 24-bit linear RGB precision on Normal & ORM
     return _to_png(bc_img, quantize_colors=128), _to_png(nm_img), _to_png(orm_img), _to_png(em_img, quantize_colors=64)
 
 
@@ -1326,7 +1444,6 @@ def _pack_champion_raw_glb(
 
 def main() -> int:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    atlases = {team: _build_team_trim_atlas(team) for team in ("teal", "rust")}
     manifest_records: list[dict[str, Any]] = []
 
     with tempfile.TemporaryDirectory() as td:
@@ -1335,7 +1452,8 @@ def main() -> int:
             sb = SculptBuilder()
             sculpt_fn(sb)
             for team in ("teal", "rust"):
-                raw_bytes = _pack_champion_raw_glb(hero_id, team, sb, atlases[team])
+                unit_atlas = build_unit_trim_atlas(hero_id, team, size=128)
+                raw_bytes = _pack_champion_raw_glb(hero_id, team, sb, unit_atlas)
                 raw_path = tmp_dir / f"{hero_id}-{team}-raw.glb"
                 out_path = OUT_DIR / f"{hero_id}-{team}.glb"
                 raw_path.write_bytes(raw_bytes)

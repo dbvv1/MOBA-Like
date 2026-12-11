@@ -13,19 +13,21 @@ function readGlbJson(filePath: string): Record<string, unknown> {
 }
 
 describe("AAA single-primitive Meshopt minions & champions", () => {
-  it("packs all 4 AAA minions as single-primitive quantized Meshopt PBR GLBs with 15-bone GuardRig and 5 clips", () => {
+  it("packs all 6 AAA minions (melee, ranged, siege) as single-primitive isotropic Meshopt PBR GLBs", () => {
     const manifestPath = path.join(MINION_DIR, "manifest.json");
     const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as {
       schema: string;
-      minions: Array<{ id: string; triangles: number; images: number; quantized: boolean; bytes: number }>;
+      minions: Array<{ id: string; minionKind?: string; triangles: number; images: number; quantized: boolean; bytes: number }>;
     };
     expect(manifest.schema).toBe("moba-like-aaa-minions/v1");
-    expect(manifest.minions).toHaveLength(4);
+    expect(manifest.minions).toHaveLength(6);
     expect(manifest.minions.map((m) => m.id).sort()).toEqual([
       "melee-rust",
       "melee-teal",
       "ranged-rust",
       "ranged-teal",
+      "siege-rust",
+      "siege-teal",
     ]);
 
     for (const entry of manifest.minions) {
@@ -41,7 +43,8 @@ describe("AAA single-primitive Meshopt minions & champions", () => {
       const meshes = gltf.meshes as Array<{ primitives: unknown[] }>;
       expect(meshes).toHaveLength(1);
       expect(meshes[0]?.primitives).toHaveLength(1);
-      expect((gltf.animations as unknown[]).length).toBe(5);
+      const expectedClips = entry.id.startsWith("siege-") ? 9 : 5;
+      expect((gltf.animations as unknown[]).length).toBe(expectedClips);
     }
   });
 

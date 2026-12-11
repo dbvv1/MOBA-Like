@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -27,9 +28,10 @@ TRADEMARK_RE = re.compile(
 MIXAMO_CORE = {"hips", "spine", "head", "leftupleg", "rightupleg", "leftarm", "rightarm"}
 UE5_CORE = {"pelvis", "spine_01", "head", "thigh_l", "thigh_r", "upperarm_l", "upperarm_r"}
 WEAPON_SOCKETS = ("Muzzle_Socket", "Sight_Aim_Socket", "Grip_R_Socket", "Mag_Grab_Socket")
-ROLE_MIN_TRIS = {"character": 4000, "fp_weapon": 4000, "vehicle": 8000, "landmark": 2000, "static": 12}
-CLOSEUP_PROFILES = {"character", "fp_weapon", "vehicle", "landmark"}
-TEXTURE_REQUIRED_PROFILES = {"character", "fp_weapon", "vehicle"}
+ROLE_MIN_TRIS = {"character": 4000, "fp_weapon": 4000, "vehicle": 8000, "horde_unit": 800, "landmark": 2000, "static": 12}
+ROLE_MAX_PRIMS = {"character": 8, "fp_weapon": 8, "vehicle": 12, "horde_unit": 2, "landmark": 8, "static": 24}
+CLOSEUP_PROFILES = {"character", "fp_weapon", "vehicle", "horde_unit", "landmark"}
+TEXTURE_REQUIRED_PROFILES = {"character", "fp_weapon", "vehicle", "horde_unit"}
 COMP_BYTES = {5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4}
 COMP_FMT = {5120: "b", 5121: "B", 5122: "h", 5123: "H", 5125: "I", 5126: "f"}
 TYPE_ARITY = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT2": 4, "MAT3": 9, "MAT4": 16}
@@ -739,6 +741,39 @@ def _transform_dir(m: list[list[float]], n: tuple[float, float, float]) -> tuple
     return (nx / ln, ny / ln, nz / ln) if ln > 1e-9 else (0.0, 1.0, 0.0)
 
 
+def _normal_mat3(m: list[list[float]]) -> list[list[float]]:
+    c00 = m[1][1] * m[2][2] - m[1][2] * m[2][1]
+    c01 = -(m[1][0] * m[2][2] - m[1][2] * m[2][0])
+    c02 = m[1][0] * m[2][1] - m[1][1] * m[2][0]
+    c10 = -(m[0][1] * m[2][2] - m[0][2] * m[2][1])
+    c11 = m[0][0] * m[2][2] - m[0][2] * m[2][0]
+    c12 = -(m[0][0] * m[2][1] - m[0][1] * m[2][0])
+    c20 = m[0][1] * m[1][2] - m[0][2] * m[1][1]
+    c21 = -(m[0][0] * m[1][2] - m[0][2] * m[1][0])
+    c22 = m[0][0] * m[1][1] - m[0][1] * m[1][0]
+    det = m[0][0] * c00 + m[0][1] * c01 + m[0][2] * c02
+    sgn = -1.0 if det < 0.0 else 1.0
+    return [
+        [sgn * c00, sgn * c01, sgn * c02, 0.0],
+        [sgn * c10, sgn * c11, sgn * c12, 0.0],
+        [sgn * c20, sgn * c21, sgn * c22, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ]
+
+
+def _anisotropy_ratio_3x3(m: list[list[float]]) -> tuple[float, float]:
+    cols = [(m[0][c], m[1][c], m[2][c]) for c in range(3)]
+    lens = [math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) for v in cols]
+    lmin, lmax = min(lens), max(lens)
+    if lmin <= 1e-12:
+        return math.inf, 1.0
+    max_cos = 0.0
+    for i, j in ((0, 1), (0, 2), (1, 2)):
+        cos_ij = abs(cols[i][0] * cols[j][0] + cols[i][1] * cols[j][1] + cols[i][2] * cols[j][2]) / (lens[i] * lens[j])
+        max_cos = max(max_cos, cos_ij)
+    return lmax / lmin, max_cos
+
+
 def _parse_glb(data: bytes) -> tuple[dict[str, Any], bytes, list[str]]:
     viols: list[str] = []
     if len(data) < 20:
@@ -1105,13 +1140,27 @@ def audit_dynamic_glb(
             if isinstance(nm, str) and TRADEMARK_RE.search(nm):
                 viols.append(f"TRADEMARK_NODE_UNSTRIPPED:{kind}:{nm}")
 
-    # 2. Indirect texture -> image chain gate
+    # 2. Indirect texture -> image chain & embedded duplicate SHA-256 gate
+    seen_img_sha_bv: dict[str, int] = {}
+    dup_embedded_bytes = 0
     for ii, im in enumerate(images):
         if not isinstance(im, dict):
             viols.append(f"INVALID_IMAGE:{ii}")
-        elif "bufferView" in im and not (_is_int(im.get("bufferView")) and 0 <= im["bufferView"] < len(bvs)):
-            viols.append(f"INVALID_IMAGE_BUFFER_VIEW:{ii}")
-        elif "bufferView" not in im and not (isinstance(im.get("uri"), str) and im["uri"].strip()):
+        elif "bufferView" in im:
+            ibv = im.get("bufferView")
+            if not (_is_int(ibv) and 0 <= ibv < len(bvs)):
+                viols.append(f"INVALID_IMAGE_BUFFER_VIEW:{ii}")
+            elif isinstance(bvs[ibv], dict) and bvs[ibv].get("buffer") == 0 and bufs and isinstance(bufs[0], dict) and "uri" not in bufs[0]:
+                ibo, ibl = bvs[ibv].get("byteOffset", 0), bvs[ibv].get("byteLength", 0)
+                if _is_int(ibo) and _is_int(ibl) and 0 <= ibo and ibl > 0 and ibo + ibl <= len(bin_blob):
+                    isha = hashlib.sha256(bin_blob[ibo : ibo + ibl]).hexdigest()
+                    prev_bv = seen_img_sha_bv.get(isha)
+                    if prev_bv is None:
+                        seen_img_sha_bv[isha] = ibv
+                    elif prev_bv != ibv:
+                        dup_embedded_bytes += ibl
+                        viols.append(f"DUPLICATE_EMBEDDED_IMAGE_BYTES:{ii}:bv={ibv}=={prev_bv}")
+        elif not (isinstance(im.get("uri"), str) and im["uri"].strip()):
             viols.append(f"IMAGE_MISSING_SOURCE:{ii}")
 
     for ti, tx in enumerate(textures):
@@ -1219,6 +1268,7 @@ def audit_dynamic_glb(
     if not meshes:
         viols.append("GLB_CONTAINS_NO_MESHES")
     total_tris = 0
+    total_prims = 0
     needs_quant_ext = False
     has_skinned_prim = False
     sampled_world_pts: list[tuple[float, float, float]] = []
@@ -1232,6 +1282,7 @@ def audit_dynamic_glb(
         if not prims:
             viols.append(f"EMPTY_MESH_PRIMITIVES:{mi}")
             continue
+        total_prims += len(prims)
         inst_nodes = mesh_instances.get(mi, [])
         inst_mats = [world_mats[ni] for ni in inst_nodes] if inst_nodes else [_mat4_identity()]
         skin_list = skinned_mesh_skins.get(mi, [])
@@ -1275,6 +1326,13 @@ def audit_dynamic_glb(
                     pass
                 elif nct in (5120, 5122) and nnorm is True:
                     needs_quant_ext = True
+                    pm_chk = pr.get("material")
+                    mat_chk = mats[pm_chk] if (_is_int(pm_chk) and 0 <= pm_chk < len(mats) and isinstance(mats[pm_chk], dict)) else {}
+                    ext_chk = mat_chk.get("extensions") if isinstance(mat_chk.get("extensions"), dict) else {}
+                    pbr_chk = mat_chk.get("pbrMetallicRoughness") if isinstance(mat_chk.get("pbrMetallicRoughness"), dict) else {}
+                    rf_chk = _to_finite_float(pbr_chk.get("roughnessFactor", 1.0))
+                    if nct == 5120 and (profile in ("vehicle", "fp_weapon") or "KHR_materials_clearcoat" in ext_chk or (rf_chk is not None and rf_chk <= 0.25)):
+                        viols.append(f"CLOSEUP_8BIT_NORMAL_BANDING:{mi},{pi}")
                 else:
                     viols.append(f"INVALID_NORMAL_TYPE:{mi},{pi}")
 
@@ -1450,12 +1508,26 @@ def audit_dynamic_glb(
                 if n_raw is not None:
                     ac_n, blob_n, base_n, step_n = n_raw
                     nct0, nnorm0 = ac_n["componentType"], bool(ac_n.get("normalized", False))
+                    if nct0 in (5120, 5122):
+                        if skin_list and joint_skin_mats:
+                            max_r = max((_anisotropy_ratio_3x3(jm)[0] for jm in joint_skin_mats), default=1.0)
+                            max_c = max((_anisotropy_ratio_3x3(jm)[1] for jm in joint_skin_mats), default=0.0)
+                            if max_r > 1.05 or max_c > 0.05:
+                                viols.append(f"ANISOTROPIC_SKIN_IBM_NORMAL_SHEAR:{mi},{pi}:ratio={max_r:.3f}")
+                        elif not skin_list:
+                            max_r = max((_anisotropy_ratio_3x3(wm)[0] for wm in inst_mats), default=1.0)
+                            max_c = max((_anisotropy_ratio_3x3(wm)[1] for wm in inst_mats), default=0.0)
+                            if max_r > 1.05 or max_c > 0.05:
+                                viols.append(f"ANISOTROPIC_QUANTIZED_NORMAL_SHEAR:{mi},{pi}:ratio={max_r:.3f}")
                     nfmt = "<3" + COMP_FMT[nct0]
-                    wm0 = skin_deq if skin_list else inst_mats[0]
+                    wm0 = skin_deq if skin_list else _normal_mat3(inst_mats[0])
                     for k in range(0, pos_cnt, step_k):
                         nx, ny, nz = struct.unpack_from(nfmt, blob_n, base_n + k * step_n)
                         ln = (_dequant(nx, nct0, nnorm0), _dequant(ny, nct0, nnorm0), _dequant(nz, nct0, nnorm0))
                         sampled_world_nrms.append(_transform_dir(wm0, ln))
+
+    if total_prims > ROLE_MAX_PRIMS[profile]:
+        viols.append(f"EXCESSIVE_PRIMITIVE_DRAWCALLS:{total_prims}>{ROLE_MAX_PRIMS[profile]}")
 
     if needs_quant_ext and ("KHR_mesh_quantization" not in used_exts or "KHR_mesh_quantization" not in req_exts):
         viols.append("MISSING_KHR_MESH_QUANTIZATION_DECLARATION")
@@ -1739,9 +1811,11 @@ def audit_dynamic_glb(
         "profile": profile,
         "sizeMiB": round(size_mib, 4),
         "triangles": total_tris,
+        "primitives": total_prims,
         "meshes": len(meshes),
         "materials": len(mats),
         "images": len(images),
+        "duplicateEmbeddedImageBytes": dup_embedded_bytes,
         "skins": len(skins),
         "animations": len(anims),
         "quantized": needs_quant_ext,
@@ -1756,6 +1830,7 @@ def quantize_pack_glb(
     *,
     strip_trademark_nodes: bool = False,
     meshopt_compress: bool = False,
+    prune_noop_tracks: bool = True,
 ) -> dict[str, Any]:
     """Pure-Python float32 -> 16-bit KHR_mesh_quantization (+ optional EXT_meshopt_compression) repacker preserving skinning, sockets & hard-edge normals."""
     raw = _read_bounded_file(in_path)
@@ -1926,9 +2001,11 @@ def quantize_pack_glb(
         new_bvs.append(bv_obj)
         return len(new_bvs) - 1
 
-    raw_acc_cache: dict[tuple[int, str, bool, int | None, bool, bytes], int] = {}
+    raw_acc_dedup: dict[tuple[Any, ...], int] = {}
+    deduped_accessors = 0
 
     def _copy_raw_acc(ai: int, *, target: int | None = None, compress_triangles: bool = False) -> int:
+        nonlocal deduped_accessors
         ac = copy.deepcopy(accs_in[ai])
         bv = bvs_in[ac["bufferView"]]
         bv_bytes = _get_in_bv_slice(ac["bufferView"])
@@ -1938,9 +2015,8 @@ def quantize_pack_glb(
         chunks = bytearray()
         for k in range(cnt):
             chunks.extend(bv_bytes[abo + k * step : abo + k * step + esz])
-        cache_key = (ct, atp, bool(ac.get("normalized")), target, compress_triangles, bytes(chunks))
-        if cache_key in raw_acc_cache:
-            return raw_acc_cache[cache_key]
+        min_k = tuple(round(float(x), 7) for x in ac["min"]) if isinstance(ac.get("min"), list) else ()
+        max_k = tuple(round(float(x), 7) for x in ac["max"]) if isinstance(ac.get("max"), list) else ()
         if target == 34963 and atp == "SCALAR" and ct in (5121, 5123, 5125) and (cnt % 3) == 0:
             ifmt_in = "<" + COMP_FMT[ct]
             idxs = [struct.unpack_from(ifmt_in, chunks, k * COMP_BYTES[ct])[0] for k in range(cnt)]
@@ -1950,6 +2026,10 @@ def quantize_pack_glb(
             else:
                 out_ct, out_esz, out_fmt = 5125, 4, "<I"
             repacked = b"".join(struct.pack(out_fmt, v) for v in idxs)
+            d_key = (out_ct, "SCALAR", False, cnt, 34963, bool(compress_triangles), min_k, max_k, hashlib.sha256(repacked).hexdigest())
+            if d_key in raw_acc_dedup:
+                deduped_accessors += 1
+                return raw_acc_dedup[d_key]
             bvi = _append_bv(
                 repacked,
                 target=34963,
@@ -1961,11 +2041,16 @@ def quantize_pack_glb(
             ac["bufferView"] = bvi
             ac["byteOffset"] = 0
             new_accs.append(ac)
-            raw_acc_cache[cache_key] = len(new_accs) - 1
+            raw_acc_dedup[d_key] = len(new_accs) - 1
             return len(new_accs) - 1
         use_attr_mopt = target == 34962 and (esz % 4) == 0 and esz <= 256
+        payload_b = bytes(chunks)
+        d_key = (ct, atp, bool(ac.get("normalized", False)), cnt, target, bool(use_attr_mopt), min_k, max_k, hashlib.sha256(payload_b).hexdigest())
+        if d_key in raw_acc_dedup:
+            deduped_accessors += 1
+            return raw_acc_dedup[d_key]
         bvi = _append_bv(
-            bytes(chunks),
+            payload_b,
             stride=(esz if target == 34962 and (esz % 4) == 0 else None),
             target=target,
             meshopt_mode=("ATTRIBUTES" if use_attr_mopt else None),
@@ -1975,13 +2060,23 @@ def quantize_pack_glb(
         ac["bufferView"] = bvi
         ac["byteOffset"] = 0
         new_accs.append(ac)
-        raw_acc_cache[cache_key] = len(new_accs) - 1
+        raw_acc_dedup[d_key] = len(new_accs) - 1
         return len(new_accs) - 1
 
-    # Preserve embedded bufferView images
+    # Preserve & SHA-256 deduplicate embedded bufferView images
+    img_sha_to_bvi: dict[str, int] = {}
+    deduped_img_bytes = 0
     for im in gltf.get("images", []):
         if isinstance(im, dict) and _is_int(im.get("bufferView")):
-            im["bufferView"] = _append_bv(_get_in_bv_slice(im["bufferView"]))
+            img_bytes = _get_in_bv_slice(im["bufferView"])
+            img_sha = hashlib.sha256(img_bytes).hexdigest()
+            if img_sha in img_sha_to_bvi:
+                im["bufferView"] = img_sha_to_bvi[img_sha]
+                deduped_img_bytes += len(img_bytes)
+            else:
+                new_img_bvi = _append_bv(img_bytes)
+                img_sha_to_bvi[img_sha] = new_img_bvi
+                im["bufferView"] = new_img_bvi
 
     # Map meshes -> skins so multi-mesh shared skins get one unified dequantization box
     mesh_to_skin: dict[int, int] = {}
@@ -2011,15 +2106,59 @@ def quantize_pack_glb(
                             cur[d] = min(cur[d], b_box[d])
                             cur[d + 3] = max(cur[d + 3], b_box[d + 3])
 
-    def _box_ch(bb: list[float]) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+    def _box_ch_iso(bb: list[float]) -> tuple[tuple[float, float, float], float]:
         cx, cy, cz = 0.5 * (bb[0] + bb[3]), 0.5 * (bb[1] + bb[4]), 0.5 * (bb[2] + bb[5])
-        hx, hy, hz = max(0.5 * (bb[3] - bb[0]), 1e-6), max(0.5 * (bb[4] - bb[1]), 1e-6), max(0.5 * (bb[5] - bb[2]), 1e-6)
-        return (cx, cy, cz), (hx, hy, hz)
+        h_iso = max(0.5 * (bb[3] - bb[0]), 0.5 * (bb[4] - bb[1]), 0.5 * (bb[5] - bb[2]), 1e-6)
+        return (cx, cy, cz), h_iso
+
+    def _mat_tex_infos(mat_obj: dict[str, Any], uv_ch: int) -> list[dict[str, Any]]:
+        pbr_m = mat_obj.get("pbrMetallicRoughness") if isinstance(mat_obj.get("pbrMetallicRoughness"), dict) else {}
+        out_t: list[dict[str, Any]] = []
+        for tinfo in (pbr_m.get("baseColorTexture"), pbr_m.get("metallicRoughnessTexture"), mat_obj.get("normalTexture"), mat_obj.get("occlusionTexture"), mat_obj.get("emissiveTexture")):
+            if isinstance(tinfo, dict) and int(tinfo.get("texCoord", 0)) == uv_ch:
+                out_t.append(tinfo)
+        return out_t
+
+    # Pre-scan unified UV bounds per (material_idx, uv_channel) so primitives sharing a material never collide on KHR_texture_transform
+    mat_uv_union: dict[tuple[int, int], list[float]] = {}
+    mat_uv_exceeds: set[tuple[int, int]] = set()
+    for mesh in meshes:
+        for pr in mesh.get("primitives", []):
+            pm_i = pr.get("material")
+            if not (_is_int(pm_i) and 0 <= pm_i < len(mats) and isinstance(mats[pm_i], dict)):
+                continue
+            at_p = pr.get("attributes", {})
+            for aname_u, uv_ch in (("TEXCOORD_0", 0), ("TEXCOORD_1", 1)):
+                ai_u = at_p.get(aname_u)
+                if _is_int(ai_u):
+                    uvs_p = _read_acc_floats(ai_u)
+                    if uvs_p:
+                        b_uv = [min(u[0] for u in uvs_p), min(u[1] for u in uvs_p), max(u[0] for u in uvs_p), max(u[1] for u in uvs_p)]
+                        key_mu = (pm_i, uv_ch)
+                        if b_uv[0] < 0.0 or b_uv[1] < 0.0 or b_uv[2] > 1.0 or b_uv[3] > 1.0:
+                            mat_uv_exceeds.add(key_mu)
+                        if key_mu not in mat_uv_union:
+                            mat_uv_union[key_mu] = b_uv
+                        else:
+                            cur_u = mat_uv_union[key_mu]
+                            cur_u[0], cur_u[1] = min(cur_u[0], b_uv[0]), min(cur_u[1], b_uv[1])
+                            cur_u[2], cur_u[3] = max(cur_u[2], b_uv[2]), max(cur_u[3], b_uv[3])
+
+    shared_mat_uv_xform: dict[tuple[int, int], tuple[float, float, float, float]] = {}
+    for key_mu in mat_uv_exceeds:
+        pm_i, uv_ch = key_mu
+        tinfos = _mat_tex_infos(mats[pm_i], uv_ch)
+        if tinfos and not any(
+            abs(float((ti.get("extensions") or {}).get("KHR_texture_transform", {}).get("rotation", 0.0))) > 1e-7
+            for ti in tinfos
+        ):
+            bu = mat_uv_union[key_mu]
+            shared_mat_uv_xform[key_mu] = (bu[0], bu[1], max(bu[2] - bu[0], 1e-6), max(bu[3] - bu[1], 1e-6))
 
     used_uv_transform = False
     for mi, mesh in enumerate(meshes):
         sk_i = mesh_to_skin.get(mi)
-        c_pos, h_pos = _box_ch(skin_pos_bounds[sk_i] if sk_i is not None else mesh_pos_bounds[mi])
+        c_pos, h_iso = _box_ch_iso(skin_pos_bounds[sk_i] if sk_i is not None else mesh_pos_bounds[mi])
         for pr in mesh.get("primitives", []):
             at = pr.get("attributes", {})
             if _is_int(pr.get("indices")):
@@ -2032,9 +2171,9 @@ def quantize_pack_glb(
                     qmin = [32767, 32767, 32767]
                     qmax = [-32767, -32767, -32767]
                     for x, y, z in pts:
-                        qx = max(-32767, min(32767, int(round(((x - c_pos[0]) / h_pos[0]) * 32767.0))))
-                        qy = max(-32767, min(32767, int(round(((y - c_pos[1]) / h_pos[1]) * 32767.0))))
-                        qz = max(-32767, min(32767, int(round(((z - c_pos[2]) / h_pos[2]) * 32767.0))))
+                        qx = max(-32767, min(32767, int(round(((x - c_pos[0]) / h_iso) * 32767.0))))
+                        qy = max(-32767, min(32767, int(round(((y - c_pos[1]) / h_iso) * 32767.0))))
+                        qz = max(-32767, min(32767, int(round(((z - c_pos[2]) / h_iso) * 32767.0))))
                         for d, qv in enumerate((qx, qy, qz)):
                             qmin[d] = min(qmin[d], qv)
                             qmax[d] = max(qmax[d], qv)
@@ -2081,26 +2220,28 @@ def quantize_pack_glb(
                     at[aname] = len(new_accs) - 1
                 elif aname in ("TEXCOORD_0", "TEXCOORD_1"):
                     uvs = _read_acc_floats(ai)
-                    umin, vmin = min(u[0] for u in uvs), min(u[1] for u in uvs)
-                    umax, vmax = max(u[0] for u in uvs), max(u[1] for u in uvs)
-                    needs_xform = umin < 0.0 or vmin < 0.0 or umax > 1.0 or vmax > 1.0
-                    u_off, v_off = (umin, vmin) if needs_xform else (0.0, 0.0)
-                    u_scl, v_scl = (max(umax - umin, 1e-6), max(vmax - vmin, 1e-6)) if needs_xform else (1.0, 1.0)
-                    buf_u = bytearray()
-                    for u0, v0 in uvs:
-                        qu = max(0, min(65535, int(round(((u0 - u_off) / u_scl) * 65535.0))))
-                        qv = max(0, min(65535, int(round(((v0 - v_off) / v_scl) * 65535.0))))
-                        buf_u.extend(struct.pack("<2H", qu, qv))
-                    bvi = _append_bv(bytes(buf_u), stride=4, target=34962, meshopt_mode="ATTRIBUTES", elem_count=len(uvs), elem_stride=4)
-                    new_accs.append({"bufferView": bvi, "componentType": 5123, "normalized": True, "count": len(uvs), "type": "VEC2"})
-                    at[aname] = len(new_accs) - 1
-                    if needs_xform and aname == "TEXCOORD_0" and _is_int(pr.get("material")) and 0 <= pr["material"] < len(mats):
-                        used_uv_transform = True
-                        mat_obj = mats[pr["material"]]
-                        pbr_m = mat_obj.get("pbrMetallicRoughness", {})
-                        for tinfo in (pbr_m.get("baseColorTexture"), pbr_m.get("metallicRoughnessTexture"), mat_obj.get("normalTexture"), mat_obj.get("occlusionTexture"), mat_obj.get("emissiveTexture")):
-                            if isinstance(tinfo, dict):
-                                tinfo.setdefault("extensions", {})["KHR_texture_transform"] = {"offset": [u_off, v_off], "scale": [u_scl, v_scl]}
+                    uv_ch = 0 if aname == "TEXCOORD_0" else 1
+                    pm_i = pr.get("material")
+                    key_mu = (pm_i, uv_ch) if _is_int(pm_i) else (-1, uv_ch)
+                    if key_mu in shared_mat_uv_xform:
+                        u_off, v_off, u_scl, v_scl = shared_mat_uv_xform[key_mu]
+                        can_q16_uv = True
+                    elif uvs and all(0.0 <= u[0] <= 1.0 and 0.0 <= u[1] <= 1.0 for u in uvs):
+                        u_off, v_off, u_scl, v_scl = 0.0, 0.0, 1.0, 1.0
+                        can_q16_uv = True
+                    else:
+                        can_q16_uv = False
+                    if can_q16_uv:
+                        buf_u = bytearray()
+                        for u0, v0 in uvs:
+                            qu = max(0, min(65535, int(round(((u0 - u_off) / u_scl) * 65535.0))))
+                            qv = max(0, min(65535, int(round(((v0 - v_off) / v_scl) * 65535.0))))
+                            buf_u.extend(struct.pack("<2H", qu, qv))
+                        bvi = _append_bv(bytes(buf_u), stride=4, target=34962, meshopt_mode="ATTRIBUTES", elem_count=len(uvs), elem_stride=4)
+                        new_accs.append({"bufferView": bvi, "componentType": 5123, "normalized": True, "count": len(uvs), "type": "VEC2"})
+                        at[aname] = len(new_accs) - 1
+                    else:
+                        at[aname] = _copy_raw_acc(ai, target=34962)
                 elif aname == "COLOR_0":
                     cols = _read_acc_floats(ai)
                     buf_c = bytearray()
@@ -2149,7 +2290,7 @@ def quantize_pack_glb(
                 else:
                     at[aname] = _copy_raw_acc(ai, target=34962)
 
-    # Right-multiply skin IBMs by M_dequant(skin) and wrap unskinned mesh nodes with child dequantization TRS
+    # Right-multiply skin IBMs by conformal isotropic M_dequant(skin) and wrap unskinned mesh nodes with isotropic child TRS
     for si, sk in enumerate(skins):
         if not isinstance(sk, dict) or not isinstance(sk.get("joints"), list):
             continue
@@ -2159,11 +2300,11 @@ def quantize_pack_glb(
         else:
             old_ibms = [_mat4_identity() for _ in range(jcnt)]
         if si in skin_pos_bounds:
-            c_s, h_s = _box_ch(skin_pos_bounds[si])
+            c_s, h_iso_s = _box_ch_iso(skin_pos_bounds[si])
             m_deq = [
-                [h_s[0], 0.0, 0.0, c_s[0]],
-                [0.0, h_s[1], 0.0, c_s[1]],
-                [0.0, 0.0, h_s[2], c_s[2]],
+                [h_iso_s, 0.0, 0.0, c_s[0]],
+                [0.0, h_iso_s, 0.0, c_s[1]],
+                [0.0, 0.0, h_iso_s, c_s[2]],
                 [0.0, 0.0, 0.0, 1.0],
             ]
             old_ibms = [_mat4_mul(ibm, m_deq) for ibm in old_ibms]
@@ -2179,25 +2320,97 @@ def quantize_pack_glb(
         nd = nodes[ni]
         if isinstance(nd, dict) and _is_int(nd.get("mesh")) and "skin" not in nd and nd["mesh"] in mesh_pos_bounds:
             mi = nd.pop("mesh")
-            c_m, h_m = _box_ch(mesh_pos_bounds[mi])
+            c_m, h_iso_m = _box_ch_iso(mesh_pos_bounds[mi])
             child_idx = len(nodes)
             nodes.append({
                 "name": f"{nd.get('name', f'mesh_{mi}')}_q16",
                 "mesh": mi,
                 "translation": [c_m[0], c_m[1], c_m[2]],
-                "scale": [h_m[0], h_m[1], h_m[2]],
+                "scale": [h_iso_m, h_iso_m, h_iso_m],
             })
             nd.setdefault("children", []).append(child_idx)
 
-    # Copy animation sampler accessors intact
+    for (pm_i, uv_ch), (u_off, v_off, u_scl, v_scl) in shared_mat_uv_xform.items():
+        used_uv_transform = True
+        for tinfo in _mat_tex_infos(mats[pm_i], uv_ch):
+            exts_t = tinfo.setdefault("extensions", {})
+            old_xf = exts_t.get("KHR_texture_transform") if isinstance(exts_t.get("KHR_texture_transform"), dict) else {}
+            old_off = old_xf.get("offset", [0.0, 0.0])
+            old_scl = old_xf.get("scale", [1.0, 1.0])
+            new_xf = dict(old_xf)
+            new_xf["offset"] = [float(old_off[0]) + float(old_scl[0]) * u_off, float(old_off[1]) + float(old_scl[1]) * v_off]
+            new_xf["scale"] = [float(old_scl[0]) * u_scl, float(old_scl[1]) * v_scl]
+            exts_t["KHR_texture_transform"] = new_xf
+
+    # Prune constant rest-pose animation channels & content-hash deduplicate sampler accessors
+    pruned_anim_channels = 0
     for anim in gltf.get("animations", []):
-        if isinstance(anim, dict):
-            for smp in anim.get("samplers", []):
-                if isinstance(smp, dict):
-                    if _is_int(smp.get("input")):
-                        smp["input"] = _copy_raw_acc(smp["input"])
-                    if _is_int(smp.get("output")):
-                        smp["output"] = _copy_raw_acc(smp["output"])
+        if not isinstance(anim, dict):
+            continue
+        smps_a = anim.get("samplers") if isinstance(anim.get("samplers"), list) else []
+        chs_a = anim.get("channels") if isinstance(anim.get("channels"), list) else []
+        if prune_noop_tracks and smps_a and chs_a:
+            kept_chs: list[dict[str, Any]] = []
+            for ch in chs_a:
+                if not (isinstance(ch, dict) and isinstance(ch.get("target"), dict) and _is_int(ch.get("sampler")) and 0 <= ch["sampler"] < len(smps_a)):
+                    kept_chs.append(ch)
+                    continue
+                smp_o = smps_a[ch["sampler"]]
+                t_nd = ch["target"].get("node")
+                t_pt = ch["target"].get("path")
+                interp_a = smp_o.get("interpolation", "LINEAR") if isinstance(smp_o, dict) else "LINEAR"
+                out_ai = smp_o.get("output") if isinstance(smp_o, dict) else None
+                if (
+                    _is_int(t_nd)
+                    and 0 <= t_nd < len(nodes)
+                    and isinstance(nodes[t_nd], dict)
+                    and "matrix" not in nodes[t_nd]
+                    and t_pt in ("translation", "rotation", "scale")
+                    and interp_a in ("LINEAR", "STEP")
+                    and _is_int(out_ai)
+                    and 0 <= out_ai < len(accs_in)
+                ):
+                    kf_v = _read_acc_floats(out_ai)
+                    nd_o = nodes[t_nd]
+                    is_noop = False
+                    if kf_v and t_pt == "translation":
+                        rt = nd_o.get("translation", [0.0, 0.0, 0.0])
+                        is_noop = all(max(abs(v[c] - float(rt[c])) for c in range(3)) <= 1e-5 for v in kf_v)
+                    elif kf_v and t_pt == "scale":
+                        rs = nd_o.get("scale", [1.0, 1.0, 1.0])
+                        is_noop = all(max(abs(v[c] - float(rs[c])) for c in range(3)) <= 1e-5 for v in kf_v)
+                    elif kf_v and t_pt == "rotation":
+                        rq_raw = [float(x) for x in nd_o.get("rotation", [0.0, 0.0, 0.0, 1.0])]
+                        rq_n = math.sqrt(sum(x * x for x in rq_raw)) or 1.0
+                        rq = [x / rq_n for x in rq_raw]
+                        is_noop = all(
+                            abs(sum((v[c] / (math.sqrt(sum(x * x for x in v)) or 1.0)) * rq[c] for c in range(4))) >= 1.0 - 1e-6
+                            for v in kf_v
+                        )
+                    if is_noop:
+                        pruned_anim_channels += 1
+                        continue
+                kept_chs.append(ch)
+            if not kept_chs and chs_a:
+                kept_chs = [chs_a[0]]
+                pruned_anim_channels = max(0, pruned_anim_channels - 1)
+            used_smp_map: dict[int, int] = {}
+            new_smps_a: list[dict[str, Any]] = []
+            for ch in kept_chs:
+                if isinstance(ch, dict) and _is_int(ch.get("sampler")) and 0 <= ch["sampler"] < len(smps_a):
+                    old_si = ch["sampler"]
+                    if old_si not in used_smp_map:
+                        used_smp_map[old_si] = len(new_smps_a)
+                        new_smps_a.append(smps_a[old_si])
+                    ch["sampler"] = used_smp_map[old_si]
+            anim["channels"] = kept_chs
+            anim["samplers"] = smps_a = new_smps_a
+        for smp in smps_a:
+            if isinstance(smp, dict):
+                if _is_int(smp.get("input")):
+                    smp["input"] = _copy_raw_acc(smp["input"])
+                if _is_int(smp.get("output")):
+                    smp["output"] = _copy_raw_acc(smp["output"])
 
     ext_add = ["KHR_mesh_quantization"]
     if used_uv_transform:
@@ -2222,6 +2435,64 @@ def quantize_pack_glb(
         "outBytes": len(out_bytes),
         "ratio": round(len(out_bytes) / max(1, len(raw)), 4),
         "meshoptCompressed": used_meshopt,
+        "dedupedImageBytes": deduped_img_bytes,
+        "prunedAnimationChannels": pruned_anim_channels,
+        "dedupedAccessors": deduped_accessors,
+    }
+
+
+def audit_glb_directory(dir_path: Path, *, max_total_mib: float = 10.0) -> dict[str, Any]:
+    if not math.isfinite(max_total_mib) or max_total_mib <= 0.0:
+        raise SchemaInputError("INVALID_MAX_TOTAL_MIB")
+    if not dir_path.is_dir() or dir_path.is_symlink():
+        raise SchemaInputError(f"NOT_A_DIRECTORY: {dir_path.name}")
+    glb_files = sorted(p for p in dir_path.rglob("*.glb") if p.is_file() and not p.is_symlink())
+    if not glb_files:
+        raise SchemaInputError(f"NO_GLB_FILES_IN_DIRECTORY: {dir_path.name}")
+    viols: list[str] = []
+    total_bytes = 0
+    sha_first_seen: dict[str, tuple[str, int]] = {}
+    wasted_dup_bytes = 0
+    for gp in glb_files:
+        raw = _read_bounded_file(gp)
+        total_bytes += len(raw)
+        rel_nm = gp.relative_to(dir_path).as_posix()
+        gltf, bin_b, p_viols = _parse_glb(raw)
+        if p_viols:
+            viols.extend(f"{rel_nm}:{pv}" for pv in p_viols)
+            continue
+        bufs = gltf.get("buffers") if isinstance(gltf.get("buffers"), list) else []
+        bvs = gltf.get("bufferViews") if isinstance(gltf.get("bufferViews"), list) else []
+        imgs = gltf.get("images") if isinstance(gltf.get("images"), list) else []
+        if not bufs or not isinstance(bufs[0], dict) or "uri" in bufs[0]:
+            continue
+        file_seen_bvs: set[int] = set()
+        for im in imgs:
+            if not isinstance(im, dict) or not _is_int(im.get("bufferView")):
+                continue
+            ibv = im["bufferView"]
+            if ibv in file_seen_bvs:
+                continue
+            file_seen_bvs.add(ibv)
+            if 0 <= ibv < len(bvs) and isinstance(bvs[ibv], dict) and bvs[ibv].get("buffer") == 0:
+                bo, bl = bvs[ibv].get("byteOffset", 0), bvs[ibv].get("byteLength", 0)
+                if _is_int(bo) and _is_int(bl) and 0 <= bo and bl > 0 and bo + bl <= len(bin_b):
+                    sha = hashlib.sha256(bin_b[bo : bo + bl]).hexdigest()
+                    if sha not in sha_first_seen:
+                        sha_first_seen[sha] = (rel_nm, bl)
+                    else:
+                        wasted_dup_bytes += bl
+                        viols.append(f"CROSS_GLB_DUPLICATE_EMBEDDED_IMAGES:{sha[:12]}:{rel_nm}=={sha_first_seen[sha][0]}:{bl}B")
+    total_mib = total_bytes / float(1 << 20)
+    if total_mib > max_total_mib:
+        viols.append(f"DIR_GLB_BUDGET_OVERFLOW:{total_mib:.3f}>{max_total_mib:.3f}")
+    return {
+        "ok": not viols,
+        "glbCount": len(glb_files),
+        "totalMiB": round(total_mib, 4),
+        "uniqueEmbeddedImages": len(sha_first_seen),
+        "wastedDuplicateImageBytes": wasted_dup_bytes,
+        "violations": viols,
     }
 
 
@@ -2600,6 +2871,175 @@ def run_selftest() -> dict[str, Any]:
         if main(["audit", str(char_q16), "--manifest", str(huge_digits_path)]) != 2 or main(["audit", str(base / "missing.glb")]) != 2:
             raise AssertionError("5000-digit JSON integer or missing GLB file must exit 2")
 
+        # 8. Negative regressions: anisotropic IBM/node quantized normal shear (28.6-deg distortion), 8-bit clearcoat normal banding,
+        #    5-primitive untextured horde_unit minion, and intra/cross-GLB embedded PNG SHA-256 deduplication
+        gltf_aniso_sk, bin_aniso_sk, _ = _parse_glb(char_q16.read_bytes())
+        b_aniso = bytearray(bin_aniso_sk)
+        ibm_acc_a = gltf_aniso_sk["accessors"][gltf_aniso_sk["skins"][0]["inverseBindMatrices"]]
+        ibm_bv_a = gltf_aniso_sk["bufferViews"][ibm_acc_a["bufferView"]]
+        for j_i in range(ibm_acc_a["count"]):
+            off_j = ibm_bv_a.get("byteOffset", 0) + j_i * 64
+            cm_j = list(struct.unpack_from("<16f", b_aniso, off_j))
+            for r_i in range(4):
+                cm_j[0 * 4 + r_i] *= 0.35
+                cm_j[1 * 4 + r_i] *= 0.95
+            struct.pack_into("<16f", b_aniso, off_j, *cm_j)
+        p_aniso_sk = base / "aniso_skin_q16.glb"
+        p_aniso_sk.write_bytes(_build_glb_bytes(gltf_aniso_sk, bytes(b_aniso)))
+        res_aniso_sk = audit_dynamic_glb(p_aniso_sk, profile="character")
+        if not any(v.startswith("ANISOTROPIC_SKIN_IBM_NORMAL_SHEAR") for v in res_aniso_sk["violations"]):
+            raise AssertionError(f"anisotropic skin IBM normal shear escaped audit: {res_aniso_sk}")
+
+        gltf_aniso_nd, bin_aniso_nd, _ = _parse_glb(wpn_q16.read_bytes())
+        for nd_a in gltf_aniso_nd["nodes"]:
+            if isinstance(nd_a, dict) and str(nd_a.get("name", "")).endswith("_q16"):
+                nd_a["scale"] = [0.04, 0.06, 0.42]
+        p_aniso_nd = base / "aniso_wpn_q16.glb"
+        p_aniso_nd.write_bytes(_build_glb_bytes(gltf_aniso_nd, bin_aniso_nd))
+        res_aniso_nd = audit_dynamic_glb(p_aniso_nd, profile="fp_weapon")
+        if not any(v.startswith("ANISOTROPIC_QUANTIZED_NORMAL_SHEAR") for v in res_aniso_nd["violations"]):
+            raise AssertionError(f"anisotropic quantized node scale normal shear escaped audit: {res_aniso_nd}")
+
+        gltf_n8, bin_n8, _ = _parse_glb(veh_q16.read_bytes())
+        b_n8 = bytearray(bin_n8)
+        pr_v0 = gltf_n8["meshes"][0]["primitives"][0]
+        cnt_v0 = gltf_n8["accessors"][pr_v0["attributes"]["POSITION"]]["count"]
+        pad_n8 = (4 - (len(b_n8) % 4)) % 4
+        b_n8.extend(b"\x00" * pad_n8)
+        bo_n8 = len(b_n8)
+        b_n8.extend(struct.pack("<4b", 0, 127, 0, 0) * cnt_v0)
+        gltf_n8["buffers"][0]["byteLength"] = len(b_n8)
+        gltf_n8["bufferViews"].append({"buffer": 0, "byteOffset": bo_n8, "byteLength": cnt_v0 * 4, "byteStride": 4, "target": 34962})
+        gltf_n8["accessors"].append({"bufferView": len(gltf_n8["bufferViews"]) - 1, "componentType": 5120, "normalized": True, "count": cnt_v0, "type": "VEC3"})
+        pr_v0["attributes"]["NORMAL"] = len(gltf_n8["accessors"]) - 1
+        gltf_n8["materials"][0].setdefault("extensions", {})["KHR_materials_clearcoat"] = {"clearcoatFactor": 1.0}
+        gltf_n8["extensionsUsed"] = list(dict.fromkeys([*(gltf_n8.get("extensionsUsed") or []), "KHR_materials_clearcoat"]))
+        p_veh_n8 = base / "veh_8bit_nrm.glb"
+        p_veh_n8.write_bytes(_build_glb_bytes(gltf_n8, bytes(b_n8)))
+        res_veh_n8 = audit_dynamic_glb(p_veh_n8, profile="vehicle")
+        if "CLOSEUP_8BIT_NORMAL_BANDING:0,0" not in res_veh_n8["violations"]:
+            raise AssertionError(f"8-bit vehicle clearcoat normal banding escaped audit: {res_veh_n8}")
+
+        minion_5p = [
+            ("Minion_Torso", *_synth_lobed_tube(0.0, 0.75, 0.0, 0.18, 0.14, 0.48, 1, 10, 12, 0.2), 0),
+            ("Minion_Head", *_synth_lobed_tube(0.0, 1.12, 0.0, 0.11, 0.11, 0.22, 1, 8, 10, -0.15), 0),
+            ("Minion_Shield", *_synth_lobed_tube(-0.24, 0.78, 0.12, 0.05, 0.20, 0.42, 1, 8, 10, 0.1), 1),
+            ("Minion_Sword", *_synth_lobed_tube(0.26, 0.82, 0.18, 0.03, 0.05, 0.52, 2, 8, 10, 0.3), 1),
+            ("Minion_Base", *_synth_lobed_tube(0.0, 0.25, 0.0, 0.14, 0.14, 0.45, 1, 8, 10, 0.25), 0),
+        ]
+        gltf_m5, bin_m5, _ = _parse_glb(_pack_mesh_glb(minion_5p))
+        gltf_m5["images"] = []
+        gltf_m5["textures"] = []
+        p_m5 = base / "minion_5prim_untex.glb"
+        p_m5.write_bytes(_build_glb_bytes(gltf_m5, bin_m5))
+        res_m5 = audit_dynamic_glb(p_m5, profile="horde_unit")
+        if "AT02_ZERO_IMAGE_CLOSEUP_ASSET:horde_unit" not in res_m5["violations"] or "EXCESSIVE_PRIMITIVE_DRAWCALLS:5>2" not in res_m5["violations"]:
+            raise AssertionError(f"5-primitive untextured horde_unit escaped draw-call/texture gate: {res_m5}")
+
+        p_m1_raw, p_m1_q = base / "minion_1prim_raw.glb", base / "minion_1prim_q.glb"
+        p_m1_raw.write_bytes(_pack_mesh_glb([("Minion_TrimAtlas", *_synth_lobed_tube(0.0, 0.72, 0.0, 0.22, 0.16, 1.15, 1, 22, 24, 0.28), 0)]))
+        quantize_pack_glb(p_m1_raw, p_m1_q, meshopt_compress=True)
+        res_m1 = audit_dynamic_glb(p_m1_q, profile="horde_unit")
+        if not res_m1["ok"] or res_m1["primitives"] != 1 or res_m1["triangles"] < 800:
+            raise AssertionError(f"1-primitive trim-atlas horde_unit failed audit: {res_m1}")
+
+        dup_dir = base / "bundle_glbs"
+        dup_dir.mkdir()
+        gltf_emb, bin_emb, _ = _parse_glb(p_m1_raw.read_bytes())
+        b_emb = bytearray(bin_emb)
+        fake_png = b"\x89PNG\r\n\x1a\n" + (b"TRIM_ATLAS_PAYLOAD_BYTES" * 16)
+        bo_i0 = len(b_emb)
+        b_emb.extend(fake_png)
+        bo_i1 = len(b_emb)
+        b_emb.extend(fake_png)
+        gltf_emb["buffers"][0]["byteLength"] = len(b_emb)
+        bvi0 = len(gltf_emb["bufferViews"])
+        gltf_emb["bufferViews"].append({"buffer": 0, "byteOffset": bo_i0, "byteLength": len(fake_png)})
+        bvi1 = len(gltf_emb["bufferViews"])
+        gltf_emb["bufferViews"].append({"buffer": 0, "byteOffset": bo_i1, "byteLength": len(fake_png)})
+        gltf_emb["images"] = [
+            {"mimeType": "image/png", "bufferView": bvi0},
+            {"mimeType": "image/png", "bufferView": bvi1},
+            {"uri": "atlas_normal.webp"},
+        ]
+        p_dup_a = dup_dir / "hero_blue.glb"
+        p_dup_a.write_bytes(_build_glb_bytes(gltf_emb, bytes(b_emb)))
+        res_dup_single = audit_dynamic_glb(p_dup_a, profile="horde_unit")
+        if not any(v.startswith("DUPLICATE_EMBEDDED_IMAGE_BYTES") for v in res_dup_single["violations"]):
+            raise AssertionError(f"intra-GLB duplicate embedded image escaped audit: {res_dup_single}")
+        p_dedup_a = dup_dir / "hero_blue_clean.glb"
+        qp_dedup = quantize_pack_glb(p_dup_a, p_dedup_a, meshopt_compress=True)
+        p_dup_a.unlink()
+        if qp_dedup["dedupedImageBytes"] != len(fake_png) or not audit_dynamic_glb(p_dedup_a, profile="horde_unit")["ok"]:
+            raise AssertionError(f"quantize_pack_glb failed to deduplicate identical embedded image bufferViews: {qp_dedup}")
+        p_dedup_b = dup_dir / "hero_red_clean.glb"
+        p_dedup_b.write_bytes(p_dedup_a.read_bytes())
+        res_dir = audit_glb_directory(dup_dir, max_total_mib=10.0)
+        if res_dir["ok"] or res_dir["wastedDuplicateImageBytes"] != len(fake_png) or not any(v.startswith("CROSS_GLB_DUPLICATE_EMBEDDED_IMAGES") for v in res_dir["violations"]):
+            raise AssertionError(f"cross-GLB duplicate embedded PNG escaped audit-dir: {res_dir}")
+
+        # 9. Constant rest-pose animation pruning + shared timeline accessor deduplication + shared-material KHR_texture_transform composition
+        gltf_bloat, bin_bloat, _ = _parse_glb(char_raw.read_bytes())
+        b_bloat = bytearray(bin_bloat)
+        anim_b = gltf_bloat["animations"][0]
+        for b_idx in range(7):
+            pad_b = (4 - (len(b_bloat) % 4)) % 4
+            b_bloat.extend(b"\x00" * pad_b)
+            bo_t = len(b_bloat)
+            b_bloat.extend(struct.pack("<3f", 0.0, 0.25, 0.50))
+            gltf_bloat["bufferViews"].append({"buffer": 0, "byteOffset": bo_t, "byteLength": 12})
+            ti_dup = len(gltf_bloat["accessors"])
+            gltf_bloat["accessors"].append({"bufferView": len(gltf_bloat["bufferViews"]) - 1, "componentType": 5126, "count": 3, "type": "SCALAR", "min": [0.0], "max": [0.5]})
+            bo_s = len(b_bloat)
+            b_bloat.extend(struct.pack("<9f", 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0))
+            gltf_bloat["bufferViews"].append({"buffer": 0, "byteOffset": bo_s, "byteLength": 36})
+            si_noop = len(gltf_bloat["accessors"])
+            gltf_bloat["accessors"].append({"bufferView": len(gltf_bloat["bufferViews"]) - 1, "componentType": 5126, "count": 3, "type": "VEC3"})
+            anim_b["samplers"].append({"input": ti_dup, "interpolation": "LINEAR", "output": si_noop})
+            anim_b["channels"].append({"sampler": len(anim_b["samplers"]) - 1, "target": {"node": b_idx, "path": "scale"}})
+            if b_idx >= 2:
+                bo_r = len(b_bloat)
+                b_bloat.extend(struct.pack("<12f", 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 1.0))
+                gltf_bloat["bufferViews"].append({"buffer": 0, "byteOffset": bo_r, "byteLength": 48})
+                ri_noop = len(gltf_bloat["accessors"])
+                gltf_bloat["accessors"].append({"bufferView": len(gltf_bloat["bufferViews"]) - 1, "componentType": 5126, "count": 3, "type": "VEC4"})
+                anim_b["samplers"].append({"input": ti_dup, "interpolation": "LINEAR", "output": ri_noop})
+                anim_b["channels"].append({"sampler": len(anim_b["samplers"]) - 1, "target": {"node": b_idx, "path": "rotation"}})
+        gltf_bloat["buffers"][0]["byteLength"] = len(b_bloat)
+        p_bloat_in, p_bloat_out = base / "char_anim_bloat.glb", base / "char_anim_pruned.glb"
+        p_bloat_in.write_bytes(_build_glb_bytes(gltf_bloat, bytes(b_bloat)))
+        qp_pruned = quantize_pack_glb(p_bloat_in, p_bloat_out, meshopt_compress=True)
+        if qp_pruned["prunedAnimationChannels"] != 12 or qp_pruned["dedupedAccessors"] < 1 or not audit_dynamic_glb(p_bloat_out, profile="character")["ok"]:
+            raise AssertionError(f"animation noop track pruning or timeline accessor dedup failed: {qp_pruned}")
+
+        # Shared-material multi-primitive UV collision & affine composition check
+        uv_p0 = (*_synth_lobed_tube(0.0, 0.5, 0.0, 0.25, 0.25, 0.8, 1, 16, 18, 0.2)[:2], [(0.1 + 0.8 * (k % 2), 0.2 + 0.7 * ((k // 2) % 2)) for k in range(17 * 19)], _synth_lobed_tube(0.0, 0.5, 0.0, 0.25, 0.25, 0.8, 1, 16, 18, 0.2)[3])
+        uv_p1 = (*_synth_lobed_tube(0.6, 0.5, 0.0, 0.25, 0.25, 0.8, 1, 16, 18, 0.2)[:2], [(-1.0 + 4.0 * (k % 2), -0.5 + 3.5 * ((k // 2) % 2)) for k in range(17 * 19)], _synth_lobed_tube(0.6, 0.5, 0.0, 0.25, 0.25, 0.8, 1, 16, 18, 0.2)[3])
+        gltf_su, bin_su, _ = _parse_glb(_pack_mesh_glb([("PartA", *uv_p0, 0), ("PartB", *uv_p1, 0)]))
+        gltf_su["extensionsUsed"] = ["KHR_texture_transform"]
+        gltf_su["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"]["extensions"] = {
+            "KHR_texture_transform": {"offset": [0.5, -0.25], "scale": [2.0, 3.0]}
+        }
+        p_su_in, p_su_out = base / "shared_uv_in.glb", base / "shared_uv_out.glb"
+        p_su_in.write_bytes(_build_glb_bytes(gltf_su, bin_su))
+        quantize_pack_glb(p_su_in, p_su_out)
+        gltf_su_q, bin_su_q, _ = _parse_glb(p_su_out.read_bytes())
+        xf_bc = gltf_su_q["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"]["extensions"]["KHR_texture_transform"]
+        for mi_chk, exp_u0, exp_v0, exp_u1, exp_v1 in (
+            (0, 0.5 + 2.0 * 0.1, -0.25 + 3.0 * 0.2, 0.5 + 2.0 * 0.9, -0.25 + 3.0 * 0.9),
+            (1, 0.5 + 2.0 * (-1.0), -0.25 + 3.0 * (-0.5), 0.5 + 2.0 * 3.0, -0.25 + 3.0 * 3.0),
+        ):
+            uv_acc_q = gltf_su_q["accessors"][gltf_su_q["meshes"][mi_chk]["primitives"][0]["attributes"]["TEXCOORD_0"]]
+            uv_bv_q = gltf_su_q["bufferViews"][uv_acc_q["bufferView"]]
+            qu0, qv0 = struct.unpack_from("<2H", bin_su_q, uv_bv_q["byteOffset"])
+            qu1, qv1 = struct.unpack_from("<2H", bin_su_q, uv_bv_q["byteOffset"] + 3 * 4)
+            ru0 = xf_bc["offset"][0] + xf_bc["scale"][0] * (qu0 / 65535.0)
+            rv0 = xf_bc["offset"][1] + xf_bc["scale"][1] * (qv0 / 65535.0)
+            ru1 = xf_bc["offset"][0] + xf_bc["scale"][0] * (qu1 / 65535.0)
+            rv1 = xf_bc["offset"][1] + xf_bc["scale"][1] * (qv1 / 65535.0)
+            if max(abs(ru0 - exp_u0), abs(rv0 - exp_v0), abs(ru1 - exp_u1), abs(rv1 - exp_v1)) > 5e-4:
+                raise AssertionError(f"shared-material KHR_texture_transform UV corruption on mesh {mi_chk}: {(ru0, rv0, ru1, rv1)}")
+
     return {"selftest": "AAA_DYNAMIC_GLB_GATE_OK", "eu27Count": len(EU_27_CODES)}
 
 
@@ -2621,6 +3061,11 @@ def main(argv: list[str] | None = None) -> int:
     p_qp.add_argument("out_glb", type=Path)
     p_qp.add_argument("--strip-trademark-nodes", action="store_true")
     p_qp.add_argument("--meshopt", action="store_true", help="Also supercompress attributes & triangle indices via EXT_meshopt_compression")
+    p_qp.add_argument("--keep-noop-tracks", action="store_true", help="Disable constant rest-pose animation channel pruning")
+
+    p_dir = sub.add_parser("audit-dir", allow_abbrev=False)
+    p_dir.add_argument("dir", type=Path)
+    p_dir.add_argument("--max-total-mib", type=float, default=10.0)
 
     try:
         args = ap.parse_args(argv)
@@ -2652,9 +3097,14 @@ def main(argv: list[str] | None = None) -> int:
                 args.out_glb,
                 strip_trademark_nodes=args.strip_trademark_nodes,
                 meshopt_compress=args.meshopt,
+                prune_noop_tracks=not args.keep_noop_tracks,
             )
             print(json.dumps(res_q, ensure_ascii=False, indent=2))
             return 0
+        if args.cmd == "audit-dir":
+            res_d = audit_glb_directory(args.dir, max_total_mib=args.max_total_mib)
+            print(json.dumps(res_d, ensure_ascii=False, indent=2))
+            return 0 if res_d["ok"] else 1
         ap.print_usage(sys.stderr)
         return 2
     except SchemaInputError as exc:

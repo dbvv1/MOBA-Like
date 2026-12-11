@@ -6,7 +6,7 @@ import {applyQuietBuildings} from './quiet-buildings.js';
 import {loadQuietFamily,inspectMaterialFamily,type QuietTextures,type MaterialFamily} from './quiet-family.js';
 import {createLightingPost} from './lighting-post.js';
 import {createCrystalBloomPost} from './selective-bloom.js';
-import {applyEnvironmentIblToRoot,applyHeroRimLight,createForestEnvironmentIbl,createTwilightCanyonMist} from './aaa-atmosphere.js';
+import {applyEnvironmentIblToRoot,applyHeroRimLight,createArcaneShieldWards,createForestEnvironmentIbl,createTwilightCanyonMist} from './aaa-atmosphere.js';
 import {loadAaaChampions,type AaaChampionsPack} from './aaa-champions.js';
 import {loadAaaMinions,type AaaMinionsPack} from './aaa-minions.js';
 import {preloadCc0NatureMeshes} from './cc0-nature-meshes.js';
@@ -162,6 +162,7 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
   const loadedAssets=aaaMinions?{models:{...assets.models,...aaaMinions.models},dispose:assets.dispose}:assets, presentation=view;
   const battlefield=own(createBattlefield(catalog,loadedAssets,lighting,terrainTextures,quiet,forestLane,nbPack));const actors=new THREE.Group();actors.userData['renderRole']='world';actors.add(presentation.root,battlefield.root);
   const mist=forestLane?own(createTwilightCanyonMist()):null;if(mist)actors.add(mist.root);
+  const shieldWards=forestLane?own(createArcaneShieldWards(actors)):null;
   presentation.root.traverse(object=>{if((object as THREE.Mesh).isMesh){object.castShadow=true;object.receiveShadow=true;}});
   scene.add(actors);const controls=own(createControlMarkers(scene,statusTexture!));const reach=own(createTowerReach(scene,catalog));const health=own(createHealthBars(scene,catalog));const effects=own(createEffects(scene,forestLane?6.25:4.3));const impacts=own(createImpacts(scene,combatTextures,forestLane?6.25:4.3));const targeting=own(createTargeting(scene));let targetingSlot:AbilitySlot|null=null;if(!capture)host.replaceChildren(renderer.domElement);renderer.domElement.tabIndex=0;
   const ray=new THREE.Raycaster(),plane=new THREE.Plane(new THREE.Vector3(0,1,0),0),hit=new THREE.Vector3();
@@ -253,6 +254,7 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
     if(standards){snapshot=next;playerId=id;return;}
     snapshot=next;playerId=id;
     presentation.sync(next);battlefield.sync(next);effects.sync(next);impacts.sync(next);health.sync(next,actors,id);reach.sync(next,id);controls.sync(next,actors);trauma?.sync(next,id);
+    shieldWards?.sync(next.heroes.map(h=>({id:h.id,team:h.team,alive:h.alive,shield:h.shield,x:h.position.x,z:h.position.z})));
     for(let ei=0;ei<next.events.length;ei++){
       const ev=next.events[ei]!;
       if((ev.type==='heroDamaged'||ev.type==='basicAttackHit')&&ev.hpDamage>0){
@@ -290,6 +292,7 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
     // While playing, actions share the snapshot interpolation clock. After the
     // terminal snapshot, cosmetic tails may finish without advancing simulation.
     presentation.advance(seconds,snapshot?.status==='running'?alpha:undefined);battlefield.advance(seconds,alpha);effects.draw(alpha);impacts.draw(seconds);reach.draw(seconds);
+    shieldWards?.update(seconds,hid=>presentation.root.children.find(ch=>ch.name===`hero-${hid}`)??null);
     if(seconds>0){
       const decay=Math.exp(-seconds/.095);
       for(let hi=0;hi<presentation.root.children.length;hi++){
@@ -358,6 +361,8 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
         aaaChampionsLoaded:Boolean(aaaChampions),
         aaaMinionsLoaded:Boolean(aaaMinions),
         shadersPrewarmed,
+        aaaMinionPoolCount:battlefield.poolStats().pooledMinions,
+        shieldWardsActive:shieldWards?.activeCount()??0,
         aaaChampionTriangles:aaaChampions?.totalTriangles??0,
         arenaSpotlights:arenaSpotlights.length,
         cc0NatureSource:(forestGroup?.userData['cc0NatureSource'] as string|undefined)??null,

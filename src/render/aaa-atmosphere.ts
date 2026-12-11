@@ -432,3 +432,177 @@ export function applyArcaneTerrainSplat(material:THREE.MeshStandardMaterial,kind
   material.needsUpdate=true;
   return true;
 }
+
+/**
+ * Injects botanical conifer needle-fringe silhouette breakup + twilight subsurface
+ * rim transmission onto pine MeshStandardMaterials (zero extra texture fetches).
+ */
+export function applyPineNeedleCutoutShader(material:THREE.MeshStandardMaterial):boolean{
+  const tag='arcane-pine-needle-cutout-v1';
+  if(material.userData['pineCutoutTag']===tag)return false;
+  material.userData['pineCutoutTag']=tag;
+  material.alphaTest=0.42;
+  material.side=THREE.DoubleSide;
+  const prevCompile=material.onBeforeCompile;
+  const prevKey=material.customProgramCacheKey?.bind(material);
+  material.customProgramCacheKey=()=>`${prevKey?prevKey():''}|${tag}`;
+  material.onBeforeCompile=(shader,renderer)=>{
+    prevCompile?.call(material,shader,renderer);
+    shader.vertexShader=shader.vertexShader
+      .replace('#include <common>','#include <common>\nvarying vec2 vPineLocalUv;\nvarying vec3 vPineViewNrm;')
+      .replace('#include <defaultnormal_vertex>','#include <defaultnormal_vertex>\nvPineViewNrm = normalize(transformedNormal);')
+      .replace('#include <begin_vertex>','#include <begin_vertex>\nvPineLocalUv = uv;');
+    shader.fragmentShader=shader.fragmentShader
+      .replace('#include <common>','#include <common>\nvarying vec2 vPineLocalUv;\nvarying vec3 vPineViewNrm;')
+      .replace(
+        '#include <alphatest_fragment>',
+        `{
+          float pGrazing = 1.0 - abs(normalize(vPineViewNrm).z);
+          float needleComb = sin(vPineLocalUv.x * 46.0 + vPineLocalUv.y * 19.0) * 0.5 + 0.5;
+          float tuft = sin(vPineLocalUv.x * 17.0 - vPineLocalUv.y * 23.0) * 0.5 + 0.5;
+          float fringeAlpha = mix(1.0, 0.28 + 0.72 * (0.62 * needleComb + 0.38 * tuft), smoothstep(0.62, 0.96, pGrazing));
+          diffuseColor.a *= fringeAlpha;
+          diffuseColor.rgb += vec3(0.06, 0.13, 0.08) * pow(clamp(pGrazing, 0.0, 1.0), 2.4);
+        }
+        #include <alphatest_fragment>`,
+      );
+  };
+  material.needsUpdate=true;
+  return true;
+}
+
+export interface ArcaneShieldWardInput {
+  readonly id:number;
+  readonly team:0|1;
+  readonly alive:boolean;
+  readonly shield:number;
+  readonly x:number;
+  readonly z:number;
+}
+
+export interface ArcaneShieldWards {
+  readonly root:THREE.Group;
+  sync(heroes:readonly ArcaneShieldWardInput[]):void;
+  update(seconds:number,resolveHeroRoot?:(id:number)=>THREE.Object3D|null):void;
+  activeCount():number;
+  dispose():void;
+}
+
+/**
+ * Pooled 3D Fresnel Hexagonal Arcane Ward Shield Domes (`toneMapped: false`, `fwidth()`
+ * anti-aliased hex-lattice + view-space Fresnel^2.4 refraction shell) for shielded heroes.
+ */
+export function createArcaneShieldWards(parent:THREE.Object3D):ArcaneShieldWards{
+  const root=new THREE.Group();
+  root.name='ArcaneShieldWards';
+  parent.add(root);
+  const geometry=new THREE.SphereGeometry(0.96,24,16,0,Math.PI*2,0,Math.PI*0.64);
+  const timeUniform={value:0};
+  const makeWardMaterial=(teamIndex:0|1)=>{
+    const edgeCol=new THREE.Color(teamIndex===0?0x7ef8ff:0xffb06a);
+    const coreCol=new THREE.Color(teamIndex===0?0x1a8fb0:0xb8462a);
+    const mat=new THREE.MeshBasicMaterial({
+      color:teamIndex===0?0x7ef8ff:0xffb06a,
+      transparent:true,
+      opacity:0.86,
+      depthWrite:false,
+      side:THREE.DoubleSide,
+      toneMapped:false,
+    });
+    const tag=`arcane-hex-ward-v1-${teamIndex}`;
+    mat.customProgramCacheKey=()=>tag;
+    mat.userData['wardTimeUniform']=timeUniform;
+    mat.onBeforeCompile=(shader)=>{
+      shader.uniforms['uWardEdge']={value:edgeCol};
+      shader.uniforms['uWardCore']={value:coreCol};
+      shader.uniforms['uWardTime']=timeUniform;
+      shader.vertexShader=shader.vertexShader
+        .replace('#include <common>','#include <common>\nvarying vec3 vWardObjPos;\nvarying vec3 vWardViewDir;\nvarying vec3 vWardViewNrm;')
+        .replace(
+          '#include <begin_vertex>',
+          '#include <begin_vertex>\nvWardObjPos = position;\nvec4 wardMv = modelViewMatrix * vec4(transformed, 1.0);\nvWardViewDir = normalize(-wardMv.xyz);\nvWardViewNrm = normalize(normalMatrix * normalize(position));',
+        );
+      shader.fragmentShader=shader.fragmentShader
+        .replace('#include <common>','#include <common>\nuniform vec3 uWardEdge;\nuniform vec3 uWardCore;\nuniform float uWardTime;\nvarying vec3 vWardObjPos;\nvarying vec3 vWardViewDir;\nvarying vec3 vWardViewNrm;')
+        .replace(
+          'vec4 diffuseColor = vec4( diffuse, opacity );',
+          `float wFres = pow(1.0 - abs(dot(normalize(vWardViewNrm), normalize(vWardViewDir))), 2.35);
+          vec2 hUv = vec2(atan(vWardObjPos.z, vWardObjPos.x) * 3.8197, vWardObjPos.y * 5.2 - uWardTime * 0.65);
+          vec2 hA = fract(hUv) - 0.5;
+          vec2 hB = fract(hUv + 0.5) - 0.5;
+          vec2 hG = dot(hA, hA) < dot(hB, hB) ? hA : hB;
+          float hexDist = max(abs(hG.x) * 0.866025 + abs(hG.y) * 0.5, abs(hG.y));
+          float hexW = max(fwidth(hexDist), 0.018);
+          float hexLine = smoothstep(0.44 - hexW, 0.48 + hexW, hexDist);
+          float baseFade = smoothstep(0.02, 0.24, vWardObjPos.y + 0.15);
+          float pulse = 0.88 + 0.12 * sin(uWardTime * 5.4 + vWardObjPos.y * 4.0);
+          vec3 wCol = mix(uWardCore, uWardEdge, clamp(wFres * 0.85 + hexLine * 0.65, 0.0, 1.0)) * pulse;
+          float wAlpha = clamp((wFres * 0.62 + hexLine * 0.34 + 0.06) * baseFade, 0.0, 0.84);
+          vec4 diffuseColor = vec4(wCol, wAlpha);`,
+        );
+    };
+    return mat;
+  };
+  const materials:[THREE.MeshBasicMaterial,THREE.MeshBasicMaterial]=[makeWardMaterial(0),makeWardMaterial(1)];
+  const active=new Map<number,THREE.Mesh>();
+  const pool:THREE.Mesh[]=[];
+  let clock=0,disposed=false;
+
+  return {
+    root,
+    sync(heroes){
+      if(disposed)return;
+      const seen=new Set<number>();
+      for(let i=0;i<heroes.length;i++){
+        const h=heroes[i]!;
+        if(!h.alive||!(h.shield>0))continue;
+        seen.add(h.id);
+        let dome=active.get(h.id);
+        if(!dome){
+          dome=pool.pop()??new THREE.Mesh(geometry,materials[h.team]);
+          dome.name=`shield-ward-${h.id}`;
+          dome.renderOrder=11;
+          dome.raycast=()=>{};
+          active.set(h.id,dome);
+          root.add(dome);
+        }
+        dome.material=materials[h.team];
+        dome.position.set(h.x,0.88,h.z);
+        dome.visible=true;
+      }
+      for(const [id,dome] of active){
+        if(!seen.has(id)){
+          dome.visible=false;
+          root.remove(dome);
+          active.delete(id);
+          if(pool.length<12)pool.push(dome);
+        }
+      }
+    },
+    update(seconds,resolveHeroRoot){
+      if(disposed)return;
+      clock+=Math.max(0,seconds);
+      timeUniform.value=clock;
+      for(const [id,dome] of active){
+        const heroObj=resolveHeroRoot?.(id);
+        if(heroObj){
+          dome.position.set(heroObj.position.x,0.88,heroObj.position.z);
+        }
+      }
+    },
+    activeCount(){
+      return active.size;
+    },
+    dispose(){
+      if(disposed)return;
+      disposed=true;
+      active.clear();
+      pool.length=0;
+      root.clear();
+      parent.remove(root);
+      geometry.dispose();
+      materials[0].dispose();
+      materials[1].dispose();
+    },
+  };
+}

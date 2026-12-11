@@ -34,7 +34,11 @@ export function createBattlefield(catalog:ContentCatalog,assets:BattleAssets,lig
   const root=new THREE.Group();root.name='Battlefield';root.userData['renderRole']='world';
   const owned:Array<{dispose():void}>=[];
   const towerRuins=forestLane?createTowerRuins(lighting,nbPack):null;
-  const actors=new Map<number,{root:THREE.Group;from:THREE.Vector3;to:THREE.Vector3;mixer:THREE.AnimationMixer;actions:Map<string,THREE.AnimationAction>;action:string;activeClip:string;attackUntil:number;events:ReturnType<typeof createMotionState>;visualTime:number;kind:EntitySnapshot['kind'];siege:boolean;walkNominalSpeed:number;walkTimeScale:number;wheelTravel:number;wheelStep:number;wheelSamples:Array<{bone:THREE.Object3D;sample:THREE.Interpolant}>;death:{elapsed:number;duration:number}|null;skeletons:Set<THREE.Skeleton>}>();
+  const actors=new Map<number,{assetId:string;root:THREE.Group;from:THREE.Vector3;to:THREE.Vector3;mixer:THREE.AnimationMixer;actions:Map<string,THREE.AnimationAction>;action:string;activeClip:string;attackUntil:number;events:ReturnType<typeof createMotionState>;visualTime:number;kind:EntitySnapshot['kind'];siege:boolean;walkNominalSpeed:number;walkTimeScale:number;wheelTravel:number;wheelStep:number;wheelSamples:Array<{bone:THREE.Object3D;sample:THREE.Interpolant}>;death:{elapsed:number;duration:number}|null;skeletons:Set<THREE.Skeleton>}>();
+  type ActorRecord=NonNullable<ReturnType<typeof actors.get>>;
+  const useMinionActorPool=forestLane;
+  const freeMinionPool=new Map<string,ActorRecord[]>();
+  let disposing=false;
   function useClip(actor:NonNullable<ReturnType<typeof actors.get>>,name:string){
     if(actor.activeClip===name)return;
     for(const action of actor.actions.values())action.stop();
@@ -79,7 +83,26 @@ export function createBattlefield(catalog:ContentCatalog,assets:BattleAssets,lig
     mesh.rotation.x=-Math.PI/2;mesh.position.y=.018;mesh.scale.set(radius*3.6,radius*3.6,1);
     mesh.renderOrder=2;mesh.raycast=()=>{};return mesh;
   }
-  function remove(id:number){const actor=actors.get(id);if(!actor)return;actor.mixer.stopAllAction();actor.mixer.uncacheRoot(actor.root);for(const skeleton of actor.skeletons)skeleton.dispose();root.remove(actor.root);actors.delete(id);}
+  function remove(id:number){
+    const actor=actors.get(id);if(!actor)return;
+    actor.mixer.stopAllAction();
+    root.remove(actor.root);
+    actors.delete(id);
+    if(useMinionActorPool&&!disposing&&actor.kind==='minion'){
+      let bucket=freeMinionPool.get(actor.assetId);
+      if(!bucket){bucket=[];freeMinionPool.set(actor.assetId,bucket);}
+      if(bucket.length<12){
+        actor.death=null;actor.action='';actor.activeClip='';actor.attackUntil=0;
+        actor.wheelTravel=0;actor.wheelStep=0;
+        actor.root.userData['aaaHitImpulse']=0;actor.root.userData['aaaDissolve']=0;
+        delete actor.root.userData['simEntityId'];
+        bucket.push(actor);
+        return;
+      }
+    }
+    actor.mixer.uncacheRoot(actor.root);
+    for(const skeleton of actor.skeletons)skeleton.dispose();
+  }
   let tick=-1,terminal=false,logicTime=0;
   function sync(snapshot:Snapshot){
     if(snapshot.tick===tick)return;if(snapshot.tick<tick)throw new Error('Reset battlefield before replay');
@@ -106,28 +129,52 @@ export function createBattlefield(catalog:ContentCatalog,assets:BattleAssets,lig
       if(entity.kind==='hero'||!entity.alive)continue;seen.add(entity.id);
       let actor=actors.get(entity.id);
       if(!actor){
-        const id=battleAssetId(entity),model=assets.models[id];if(!model)throw new Error(`Missing battle model ${id}`);
-        const object=clone(model.scene) as THREE.Group,skeletons=new Set<THREE.Skeleton>();
-        object.traverse(node=>{const mesh=node as THREE.SkinnedMesh;if(mesh.isMesh){mesh.castShadow=true;mesh.receiveShadow=true;}if(mesh.isSkinnedMesh){mesh.frustumCulled=true;mesh.boundingSphere=new THREE.Sphere(new THREE.Vector3(0,1.1,0),2.8);const raycast=mesh.raycast;mesh.raycast=function(ray,hits){this.computeBoundingBox();this.boundingSphere??=new THREE.Sphere();this.boundingBox!.getBoundingSphere(this.boundingSphere);this.boundingSphere.radius=Math.max(this.boundingSphere.radius,2.8);raycast.call(this,ray,hits);};const s=mesh.skeleton;const existing=[...skeletons].find(other=>other.bones.length===s.bones.length&&other.bones.every((b,i)=>b===s.bones[i])&&other.boneInverses.length===s.boneInverses.length&&other.boneInverses.every((b,i)=>b.equals(s.boneInverses[i]!)));if(existing&&existing!==s){mesh.skeleton=existing;s.dispose();}else skeletons.add(s);}});
-        const siege=entity.kind==='minion'&&entity.minionKind==='siege';
-        const entry=battleManifest.assets.find(item=>item.id===id);
-        const siegeEntry=siegeAssetManifest.assets.find(item=>item.id===id);
-        // GLB is already final metres. The 1.85m bar clears its sampled 1.77m arm envelope.
-        object.scale.setScalar(1);object.userData['visualHeight']=siege?1.85:entry!.nominalHeight;object.userData['simEntityId']=entity.id;object.name=`entity-${entity.id}`;
-        if(towerRuins&&entity.kind==='structure'){
-          towerRuins.attach(object,entity.team,entity.structureKind);
-          object.userData['visualHeight']=entity.structureKind==='base'?8.85:entity.structureKind==='barracks'?7.05:8.05;
+        const id=battleAssetId(entity);
+        const pooled=useMinionActorPool&&entity.kind==='minion'?freeMinionPool.get(id)?.pop():undefined;
+        if(pooled){
+          pooled.root.name=`entity-${entity.id}`;
+          pooled.root.userData['simEntityId']=entity.id;
+          pooled.root.userData['aaaHitImpulse']=0;
+          pooled.root.userData['aaaDissolve']=0;
+          pooled.from.set(entity.position.x,0,entity.position.z);
+          pooled.to.copy(pooled.from);
+          pooled.root.position.copy(pooled.to);
+          pooled.root.rotation.y=entity.team===0?Math.PI/2:-Math.PI/2;
+          pooled.events=createMotionState(entity.id,catalog);
+          pooled.visualTime=snapshot.timeSeconds;
+          pooled.death=null;
+          pooled.action='';
+          pooled.activeClip='';
+          pooled.attackUntil=0;
+          pooled.wheelTravel=0;
+          pooled.wheelStep=0;
+          actor=pooled;
+          actors.set(entity.id,actor);
+          root.add(actor.root);
+        }else{
+          const model=assets.models[id];if(!model)throw new Error(`Missing battle model ${id}`);
+          const object=clone(model.scene) as THREE.Group,skeletons=new Set<THREE.Skeleton>();
+          object.traverse(node=>{const mesh=node as THREE.SkinnedMesh;if(mesh.isMesh){mesh.castShadow=true;mesh.receiveShadow=true;}if(mesh.isSkinnedMesh){mesh.frustumCulled=true;mesh.boundingSphere=new THREE.Sphere(new THREE.Vector3(0,1.1,0),2.8);const raycast=mesh.raycast;mesh.raycast=function(ray,hits){this.computeBoundingBox();this.boundingSphere??=new THREE.Sphere();this.boundingBox!.getBoundingSphere(this.boundingSphere);this.boundingSphere.radius=Math.max(this.boundingSphere.radius,2.8);raycast.call(this,ray,hits);};const s=mesh.skeleton;const existing=[...skeletons].find(other=>other.bones.length===s.bones.length&&other.bones.every((b,i)=>b===s.bones[i])&&other.boneInverses.length===s.boneInverses.length&&other.boneInverses.every((b,i)=>b.equals(s.boneInverses[i]!)));if(existing&&existing!==s){mesh.skeleton=existing;s.dispose();}else skeletons.add(s);}});
+          const siege=entity.kind==='minion'&&entity.minionKind==='siege';
+          const entry=battleManifest.assets.find(item=>item.id===id);
+          const siegeEntry=siegeAssetManifest.assets.find(item=>item.id===id);
+          // GLB is already final metres. The 1.85m bar clears its sampled 1.77m arm envelope.
+          object.scale.setScalar(1);object.userData['visualHeight']=siege?1.85:entry!.nominalHeight;object.userData['simEntityId']=entity.id;object.name=`entity-${entity.id}`;
+          if(towerRuins&&entity.kind==='structure'){
+            towerRuins.attach(object,entity.team,entity.structureKind);
+            object.userData['visualHeight']=entity.structureKind==='base'?8.85:entity.structureKind==='barracks'?7.05:8.05;
+          }
+          if(forestLane&&entity.kind==='structure'&&lighting!=='stylized-diffuse')object.add(contactShadow(id));
+          const mixer=new THREE.AnimationMixer(object),actions=new Map(model.animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
+          // Wheels are locomotion, not a cast phase. Sample only their authored
+          // quaternion tracks after the primary mixer, so recovery can coexist with travel.
+          const wheelSamples=siege&&catalog.basicAttacks?['Wheel_L','Wheel_R'].map(name=>{
+            const track=model.animations.find(clip=>clip.name==='walk')!.tracks.find(track=>track.name===`${name}.quaternion`)!;
+            return {bone:object.getObjectByName(name)!,sample:new THREE.QuaternionLinearInterpolant(track.times,track.values,4)};
+          }):[];
+          const to=new THREE.Vector3(entity.position.x,0,entity.position.z);
+          actor={assetId:id,root:object,from:to.clone(),to,mixer,actions,action:'',activeClip:'',attackUntil:0,events:createMotionState(entity.id,catalog),visualTime:snapshot.timeSeconds,kind:entity.kind,siege,walkNominalSpeed:siegeEntry?.nominalWalkSpeed??1,walkTimeScale:1,wheelTravel:0,wheelStep:0,wheelSamples,death:null,skeletons};actors.set(entity.id,actor);root.add(object);object.rotation.y=entity.team===0?Math.PI/2:-Math.PI/2;
         }
-        if(forestLane&&entity.kind==='structure'&&lighting!=='stylized-diffuse')object.add(contactShadow(id));
-        const mixer=new THREE.AnimationMixer(object),actions=new Map(model.animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
-        // Wheels are locomotion, not a cast phase. Sample only their authored
-        // quaternion tracks after the primary mixer, so recovery can coexist with travel.
-        const wheelSamples=siege&&catalog.basicAttacks?['Wheel_L','Wheel_R'].map(name=>{
-          const track=model.animations.find(clip=>clip.name==='walk')!.tracks.find(track=>track.name===`${name}.quaternion`)!;
-          return {bone:object.getObjectByName(name)!,sample:new THREE.QuaternionLinearInterpolant(track.times,track.values,4)};
-        }):[];
-        const to=new THREE.Vector3(entity.position.x,0,entity.position.z);
-        actor={root:object,from:to.clone(),to,mixer,actions,action:'',activeClip:'',attackUntil:0,events:createMotionState(entity.id,catalog),visualTime:snapshot.timeSeconds,kind:entity.kind,siege,walkNominalSpeed:siegeEntry?.nominalWalkSpeed??1,walkTimeScale:1,wheelTravel:0,wheelStep:0,wheelSamples,death:null,skeletons};actors.set(entity.id,actor);root.add(object);object.rotation.y=entity.team===0?Math.PI/2:-Math.PI/2;
       }
       actor.from.copy(actor.to);actor.to.set(entity.position.x,0,entity.position.z);actor.root.position.copy(actor.to);
       const dx=actor.to.x-actor.from.x,dz=actor.to.z-actor.from.z;
@@ -213,5 +260,5 @@ export function createBattlefield(catalog:ContentCatalog,assets:BattleAssets,lig
         }
       }
     }
-  }},dispose(){for(const id of actors.keys())remove(id);for(const resource of owned)resource.dispose();towerRuins?.dispose();root.clear();}};
+  }},poolStats(){let pooledMinions=0;for(const b of freeMinionPool.values())pooledMinions+=b.length;return {pooledMinions,activeActors:actors.size};},dispose(){disposing=true;for(const id of [...actors.keys()])remove(id);for(const bucket of freeMinionPool.values()){for(const pooled of bucket){pooled.mixer.stopAllAction();pooled.mixer.uncacheRoot(pooled.root);for(const s of pooled.skeletons)s.dispose();}}freeMinionPool.clear();for(const resource of owned)resource.dispose();towerRuins?.dispose();root.clear();}};
 }

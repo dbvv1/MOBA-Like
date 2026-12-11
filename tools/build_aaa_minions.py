@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from pathlib import Path
 import struct
 import sys
@@ -26,7 +27,18 @@ import audit_aaa_dynamic_glb_gate as gate  # noqa: E402
 import build_aaa_champions as champs  # noqa: E402
 
 BATTLE_DIR = REPO_ROOT / "asset-pipeline" / "battle" / "exported"
+SIEGE_DIR = REPO_ROOT / "asset-pipeline" / "content-set" / "siege" / "exported"
 OUT_DIR = REPO_ROOT / "asset-pipeline" / "nano-banana" / "runtime" / "minions"
+
+# SiegeRig skin joint indices (asset-pipeline/content-set/siege/exported/siege-{team}.glb):
+# 0: Root (0,0,0), 1: Carriage (0,0.35,0), 2: Turret (0,0.57,0),
+# 3: Arm (0,1.03,-0.0805), 4: Wheel_L (-0.5786,0.3508,0), 5: Wheel_R (+0.5786,0.3508,0)
+SJ_ROOT = 0
+SJ_CARRIAGE = 1
+SJ_TURRET = 2
+SJ_ARM = 3
+SJ_WHEEL_L = 4
+SJ_WHEEL_R = 5
 
 J_ROOT = champs.J_ROOT
 J_TORSO = champs.J_TORSO
@@ -377,13 +389,189 @@ def sculpt_ranged_acolyte(sb: champs.SculptBuilder) -> None:
     )
 
 
+def sculpt_siege_ballista(sb: champs.SculptBuilder) -> None:
+    """Sculpts a ~4,400-tri single-primitive Hextech Arcane Torsion Siege Ballista rigged to SiegeRig."""
+    # 1. Heavy Carved Timber & Forged-Steel Siege Carriage Chassis (joint SJ_CARRIAGE @ y=0.35m)
+    sb.add_loft(
+        [
+            ((0.0, 0.36, -0.78), 0.34, 0.14, 0.0),
+            ((0.0, 0.38, -0.35), 0.44, 0.17, 0.32),
+            ((0.0, 0.38, 0.32), 0.46, 0.18, 0.72),
+            ((0.0, 0.36, 0.82), 0.30, 0.14, 1.0),
+        ],
+        band=BAND_WOOD,
+        joint_a=SJ_CARRIAGE,
+        radial_segs=28,
+        flutes=6,
+        flute_amp=0.06,
+    )
+    # Team-enameled side armor shields & gilded prow ram
+    for side in (-1.0, 1.0):
+        sb.add_loft(
+            [
+                ((side * 0.42, 0.42, -0.58), 0.06, 0.13, 0.0),
+                ((side * 0.46, 0.46, 0.02), 0.07, 0.17, 0.5),
+                ((side * 0.40, 0.43, 0.66), 0.05, 0.13, 1.0),
+            ],
+            band=BAND_TEAM,
+            joint_a=SJ_CARRIAGE,
+            radial_segs=18,
+            flutes=4,
+            flute_amp=0.07,
+        )
+    sb.add_loft(
+        [
+            ((0.0, 0.36, 0.76), 0.24, 0.12, 0.0),
+            ((0.0, 0.36, 0.98), 0.16, 0.09, 0.55),
+            ((0.0, 0.35, 1.16), 0.04, 0.04, 1.0),
+        ],
+        band=BAND_GOLD,
+        joint_a=SJ_CARRIAGE,
+        radial_segs=20,
+        flutes=4,
+        flute_amp=0.08,
+    )
+    # Forged transverse axle housing
+    sb.add_loft(
+        [
+            ((-0.55, 0.351, 0.0), 0.075, 0.075, 0.0),
+            ((0.0, 0.351, 0.0), 0.095, 0.095, 0.5),
+            ((0.55, 0.351, 0.0), 0.075, 0.075, 1.0),
+        ],
+        band=BAND_DARK,
+        joint_a=SJ_CARRIAGE,
+        radial_segs=18,
+    )
+
+    # 2. Spoked Ironbound Hextech Wheels (SJ_WHEEL_L / SJ_WHEEL_R centered at x=+-0.5786, y=0.3508, z=0)
+    # Wheel tire + 6 radial spokes so rotation around X-axis during walk is unmistakably readable!
+    for sign, w_joint in ((-1.0, SJ_WHEEL_L), (1.0, SJ_WHEEL_R)):
+        wx = sign * 0.5786
+        wy = 0.3508
+        # Hub barrel along X
+        sb.add_loft(
+            [
+                ((wx - sign * 0.08, wy, 0.0), 0.11, 0.11, 0.0),
+                ((wx, wy, 0.0), 0.125, 0.125, 0.5),
+                ((wx + sign * 0.09, wy, 0.0), 0.085, 0.085, 1.0),
+            ],
+            band=BAND_GOLD,
+            joint_a=w_joint,
+            radial_segs=18,
+            flutes=6,
+            flute_amp=0.08,
+        )
+        # Outer rim segments forming a crisp 16-segment torus around X axis (radius 0.325m, tube 0.048m)
+        rim_segs = 16
+        rim_r = 0.305
+        for k in range(rim_segs):
+            a0 = (k / rim_segs) * math.pi * 2.0
+            a1 = ((k + 0.5) / rim_segs) * math.pi * 2.0
+            a2 = ((k + 1.0) / rim_segs) * math.pi * 2.0
+            sb.add_loft(
+                [
+                    ((wx, wy + math.sin(a0) * rim_r, math.cos(a0) * rim_r), 0.052, 0.048, 0.0),
+                    ((wx, wy + math.sin(a1) * rim_r, math.cos(a1) * rim_r), 0.054, 0.050, 0.5),
+                    ((wx, wy + math.sin(a2) * rim_r, math.cos(a2) * rim_r), 0.052, 0.048, 1.0),
+                ],
+                band=BAND_STEEL if k % 2 == 0 else BAND_WOOD,
+                joint_a=w_joint,
+                radial_segs=10,
+            )
+        # 6 sculpted brass spokes from hub to outer rim
+        for sp in range(6):
+            ang = (sp / 6.0) * math.pi * 2.0
+            dy, dz = math.sin(ang), math.cos(ang)
+            sb.add_loft(
+                [
+                    ((wx, wy + dy * 0.08, dz * 0.08), 0.034, 0.034, 0.0),
+                    ((wx, wy + dy * 0.19, dz * 0.19), 0.028, 0.028, 0.5),
+                    ((wx, wy + dy * 0.29, dz * 0.29), 0.032, 0.032, 1.0),
+                ],
+                band=BAND_GOLD,
+                joint_a=w_joint,
+                radial_segs=8,
+            )
+
+    # 3. Rotating Arcane Turret Pedestal & Torsion Yoke (joint SJ_TURRET @ y=0.57m)
+    sb.add_loft(
+        [
+            ((0.0, 0.54, -0.04), 0.34, 0.34, 0.0),
+            ((0.0, 0.68, -0.04), 0.29, 0.29, 0.45),
+            ((0.0, 0.88, -0.06), 0.24, 0.26, 0.82),
+            ((0.0, 1.02, -0.08), 0.20, 0.22, 1.0),
+        ],
+        band=BAND_STEEL,
+        joint_a=SJ_TURRET,
+        radial_segs=24,
+        flutes=8,
+        flute_amp=0.07,
+    )
+    for side in (-1.0, 1.0):
+        # Twin vertical torsion coils flanking the turret
+        sb.add_loft(
+            [
+                ((side * 0.28, 0.64, 0.08), 0.075, 0.075, 0.0),
+                ((side * 0.30, 0.88, 0.10), 0.088, 0.088, 0.5),
+                ((side * 0.28, 1.10, 0.08), 0.072, 0.072, 1.0),
+            ],
+            band=BAND_GOLD,
+            joint_a=SJ_TURRET,
+            radial_segs=16,
+            flutes=6,
+            flute_amp=0.08,
+        )
+
+    # 4. Pivoting Ballista Launcher Arm, Bow Prod & Glowing Hextech Siege Bolt (joint SJ_ARM @ y=1.03m, z=-0.0805m)
+    sb.add_loft(
+        [
+            ((0.0, 1.04, -0.58), 0.09, 0.09, 0.0),
+            ((0.0, 1.06, -0.08), 0.13, 0.12, 0.38),
+            ((0.0, 1.06, 0.48), 0.11, 0.10, 0.78),
+            ((0.0, 1.05, 0.86), 0.075, 0.075, 1.0),
+        ],
+        band=BAND_STEEL,
+        joint_a=SJ_ARM,
+        radial_segs=20,
+        flutes=4,
+        flute_amp=0.06,
+    )
+    # Swept bow prod arms
+    for side in (-1.0, 1.0):
+        sb.add_loft(
+            [
+                ((side * 0.10, 1.08, 0.56), 0.065, 0.055, 0.0),
+                ((side * 0.42, 1.10, 0.42), 0.055, 0.048, 0.55),
+                ((side * 0.68, 1.12, 0.18), 0.028, 0.028, 1.0),
+            ],
+            band=BAND_GOLD,
+            joint_a=SJ_ARM,
+            radial_segs=14,
+        )
+    # Luminous Hextech Crystal Siege Spear loaded along the rail
+    sb.add_loft(
+        [
+            ((0.0, 1.16, -0.22), 0.045, 0.045, 0.0),
+            ((0.0, 1.16, 0.44), 0.068, 0.068, 0.52),
+            ((0.0, 1.16, 0.88), 0.092, 0.092, 0.82),
+            ((0.0, 1.16, 1.14), 0.016, 0.016, 1.0),
+        ],
+        band=BAND_CRYSTAL,
+        joint_a=SJ_ARM,
+        radial_segs=18,
+        flutes=6,
+        flute_amp=0.10,
+    )
+
+
 def _pack_minion_raw_glb(
     minion_kind: str,
     team: str,
     sb: champs.SculptBuilder,
     atlas_pngs: tuple[bytes, bytes, bytes, bytes],
 ) -> bytes:
-    ref_path = BATTLE_DIR / f"{minion_kind}-{team}.glb"
+    ref_dir = SIEGE_DIR if minion_kind == "siege" else BATTLE_DIR
+    ref_path = ref_dir / f"{minion_kind}-{team}.glb"
     ref_gltf, ref_bin, _ = gate._parse_glb(ref_path.read_bytes())
 
     bin_out = bytearray()
@@ -538,12 +726,12 @@ def _pack_minion_raw_glb(
 MINION_SCULPTORS = {
     "melee": sculpt_melee_vanguard,
     "ranged": sculpt_ranged_acolyte,
+    "siege": sculpt_siege_ballista,
 }
 
 
 def main() -> int:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    atlases = {team: champs._build_team_trim_atlas(team) for team in ("teal", "rust")}
     records: list[dict[str, Any]] = []
 
     with tempfile.TemporaryDirectory() as td:
@@ -552,12 +740,13 @@ def main() -> int:
             sb = champs.SculptBuilder()
             sculpt_fn(sb)
             for team in ("teal", "rust"):
-                raw_bytes = _pack_minion_raw_glb(kind, team, sb, atlases[team])
+                unit_atlas = champs.build_unit_trim_atlas(kind, team, size=128)
+                raw_bytes = _pack_minion_raw_glb(kind, team, sb, unit_atlas)
                 raw_path = tmp_dir / f"{kind}-{team}-raw.glb"
                 out_path = OUT_DIR / f"{kind}-{team}.glb"
                 raw_path.write_bytes(raw_bytes)
                 q_stats = gate.quantize_pack_glb(raw_path, out_path, meshopt_compress=True)
-                audit = gate.audit_dynamic_glb(out_path, profile="character", allow_custom_rig=True)
+                audit = gate.audit_dynamic_glb(out_path, profile="horde_unit", allow_custom_rig=True)
                 if not audit["ok"]:
                     raise RuntimeError(f"Minion GLB failed AAA dynamic audit {out_path.name}: {audit}")
                 sha = hashlib.sha256(out_path.read_bytes()).hexdigest()

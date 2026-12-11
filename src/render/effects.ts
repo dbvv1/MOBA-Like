@@ -5,6 +5,7 @@ type Visual={
   root:THREE.Object3D;
   from:THREE.Vector3;
   to:THREE.Vector3;
+  poolKey?:string;
   trail?:THREE.Mesh;
   travelled?:number;
   progress?:THREE.Mesh;
@@ -17,6 +18,19 @@ type Visual={
   fracFrom?:number;
   fracTo?:number;
 };
+
+function assignSkillshotPlanarUvs(geometry:THREE.BufferGeometry):THREE.BufferGeometry{
+  const pos=geometry.getAttribute('position');
+  if(!pos)return geometry;
+  const uvs=new Float32Array(pos.count*2);
+  for(let i=0;i<pos.count;i++){
+    uvs[i*2]=THREE.MathUtils.clamp(pos.getX(i)*0.5+0.5,0,1);
+    uvs[i*2+1]=THREE.MathUtils.clamp(pos.getZ(i)*0.45+0.5,0,1);
+  }
+  const attr=new THREE.BufferAttribute(uvs,2);
+  geometry.setAttribute('uv',attr);
+  return geometry;
+}
 
 /** Original, deterministic VFX masks; no image fetch or renderer-wide shader change.
  * Body support is the complete unit-radius collision disc. Its flank crescents
@@ -194,54 +208,98 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
   const lancetBodyGeometry=new THREE.PlaneGeometry(2,2);lancetBodyGeometry.rotateX(Math.PI/2);
   // Authored one-unit tail: local z in [-1,0], never in front of the head.
   const lancetTrailGeometry=new THREE.PlaneGeometry(2,1);lancetTrailGeometry.rotateX(Math.PI/2);lancetTrailGeometry.translate(0,-.025,-.5);
+  const skillTimeUniform={value:0};
+  function patchSkillshotShader(
+    mat:THREE.MeshBasicMaterial,
+    style:'lancet'|'briar'|'solar'|'cleave',
+    teamIndex:number,
+  ):THREE.MeshBasicMaterial{
+    const hotHex=
+      style==='solar'?(teamIndex===0?0xfffbe0:0xffdfba)
+      :style==='briar'?(teamIndex===0?0xd8ffb8:0xffe2a8)
+      :style==='cleave'?(teamIndex===0?0xfff0c4:0xffd0b0)
+      :(teamIndex===0?0xe6ffff:0xffe4e8);
+    const darkHex=teamIndex===0?0x061d24:0x26090e;
+    const hotCol=new THREE.Color(hotHex);
+    const darkCol=new THREE.Color(darkHex);
+    const freq=style==='briar'?14.0:style==='solar'?10.0:style==='cleave'?8.0:12.0;
+    const tag=`arcane-skillshot-${style}-v1-${teamIndex}`;
+    mat.customProgramCacheKey=()=>tag;
+    mat.userData['skillTimeUniform']=skillTimeUniform;
+    mat.onBeforeCompile=(shader)=>{
+      shader.uniforms['uSkillHot']={value:hotCol};
+      shader.uniforms['uSkillDark']={value:darkCol};
+      shader.uniforms['uSkillTime']=skillTimeUniform;
+      shader.vertexShader=shader.vertexShader
+        .replace('#include <common>','#include <common>\nvarying vec3 vSkillLocalPos;')
+        .replace('#include <begin_vertex>','#include <begin_vertex>\nvSkillLocalPos = position;');
+      shader.fragmentShader=shader.fragmentShader
+        .replace('#include <common>','#include <common>\nuniform vec3 uSkillHot;\nuniform vec3 uSkillDark;\nuniform float uSkillTime;\nvarying vec3 vSkillLocalPos;')
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+          {
+            float skR = length(vSkillLocalPos.xz);
+            float skW = max(fwidth(skR), 0.014);
+            float skSpine = 1.0 - smoothstep(0.06 - skW, 0.38 + skW, abs(vSkillLocalPos.x));
+            float skFlow = sin(vSkillLocalPos.z * ${freq.toFixed(1)} - uSkillTime * 16.0 + abs(vSkillLocalPos.x) * 6.0) * 0.5 + 0.5;
+            float skEdge = smoothstep(0.72 - skW, 0.92 + skW, skR);
+            diffuseColor.rgb = mix(diffuseColor.rgb, uSkillDark, skEdge * 0.42);
+            diffuseColor.rgb = mix(diffuseColor.rgb, uSkillHot, clamp(skSpine * (0.52 + 0.38 * skFlow), 0.0, 0.92));
+          }`,
+        );
+    };
+    return mat;
+  }
+
   const lancetBodyMask=lancetMask('body'),lancetTrailMask=lancetMask('trail');
-  const lancetMaterials=[0x74e3dc,0xf37e88].map(color=>({
-    body:new THREE.MeshBasicMaterial({color,map:lancetBodyMask,transparent:true,opacity:1,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),
+  const lancetMaterials=[0x74e3dc,0xf37e88].map((color,teamIndex)=>({
+    body:patchSkillshotShader(new THREE.MeshBasicMaterial({color,map:lancetBodyMask,transparent:true,opacity:1,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),'lancet',teamIndex),
     trail:new THREE.MeshBasicMaterial({color,map:lancetTrailMask,transparent:true,opacity:.7,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),
     core:new THREE.MeshBasicMaterial({color:color===0x74e3dc?0xd9fff0:0xffe0c9,transparent:true,opacity:.92,depthWrite:false,toneMapped:false}),
   }));
 
-  const morrowBodyGeometry=createMorrowBriarBodyGeometry();
-  const morrowCrownGeometry=createMorrowCrownGeometry();
+  const morrowBodyGeometry=assignSkillshotPlanarUvs(createMorrowBriarBodyGeometry());
+  const morrowCrownGeometry=assignSkillshotPlanarUvs(createMorrowCrownGeometry());
   const morrowMaterials=[
     {
-      body:new THREE.MeshBasicMaterial({color:0x5fd372,side:THREE.DoubleSide,toneMapped:false}),
-      crown:new THREE.MeshBasicMaterial({color:0xc9f59b,transparent:true,opacity:.88,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),
+      body:patchSkillshotShader(new THREE.MeshBasicMaterial({color:0x5fd372,side:THREE.DoubleSide,toneMapped:false}),'briar',0),
+      crown:patchSkillshotShader(new THREE.MeshBasicMaterial({color:0xc9f59b,transparent:true,opacity:.88,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),'briar',0),
       trail:new THREE.MeshBasicMaterial({color:0x6ce37e,map:lancetTrailMask,transparent:true,opacity:.68,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),
     },
     {
-      body:new THREE.MeshBasicMaterial({color:0xe38c3d,side:THREE.DoubleSide,toneMapped:false}),
-      crown:new THREE.MeshBasicMaterial({color:0xffd28a,transparent:true,opacity:.88,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),
+      body:patchSkillshotShader(new THREE.MeshBasicMaterial({color:0xe38c3d,side:THREE.DoubleSide,toneMapped:false}),'briar',1),
+      crown:patchSkillshotShader(new THREE.MeshBasicMaterial({color:0xffd28a,transparent:true,opacity:.88,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),'briar',1),
       trail:new THREE.MeshBasicMaterial({color:0xea9644,map:lancetTrailMask,transparent:true,opacity:.68,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),
     },
   ];
 
-  const solenBodyGeometry=createSolenSolarCoreGeometry();
+  const solenBodyGeometry=assignSkillshotPlanarUvs(createSolenSolarCoreGeometry());
   const solenHaloGeometry=new THREE.RingGeometry(.62,.92,24);solenHaloGeometry.rotateX(-Math.PI/2);
   const solenMaterials=[
     {
-      body:new THREE.MeshBasicMaterial({color:0xf6c95d,side:THREE.DoubleSide,toneMapped:false}),
-      halo:new THREE.MeshBasicMaterial({color:0xfff1a8,transparent:true,opacity:.72,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),
+      body:patchSkillshotShader(new THREE.MeshBasicMaterial({color:0xf6c95d,side:THREE.DoubleSide,toneMapped:false}),'solar',0),
+      halo:patchSkillshotShader(new THREE.MeshBasicMaterial({color:0xfff1a8,transparent:true,opacity:.72,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),'solar',0),
       trail:new THREE.MeshBasicMaterial({color:0xffd56b,map:lancetTrailMask,transparent:true,opacity:.72,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),
     },
     {
-      body:new THREE.MeshBasicMaterial({color:0xff6b3d,side:THREE.DoubleSide,toneMapped:false}),
-      halo:new THREE.MeshBasicMaterial({color:0xffba82,transparent:true,opacity:.72,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),
+      body:patchSkillshotShader(new THREE.MeshBasicMaterial({color:0xff6b3d,side:THREE.DoubleSide,toneMapped:false}),'solar',1),
+      halo:patchSkillshotShader(new THREE.MeshBasicMaterial({color:0xffba82,transparent:true,opacity:.72,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),'solar',1),
       trail:new THREE.MeshBasicMaterial({color:0xff7847,map:lancetTrailMask,transparent:true,opacity:.72,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),
     },
   ];
 
-  const kaelBodyGeometry=createKaelCleaveBodyGeometry();
-  const kaelCrestGeometry=createKaelCleaveCrestGeometry();
+  const kaelBodyGeometry=assignSkillshotPlanarUvs(createKaelCleaveBodyGeometry());
+  const kaelCrestGeometry=assignSkillshotPlanarUvs(createKaelCleaveCrestGeometry());
   const kaelMaterials=[
     {
-      body:new THREE.MeshBasicMaterial({color:0xd9a45b,side:THREE.DoubleSide,toneMapped:false}),
-      crest:new THREE.MeshBasicMaterial({color:0xffe4a8,transparent:true,opacity:.9,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),
+      body:patchSkillshotShader(new THREE.MeshBasicMaterial({color:0xd9a45b,side:THREE.DoubleSide,toneMapped:false}),'cleave',0),
+      crest:patchSkillshotShader(new THREE.MeshBasicMaterial({color:0xffe4a8,transparent:true,opacity:.9,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),'cleave',0),
       trail:new THREE.MeshBasicMaterial({color:0xf0be6e,map:lancetTrailMask,transparent:true,opacity:.72,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),
     },
     {
-      body:new THREE.MeshBasicMaterial({color:0xc95238,side:THREE.DoubleSide,toneMapped:false}),
-      crest:new THREE.MeshBasicMaterial({color:0xffb088,transparent:true,opacity:.9,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),
+      body:patchSkillshotShader(new THREE.MeshBasicMaterial({color:0xc95238,side:THREE.DoubleSide,toneMapped:false}),'cleave',1),
+      crest:patchSkillshotShader(new THREE.MeshBasicMaterial({color:0xffb088,transparent:true,opacity:.9,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),'cleave',1),
       trail:new THREE.MeshBasicMaterial({color:0xe86a48,map:lancetTrailMask,transparent:true,opacity:.72,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),
     },
   ];
@@ -341,6 +399,7 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
   }));
 
   const projectiles=new Map<number,Visual>(),zones=new Map<number,Visual>(),warnings=new Map<number,Visual>();
+  const projectilePool=new Map<string,Visual[]>();
   const seenProjectiles=new Set<number>(),seenZones=new Set<number>(),seenWarnings=new Set<number>();
   const nextPos=new THREE.Vector3();
   let tick:number|null=null,disposed=false;
@@ -349,6 +408,7 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
   function reset(){
     assertOpen();
     projectiles.clear();zones.clear();warnings.clear();
+    projectilePool.clear();
     seenProjectiles.clear();seenZones.clear();seenWarnings.clear();
     root.clear();tick=null;
   }
@@ -381,44 +441,66 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
         }else nextPos.y=visual.to.y;
       }
       if(!visual){
-        const group=new THREE.Group();group.name=`projectile-${entity.id}`;
-        if(entity.abilityId==='veyra.q'&&!entity.basicAttack){
-          const palette=lancetMaterials[entity.team]!;
-          const body=new THREE.Mesh(lancetBodyGeometry,palette.body);body.name='lancet-energy-body';
-          const core=new THREE.Mesh(projectileGeometry,palette.core);core.name='lancet-head';core.scale.set(.16,.12,.46);core.position.z=.26;
-          const trail=new THREE.Mesh(lancetTrailGeometry,palette.trail);trail.name='lancet-direction-trail';trail.visible=false;trail.scale.set(.38,1,0);
-          group.add(body,core,trail);group.userData['delivery']='lancet';group.userData['profile']='veyra.q';group.userData['collisionRadius']=entity.width;
-          visual={root:group,from:nextPos.clone(),to:nextPos.clone(),trail,travelled:0};
-        }else if(entity.abilityId==='morrow.q'&&!entity.basicAttack){
-          const palette=morrowMaterials[entity.team]!;
-          const body=new THREE.Mesh(morrowBodyGeometry,palette.body);body.name='morrow-briar-core';
-          const crown=new THREE.Mesh(morrowCrownGeometry,palette.crown);crown.name='morrow-briar-crown';
-          const trail=new THREE.Mesh(lancetTrailGeometry,palette.trail);trail.name='morrow-briar-trail';trail.visible=false;trail.scale.set(.42,1,0);
-          body.add(trail);
-          group.add(body,crown);group.userData['delivery']='briar-volley';group.userData['profile']='morrow.q';group.userData['collisionRadius']=entity.width;
-          visual={root:group,from:nextPos.clone(),to:nextPos.clone(),trail,travelled:0};
-        }else if(entity.abilityId==='solen.q'&&!entity.basicAttack){
-          const palette=solenMaterials[entity.team]!;
-          const body=new THREE.Mesh(solenBodyGeometry,palette.body);body.name='solen-flare-core';
-          const halo=new THREE.Mesh(solenHaloGeometry,palette.halo);halo.name='solen-flare-halo';
-          const trail=new THREE.Mesh(lancetTrailGeometry,palette.trail);trail.name='solen-flare-trail';trail.visible=false;trail.scale.set(.44,1,0);
-          body.add(trail);
-          group.add(body,halo);group.userData['delivery']='solar-flare';group.userData['profile']='solen.q';group.userData['collisionRadius']=entity.width;
-          visual={root:group,from:nextPos.clone(),to:nextPos.clone(),trail,travelled:0};
-        }else if(entity.abilityId==='kael.q'&&!entity.basicAttack){
-          const palette=kaelMaterials[entity.team]!;
-          const body=new THREE.Mesh(kaelBodyGeometry,palette.body);body.name='kael-cleave-core';
-          const crest=new THREE.Mesh(kaelCrestGeometry,palette.crest);crest.name='kael-cleave-crest';
-          const trail=new THREE.Mesh(lancetTrailGeometry,palette.trail);trail.name='kael-cleave-trail';trail.visible=false;trail.scale.set(.56,1,0);
-          group.add(body,crest,trail);group.userData['delivery']='tectonic-cleave';group.userData['profile']='kael.q';group.userData['collisionRadius']=entity.width;
-          visual={root:group,from:nextPos.clone(),to:nextPos.clone(),trail,travelled:0};
+        const pKind=!entity.basicAttack&&(entity.abilityId==='veyra.q'||entity.abilityId==='morrow.q'||entity.abilityId==='solen.q'||entity.abilityId==='kael.q')
+          ?entity.abilityId
+          :entity.basicAttack?'basic':'generic';
+        const poolKey=`${pKind}:${entity.team}`;
+        const recycled=projectilePool.get(poolKey)?.pop();
+        if(recycled){
+          recycled.root.name=`projectile-${entity.id}`;
+          recycled.from.copy(nextPos);
+          recycled.to.copy(nextPos);
+          recycled.travelled=0;
+          if(recycled.trail){
+            recycled.trail.visible=false;
+            recycled.trail.scale.z=0;
+          }
+          if(pKind!=='basic'&&pKind!=='generic'){
+            recycled.root.userData['collisionRadius']=entity.width;
+          }
+          visual=recycled;
+          projectiles.set(entity.id,visual);
+          root.add(visual.root);
         }else{
-          const heading=new THREE.Mesh(headingGeometry,materials[entity.team]!.projectile);heading.rotation.x=Math.PI/2;heading.position.z=1.4;
-          const body=new THREE.Mesh(projectileGeometry,materials[entity.team]!.projectile);
-          if(entity.basicAttack){body.scale.set(1,.65,2.7);heading.visible=false;group.userData['delivery']='basicAttack';}
-          group.add(body,heading);visual={root:group,from:nextPos.clone(),to:nextPos.clone()};
+          const group=new THREE.Group();group.name=`projectile-${entity.id}`;
+          if(entity.abilityId==='veyra.q'&&!entity.basicAttack){
+            const palette=lancetMaterials[entity.team]!;
+            const body=new THREE.Mesh(lancetBodyGeometry,palette.body);body.name='lancet-energy-body';
+            const core=new THREE.Mesh(projectileGeometry,palette.core);core.name='lancet-head';core.scale.set(.16,.12,.46);core.position.z=.26;
+            const trail=new THREE.Mesh(lancetTrailGeometry,palette.trail);trail.name='lancet-direction-trail';trail.visible=false;trail.scale.set(.38,1,0);
+            group.add(body,core,trail);group.userData['delivery']='lancet';group.userData['profile']='veyra.q';group.userData['collisionRadius']=entity.width;
+            visual={root:group,from:nextPos.clone(),to:nextPos.clone(),poolKey,trail,travelled:0};
+          }else if(entity.abilityId==='morrow.q'&&!entity.basicAttack){
+            const palette=morrowMaterials[entity.team]!;
+            const body=new THREE.Mesh(morrowBodyGeometry,palette.body);body.name='morrow-briar-core';
+            const crown=new THREE.Mesh(morrowCrownGeometry,palette.crown);crown.name='morrow-briar-crown';
+            const trail=new THREE.Mesh(lancetTrailGeometry,palette.trail);trail.name='morrow-briar-trail';trail.visible=false;trail.scale.set(.42,1,0);
+            body.add(trail);
+            group.add(body,crown);group.userData['delivery']='briar-volley';group.userData['profile']='morrow.q';group.userData['collisionRadius']=entity.width;
+            visual={root:group,from:nextPos.clone(),to:nextPos.clone(),poolKey,trail,travelled:0};
+          }else if(entity.abilityId==='solen.q'&&!entity.basicAttack){
+            const palette=solenMaterials[entity.team]!;
+            const body=new THREE.Mesh(solenBodyGeometry,palette.body);body.name='solen-flare-core';
+            const halo=new THREE.Mesh(solenHaloGeometry,palette.halo);halo.name='solen-flare-halo';
+            const trail=new THREE.Mesh(lancetTrailGeometry,palette.trail);trail.name='solen-flare-trail';trail.visible=false;trail.scale.set(.44,1,0);
+            body.add(trail);
+            group.add(body,halo);group.userData['delivery']='solar-flare';group.userData['profile']='solen.q';group.userData['collisionRadius']=entity.width;
+            visual={root:group,from:nextPos.clone(),to:nextPos.clone(),poolKey,trail,travelled:0};
+          }else if(entity.abilityId==='kael.q'&&!entity.basicAttack){
+            const palette=kaelMaterials[entity.team]!;
+            const body=new THREE.Mesh(kaelBodyGeometry,palette.body);body.name='kael-cleave-core';
+            const crest=new THREE.Mesh(kaelCrestGeometry,palette.crest);crest.name='kael-cleave-crest';
+            const trail=new THREE.Mesh(lancetTrailGeometry,palette.trail);trail.name='kael-cleave-trail';trail.visible=false;trail.scale.set(.56,1,0);
+            group.add(body,crest,trail);group.userData['delivery']='tectonic-cleave';group.userData['profile']='kael.q';group.userData['collisionRadius']=entity.width;
+            visual={root:group,from:nextPos.clone(),to:nextPos.clone(),poolKey,trail,travelled:0};
+          }else{
+            const heading=new THREE.Mesh(headingGeometry,materials[entity.team]!.projectile);heading.rotation.x=Math.PI/2;heading.position.z=1.4;
+            const body=new THREE.Mesh(projectileGeometry,materials[entity.team]!.projectile);
+            if(entity.basicAttack){body.scale.set(1,.65,2.7);heading.visible=false;group.userData['delivery']='basicAttack';}
+            group.add(body,heading);visual={root:group,from:nextPos.clone(),to:nextPos.clone(),poolKey};
+          }
+          projectiles.set(entity.id,visual);root.add(group);
         }
-        projectiles.set(entity.id,visual);root.add(group);
       }else{
         if(visual.trail)visual.travelled=(visual.travelled??0)+Math.hypot(nextPos.x-visual.to.x,nextPos.z-visual.to.z);
         visual.from.copy(visual.to);
@@ -526,13 +608,25 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
         warnings.delete(id);
       }
     }
-    for(const [id,visual] of projectiles)if(!seenProjectiles.has(id)){root.remove(visual.root);projectiles.delete(id);}
+    for(const [id,visual] of projectiles){
+      if(!seenProjectiles.has(id)){
+        root.remove(visual.root);
+        projectiles.delete(id);
+        if(visual.poolKey){
+          let bucket=projectilePool.get(visual.poolKey);
+          if(!bucket){bucket=[];projectilePool.set(visual.poolKey,bucket);}
+          if(bucket.length<24)bucket.push(visual);
+        }
+      }
+    }
     for(const [id,visual] of zones)if(!seenZones.has(id)){root.remove(visual.root);zones.delete(id);}
     tick=snapshot.tick;
+    skillTimeUniform.value=snapshot.tick/30;
   }
 
   function draw(alpha=1){
     assertOpen();if(!Number.isFinite(alpha)||alpha<0||alpha>1)throw new Error('Effects alpha must be in [0,1]');
+    if(tick!==null)skillTimeUniform.value=(tick+alpha)/30;
     for(const visual of projectiles.values()){
       visual.root.position.lerpVectors(visual.from,visual.to,alpha);
       if(visual.trail){

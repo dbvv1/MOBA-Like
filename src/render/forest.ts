@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { roadDistance, roadShoulderWidth } from './quiet-family.js';
 import { canyonTerrainHeightAt, roadCrossSection } from './terrain-composition.js';
 import { surfaceMaterial, type LightingStyle } from './lighting-style.js';
+import { applyPineNeedleCutoutShader } from './aaa-atmosphere.js';
 import type { BattleAssets } from './battle-assets.js';
 import { acquireCc0NatureMeshes } from './cc0-nature-meshes.js';
 import type { NanoBananaEnvironmentPack } from './nano-banana-pbr.js';
@@ -184,6 +185,7 @@ export function createForest(
         const needleTriplet = usePineNeedleRelief && nbPack.pineCanopy ? nbPack.pineCanopy : nbPack.emeraldMoss;
         if (usePineNeedleRelief && nbPack.pineCanopy) {
           mat.map = nbPack.pineCanopy.baseColor;
+          applyPineNeedleCutoutShader(mat);
         }
         mat.normalMap = needleTriplet.normal;
         mat.normalScale.set(usePineNeedleRelief ? 0.92 : 0.62, usePineNeedleRelief ? 0.92 : 0.62);

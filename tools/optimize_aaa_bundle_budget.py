@@ -206,6 +206,12 @@ def main() -> int:
     champ_bytes = sum(p.stat().st_size for p in (REPO_ROOT / "asset-pipeline/nano-banana/runtime/champions").glob("*.glb"))
     minion_bytes = sum(p.stat().st_size for p in (REPO_ROOT / "asset-pipeline/nano-banana/runtime/minions").glob("*.glb"))
 
+    sys.path.insert(0, str(REPO_ROOT / "tools"))
+    import audit_aaa_dynamic_glb_gate as gate
+    dir_audit = gate.audit_glb_directory(REPO_ROOT / "asset-pipeline/nano-banana/runtime", max_total_mib=10.0)
+    if not dir_audit["ok"]:
+        raise RuntimeError(f"R15 audit-dir failed on runtime GLBs: {dir_audit}")
+
     print(
         json.dumps(
             {
@@ -214,7 +220,8 @@ def main() -> int:
                 "webpBeforeKiB": round(webp_before / 1024, 1),
                 "webpAfterKiB": round(webp_after / 1024, 1),
                 "champions8TotalKiB": round(champ_bytes / 1024, 1),
-                "minions4TotalKiB": round(minion_bytes / 1024, 1),
+                "minions6TotalKiB": round(minion_bytes / 1024, 1),
+                "r15AuditDir": dir_audit,
             },
             indent=2,
         )
