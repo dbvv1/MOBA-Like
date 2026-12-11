@@ -49,6 +49,29 @@ function configurePbrTexture(tex: THREE.Texture, isSrgb: boolean, anisotropy = 8
   return tex;
 }
 
+const PBR_TEXTURE_URLS = {
+  stone_slabs: {
+    baseColor: new URL('../../asset-pipeline/nano-banana/runtime/pbr/stone_slabs_basecolor.webp', import.meta.url).href,
+    normal: new URL('../../asset-pipeline/nano-banana/runtime/pbr/stone_slabs_normal.webp', import.meta.url).href,
+    orm: new URL('../../asset-pipeline/nano-banana/runtime/pbr/stone_slabs_orm.webp', import.meta.url).href,
+  },
+  emerald_moss: {
+    baseColor: new URL('../../asset-pipeline/nano-banana/runtime/pbr/emerald_moss_basecolor.webp', import.meta.url).href,
+    normal: new URL('../../asset-pipeline/nano-banana/runtime/pbr/emerald_moss_normal.webp', import.meta.url).href,
+    orm: new URL('../../asset-pipeline/nano-banana/runtime/pbr/emerald_moss_orm.webp', import.meta.url).href,
+  },
+  cracked_basalt: {
+    baseColor: new URL('../../asset-pipeline/nano-banana/runtime/pbr/cracked_basalt_basecolor.webp', import.meta.url).href,
+    normal: new URL('../../asset-pipeline/nano-banana/runtime/pbr/cracked_basalt_normal.webp', import.meta.url).href,
+    orm: new URL('../../asset-pipeline/nano-banana/runtime/pbr/cracked_basalt_orm.webp', import.meta.url).href,
+  },
+  arcane_water: {
+    baseColor: new URL('../../asset-pipeline/nano-banana/runtime/pbr/arcane_water_basecolor.webp', import.meta.url).href,
+    normal: new URL('../../asset-pipeline/nano-banana/runtime/pbr/arcane_water_normal.webp', import.meta.url).href,
+    orm: new URL('../../asset-pipeline/nano-banana/runtime/pbr/arcane_water_orm.webp', import.meta.url).href,
+  },
+} as const;
+
 export async function loadNanoBananaEnvironmentPack(
   renderer: THREE.WebGLRenderer,
   signal?: AbortSignal,
@@ -57,19 +80,21 @@ export async function loadNanoBananaEnvironmentPack(
   const texLoader = new THREE.TextureLoader();
   const ownedTextures: THREE.Texture[] = [];
   let pmremTarget: THREE.WebGLRenderTarget | null = null;
+  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 4);
 
-  const loadTex = async (relPath: string, isSrgb: boolean) => {
-    const tex = await texLoader.loadAsync(new URL(relPath, import.meta.url).href);
+  const loadTexUrl = async (url: string, isSrgb: boolean) => {
+    const tex = await texLoader.loadAsync(url);
     ownedTextures.push(tex);
     if (signal?.aborted) throw new Error('Nano Banana PBR load aborted');
-    return configurePbrTexture(tex, isSrgb, Math.min(8, renderer.capabilities.getMaxAnisotropy() || 4));
+    return configurePbrTexture(tex, isSrgb, maxAniso);
   };
 
-  const loadTriplet = async (name: string): Promise<PbrTriplet> => {
+  const loadTriplet = async (name: keyof typeof PBR_TEXTURE_URLS): Promise<PbrTriplet> => {
+    const urls = PBR_TEXTURE_URLS[name];
     const [baseColor, normal, orm] = await Promise.all([
-      loadTex(`../../asset-pipeline/nano-banana/runtime/pbr/${name}_basecolor.webp`, true),
-      loadTex(`../../asset-pipeline/nano-banana/runtime/pbr/${name}_normal.webp`, false),
-      loadTex(`../../asset-pipeline/nano-banana/runtime/pbr/${name}_orm.webp`, false),
+      loadTexUrl(urls.baseColor, true),
+      loadTexUrl(urls.normal, false),
+      loadTexUrl(urls.orm, false),
     ]);
     return { baseColor, normal, orm };
   };

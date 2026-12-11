@@ -8,6 +8,6 @@ export default defineConfig({
   define: {__MOBA_SAVE_COMPATIBILITY__:JSON.stringify(saveCompatibility(fileURLToPath(new URL('.',import.meta.url))))},
   resolve: { dedupe: ['three'] },
   optimizeDeps: { exclude: ['recast-navigation', '@recast-navigation/core', '@recast-navigation/wasm'] },
-  assetsInclude: ['**/*.navmesh'],
+  assetsInclude: ['**/*.navmesh', '**/*.hdr', '**/*.bin'],
   build: { outDir: 'web-dist', emptyOutDir: true, target: 'es2022', rollupOptions: {input: {main:'index.html',candidate:'candidate.html',legacy:'legacy-v10.html'}} },
 });
