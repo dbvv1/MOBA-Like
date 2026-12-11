@@ -15,7 +15,7 @@ export function createSelectiveBloom(renderer:THREE.WebGLRenderer,scene:THREE.Sc
   const composer=new EffectComposer(renderer,target);
   composer.renderToScreen=false;
   const renderPass=new RenderPass(scene,camera);
-  const bloomPass=new UnrealBloomPass(new THREE.Vector2(1,1),strength,.3,.46);
+  const bloomPass=new UnrealBloomPass(new THREE.Vector2(1,1),strength,.3,.86);
   composer.addPass(renderPass);composer.addPass(bloomPass);
   const clearColor=new THREE.Color(),clearAlpha=renderer.getClearAlpha();
   function render(){

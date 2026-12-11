@@ -1,0 +1,399 @@
+import * as THREE from 'three';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import layout from '../../asset-pipeline/terrain-composition/source/layout.json';
+
+export interface PbrTriplet {
+  readonly baseColor: THREE.Texture;
+  readonly normal: THREE.Texture;
+  readonly orm: THREE.Texture;
+}
+
+export interface NanoBananaEnvironmentPack {
+  readonly stoneSlabs: PbrTriplet;
+  readonly emeraldMoss: PbrTriplet;
+  readonly crackedBasalt: PbrTriplet;
+  readonly arcaneWater: PbrTriplet;
+  readonly pmremTexture: THREE.Texture | null;
+  readonly skyTexture: THREE.Texture | null;
+  readonly sunDirection: readonly [number, number, number];
+  readonly sunOffset: readonly [number, number, number];
+  readonly dispose: () => void;
+}
+
+/** World-locked SW 52.6-deg twilight sun offset aligned with `twilight_forest_env.hdr` (cos_sun >= 0.999). */
+export const ARCANE_WORLD_SUN_OFFSET: readonly [number, number, number] = [-18.0, 28.0, 11.5];
+const SUN_LEN = Math.hypot(ARCANE_WORLD_SUN_OFFSET[0], ARCANE_WORLD_SUN_OFFSET[1], ARCANE_WORLD_SUN_OFFSET[2]);
+export const ARCANE_WORLD_SUN_DIRECTION: readonly [number, number, number] = [
+  ARCANE_WORLD_SUN_OFFSET[0] / SUN_LEN,
+  ARCANE_WORLD_SUN_OFFSET[1] / SUN_LEN,
+  ARCANE_WORLD_SUN_OFFSET[2] / SUN_LEN,
+];
+
+/**
+ * Ensures `uv1` is bound whenever `aoMap` is attached (`AT-02` Three.js r152+ AO channel contract).
+ */
+export function ensureUv1Attribute(geometry: THREE.BufferGeometry): void {
+  if (!geometry.getAttribute('uv1')) {
+    const uv = geometry.getAttribute('uv');
+    if (uv) geometry.setAttribute('uv1', uv);
+  }
+}
+
+function configurePbrTexture(tex: THREE.Texture, isSrgb: boolean, anisotropy = 8): THREE.Texture {
+  tex.colorSpace = isSrgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = anisotropy;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export async function loadNanoBananaEnvironmentPack(
+  renderer: THREE.WebGLRenderer,
+  signal?: AbortSignal,
+): Promise<NanoBananaEnvironmentPack | undefined> {
+  if (signal?.aborted) return undefined;
+  const texLoader = new THREE.TextureLoader();
+  const ownedTextures: THREE.Texture[] = [];
+  let pmremTarget: THREE.WebGLRenderTarget | null = null;
+
+  const loadTex = async (relPath: string, isSrgb: boolean) => {
+    const tex = await texLoader.loadAsync(new URL(relPath, import.meta.url).href);
+    ownedTextures.push(tex);
+    if (signal?.aborted) throw new Error('Nano Banana PBR load aborted');
+    return configurePbrTexture(tex, isSrgb, Math.min(8, renderer.capabilities.getMaxAnisotropy() || 4));
+  };
+
+  const loadTriplet = async (name: string): Promise<PbrTriplet> => {
+    const [baseColor, normal, orm] = await Promise.all([
+      loadTex(`../../asset-pipeline/nano-banana/runtime/pbr/${name}_basecolor.webp`, true),
+      loadTex(`../../asset-pipeline/nano-banana/runtime/pbr/${name}_normal.webp`, false),
+      loadTex(`../../asset-pipeline/nano-banana/runtime/pbr/${name}_orm.webp`, false),
+    ]);
+    return { baseColor, normal, orm };
+  };
+
+  try {
+    const [stoneSlabs, emeraldMoss, crackedBasalt, arcaneWater, skyTexture] = await Promise.all([
+      loadTriplet('stone_slabs'),
+      loadTriplet('emerald_moss'),
+      loadTriplet('cracked_basalt'),
+      loadTriplet('arcane_water'),
+      texLoader.loadAsync(
+        new URL('../../asset-pipeline/nano-banana/runtime/env/twilight_forest_sky.webp', import.meta.url).href,
+      ),
+    ]);
+    ownedTextures.push(skyTexture);
+    skyTexture.colorSpace = THREE.SRGBColorSpace;
+    skyTexture.mapping = THREE.EquirectangularReflectionMapping;
+    skyTexture.minFilter = THREE.LinearFilter;
+    skyTexture.magFilter = THREE.LinearFilter;
+    skyTexture.needsUpdate = true;
+
+    // Load 32-bit Radiance RGBE .hdr via Three.js HDRLoader -> HalfFloatType PMREMGenerator (`AT-04`)
+    let pmremTexture: THREE.Texture | null = null;
+    let pmrem: THREE.PMREMGenerator | null = null;
+    let hdrTex: THREE.DataTexture | null = null;
+    try {
+      const hdrLoader = new HDRLoader().setDataType(THREE.HalfFloatType);
+      hdrTex = await hdrLoader.loadAsync(
+        new URL('../../asset-pipeline/nano-banana/runtime/env/twilight_forest_env.hdr', import.meta.url).href,
+      );
+      hdrTex.flipY = true;
+      hdrTex.mapping = THREE.EquirectangularReflectionMapping;
+      hdrTex.colorSpace = THREE.LinearSRGBColorSpace;
+      hdrTex.needsUpdate = true;
+      pmrem = new THREE.PMREMGenerator(renderer);
+      pmrem.compileEquirectangularShader();
+      pmremTarget = pmrem.fromEquirectangular(hdrTex);
+      pmremTexture = pmremTarget.texture;
+    } finally {
+      pmrem?.dispose();
+      hdrTex?.dispose();
+    }
+
+    if (signal?.aborted) throw new Error('Nano Banana PBR load aborted');
+
+    let disposed = false;
+    return {
+      stoneSlabs,
+      emeraldMoss,
+      crackedBasalt,
+      arcaneWater,
+      pmremTexture,
+      skyTexture,
+      sunDirection: ARCANE_WORLD_SUN_DIRECTION,
+      sunOffset: ARCANE_WORLD_SUN_OFFSET,
+      dispose() {
+        if (disposed) return;
+        disposed = true;
+        for (const t of new Set(ownedTextures)) t.dispose();
+        pmremTarget?.dispose();
+      },
+    };
+  } catch {
+    for (const t of new Set(ownedTextures)) t.dispose();
+    pmremTarget?.dispose();
+    return undefined;
+  }
+}
+
+const f = (n: number) => (Number.isInteger(n) ? `${n}.0` : String(n));
+
+const GLSL_ROAD_SDF = `
+vec2 nbLaneEdge(float x) {
+  float center = 0.35 * sin(x * 0.07);
+  float south = center - ${f(layout.road.halfWidth)} - 0.22 * sin(x * 0.39);
+  float north = center + ${f(layout.road.halfWidth)} + 0.27 * sin(x * 0.31 + 1.0);
+  ${layout.clearings
+    .map(
+      (c) =>
+        `{ float dx = x - (${f(c.x)}); if (abs(dx) < ${f(c.radius)}) { float r = sqrt(max(0.0, ${f(
+          c.radius * c.radius,
+        )} - dx * dx)); south = min(south, -r); north = max(north, r); } }`,
+    )
+    .join('\n  ')}
+  float cap = clamp((110.0 - abs(x)) / 2.0, 0.0, 1.0);
+  return vec2(south, north) * cap;
+}
+
+float nbRoadSignedDist(vec2 p) {
+  if (p.x < -110.0 || p.x > 110.0) return -90.0;
+  float x = min(109.0, floor(p.x));
+  vec2 e = mix(nbLaneEdge(x), nbLaneEdge(x + 1.0), p.x - x);
+  return min(p.y - e.x, e.y - p.y);
+}
+
+float nbClearingRingMask(vec2 p) {
+  float ring = 0.0;
+  ${layout.clearings
+    .map(
+      (c) =>
+        `{ float dist = length(p - vec2(${f(c.x)}, 0.0)); ring = max(ring, exp(-pow((dist - ${f(
+          c.radius * 0.72,
+        )}) / 0.24, 2.0)) + 0.65 * exp(-pow((dist - ${f(c.radius * 0.42)}) / 0.19, 2.0))); }`,
+    )
+    .join('\n  ')}
+  return clamp(ring, 0.0, 1.0);
+}
+
+float nbHash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+}
+
+float nbNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f2 = fract(p);
+  f2 = f2 * f2 * (3.0 - 2.0 * f2);
+  return mix(
+    mix(nbHash(i), nbHash(i + vec2(1.0, 0.0)), f2.x),
+    mix(nbHash(i + vec2(0.0, 1.0)), nbHash(i + vec2(1.0, 1.0)), f2.x),
+    f2.y
+  );
+}
+
+vec2 nbRotUv(vec2 p, float scale, float rad) {
+  float c = cos(rad), s = sin(rad);
+  return mat2(c, -s, s, c) * (p * scale);
+}
+`;
+
+/**
+ * Binds the 4-layer Gemini 3 Nano Banana hand-painted splatmap PBR shader
+ * (`stone_slabs` + `emerald_moss` + `cracked_basalt` + `arcane_water` leyline channels)
+ * onto terrain `MeshStandardMaterial`s with physical normal, roughness, AO, and emissive runes.
+ */
+export function bindNanoBananaTerrainSplat(
+  material: THREE.MeshStandardMaterial,
+  pack: NanoBananaEnvironmentPack,
+  kind: 'road' | 'forest',
+): void {
+  const primary = kind === 'road' ? pack.stoneSlabs : pack.emeraldMoss;
+  material.map = primary.baseColor;
+  material.normalMap = primary.normal;
+  material.normalScale.set(1.18, 1.18);
+  material.roughnessMap = primary.orm;
+  material.aoMap = primary.orm;
+  material.aoMapIntensity = 0.82;
+  material.roughness = 1.0;
+  material.metalness = 0.05;
+
+  const tag = `nb-splat-v2-${kind}`;
+  if (material.userData['nbSplatTag'] === tag) return;
+  material.userData['nbSplatTag'] = tag;
+
+  const prevCompile = material.onBeforeCompile;
+  const prevKey = material.customProgramCacheKey?.bind(material);
+  material.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|${tag}`;
+
+  material.onBeforeCompile = (shader, renderer) => {
+    prevCompile?.call(material, shader, renderer);
+    shader.uniforms['uNbStoneBase'] = { value: pack.stoneSlabs.baseColor };
+    shader.uniforms['uNbStoneNorm'] = { value: pack.stoneSlabs.normal };
+    shader.uniforms['uNbStoneOrm'] = { value: pack.stoneSlabs.orm };
+    shader.uniforms['uNbMossBase'] = { value: pack.emeraldMoss.baseColor };
+    shader.uniforms['uNbMossNorm'] = { value: pack.emeraldMoss.normal };
+    shader.uniforms['uNbMossOrm'] = { value: pack.emeraldMoss.orm };
+    shader.uniforms['uNbBasaltBase'] = { value: pack.crackedBasalt.baseColor };
+    shader.uniforms['uNbBasaltNorm'] = { value: pack.crackedBasalt.normal };
+    shader.uniforms['uNbBasaltOrm'] = { value: pack.crackedBasalt.orm };
+    shader.uniforms['uNbWaterBase'] = { value: pack.arcaneWater.baseColor };
+    shader.uniforms['uNbWaterOrm'] = { value: pack.arcaneWater.orm };
+
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <common>',
+      '#include <common>\nvarying vec3 vNbWorldPos;',
+    );
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <worldpos_vertex>',
+      '#include <worldpos_vertex>\nvNbWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+    );
+
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <common>',
+      `#include <common>
+varying vec3 vNbWorldPos;
+uniform sampler2D uNbStoneBase;
+uniform sampler2D uNbStoneNorm;
+uniform sampler2D uNbStoneOrm;
+uniform sampler2D uNbMossBase;
+uniform sampler2D uNbMossNorm;
+uniform sampler2D uNbMossOrm;
+uniform sampler2D uNbBasaltBase;
+uniform sampler2D uNbBasaltNorm;
+uniform sampler2D uNbBasaltOrm;
+uniform sampler2D uNbWaterBase;
+uniform sampler2D uNbWaterOrm;
+${GLSL_ROAD_SDF}
+`,
+    );
+
+    // Replace diffuse, roughness, AO, normal micro-perturbation, and carved arcane rune emissive
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      `
+      vec2 nbP = vNbWorldPos.xz;
+      float nbDist = nbRoadSignedDist(nbP);
+      float nbMacro = nbNoise(nbP * 0.055 + vec2(4.2, 9.1));
+      float nbDetail = nbNoise(nbP * 0.23 + vec2(13.7, 2.8));
+
+      // Dual-scale rotated anti-tiling UVs
+      vec2 uvStoneA = nbP / 7.2;
+      vec2 uvStoneB = nbRotUv(nbP + vec2(17.3, 9.4), 1.0 / 16.5, 0.54);
+      vec2 uvMossA = nbP / 8.0;
+      vec2 uvMossB = nbRotUv(nbP + vec2(5.1, 21.7), 1.0 / 19.0, -0.68);
+      vec2 uvBasalt = nbRotUv(nbP + vec2(3.7, 11.2), 1.0 / 6.8, 0.27);
+      vec2 uvWater = nbRotUv(nbP, 1.0 / 6.2, -0.35);
+
+      float antiTile = smoothstep(0.32, 0.68, nbMacro);
+      vec3 stoneCol = mix(texture2D(uNbStoneBase, uvStoneA).rgb, texture2D(uNbStoneBase, uvStoneB).rgb, antiTile * 0.48);
+      vec3 mossCol = mix(texture2D(uNbMossBase, uvMossA).rgb, texture2D(uNbMossBase, uvMossB).rgb, antiTile * 0.52);
+      vec3 basaltCol = texture2D(uNbBasaltBase, uvBasalt).rgb;
+      vec3 waterCol = texture2D(uNbWaterBase, uvWater).rgb;
+
+      vec3 stoneOrm = mix(texture2D(uNbStoneOrm, uvStoneA).rgb, texture2D(uNbStoneOrm, uvStoneB).rgb, antiTile * 0.48);
+      vec3 mossOrm = mix(texture2D(uNbMossOrm, uvMossA).rgb, texture2D(uNbMossOrm, uvMossB).rgb, antiTile * 0.52);
+      vec3 basaltOrm = texture2D(uNbBasaltOrm, uvBasalt).rgb;
+      vec3 waterOrm = texture2D(uNbWaterOrm, uvWater).rgb;
+
+      // Splat weights: carved warm limestone bridge center -> basalt curb & tower clearings -> mossy shoulders & deep forest
+      float wRoad = smoothstep(-0.55 + (nbDetail - 0.5) * 0.42, 0.38, nbDist);
+      float curbBand = exp(-pow((nbDist + 0.08) / 0.72, 2.0));
+      float clearingApron = nbClearingRingMask(nbP);
+      float wBasalt = clamp(curbBand * 0.68 + clearingApron * 0.55 + (1.0 - wRoad) * smoothstep(0.62, 0.88, nbMacro) * 0.45, 0.0, 0.92);
+      float mossCreep = smoothstep(0.45, 0.82, nbDetail) * smoothstep(1.8, 0.15, nbDist) * 0.42;
+      float wMoss = clamp((1.0 - wRoad) * (1.0 - wBasalt * 0.65) + mossCreep, 0.0, 1.0);
+      float wStone = max(0.0, 1.0 - wMoss - wBasalt * 0.72);
+      float wSum = max(0.0001, wStone + wMoss + wBasalt);
+      wStone /= wSum; wMoss /= wSum; wBasalt /= wSum;
+
+      // Carved Arcane Leyline channels encircling tower clearings & subtle center bridge rune groove
+      float centerGroove = exp(-pow(nbP.y / 0.14, 2.0)) * smoothstep(0.42, 0.72, sin(nbP.x * 0.45) * 0.5 + 0.5) * wRoad * 0.45;
+      float wLeyline = clamp(clearingApron * 0.78 + centerGroove, 0.0, 0.85);
+
+      // Stylized Arcane tonal hierarchy: warm sunlit lane slabs vs deep twilight forest floor (protects sRGB P5 <= 28)
+      float deepForestShade = mix(0.46, 1.0, smoothstep(-9.5, -0.4, nbDist));
+      vec3 blendedBase = (stoneCol * vec3(1.08, 1.03, 0.94) * wStone)
+                       + (mossCol * vec3(0.76, 0.92, 0.80) * deepForestShade * wMoss)
+                       + (basaltCol * vec3(0.84, 0.86, 0.92) * wBasalt);
+      blendedBase = mix(blendedBase, waterCol * vec3(0.85, 1.18, 1.25), wLeyline * 0.68);
+      diffuseColor.rgb *= blendedBase;
+
+      vec3 nbBlendedOrm = stoneOrm * wStone + mossOrm * wMoss + basaltOrm * wBasalt;
+      nbBlendedOrm = mix(nbBlendedOrm, waterOrm, wLeyline * 0.75);
+      `,
+    );
+
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <roughnessmap_fragment>',
+      `float roughnessFactor = roughness * clamp(nbBlendedOrm.g, 0.16, 0.98);`,
+    );
+
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <aomap_fragment>',
+      `
+      float ambientOcclusion = (nbBlendedOrm.r - 1.0) * aoMapIntensity + 1.0;
+      reflectedLight.indirectDiffuse *= ambientOcclusion;
+      `,
+    );
+
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <normal_fragment_maps>',
+      `
+      #ifdef USE_NORMALMAP_TANGENTSPACE
+      vec3 nbNStone = texture2D(uNbStoneNorm, uvStoneA).xyz * 2.0 - 1.0;
+      vec3 nbNMoss = texture2D(uNbMossNorm, uvMossA).xyz * 2.0 - 1.0;
+      vec3 nbNBasalt = texture2D(uNbBasaltNorm, uvBasalt).xyz * 2.0 - 1.0;
+      vec3 nbTangentN = normalize(nbNStone * wStone + nbNMoss * wMoss + nbNBasalt * wBasalt);
+      nbTangentN.xy *= normalScale;
+      normal = normalize(tbn * nbTangentN);
+      #endif
+      `,
+    );
+
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      `
+      #include <emissivemap_fragment>
+      vec3 nbTeamTint = nbP.x < 0.0 ? vec3(0.16, 0.88, 0.86) : vec3(1.0, 0.46, 0.24);
+      totalEmissiveRadiance += nbTeamTint * (wLeyline * 0.42);
+      `,
+    );
+  };
+  material.needsUpdate = true;
+}
+
+/**
+ * Upgrades structure/rock/foliage `MeshStandardMaterial`s with physical normal, ORM roughness/AO, and `uv1`.
+ */
+export function applyNanoBananaSurfacePbr(
+  root: THREE.Object3D,
+  triplet: PbrTriplet,
+  options: { normalScale?: number; roughness?: number; aoIntensity?: number; assignBaseColor?: boolean } = {},
+): number {
+  let count = 0;
+  const nScale = options.normalScale ?? 0.95;
+  const rough = options.roughness ?? 0.88;
+  const aoInt = options.aoIntensity ?? 0.72;
+  root.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry) return;
+    ensureUv1Attribute(mesh.geometry);
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const mat of mats) {
+      if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
+      if (options.assignBaseColor && !mat.map) mat.map = triplet.baseColor;
+      mat.normalMap = triplet.normal;
+      mat.normalScale.set(nScale, nScale);
+      mat.roughnessMap = triplet.orm;
+      mat.aoMap = triplet.orm;
+      mat.aoMapIntensity = aoInt;
+      mat.roughness = rough;
+      mat.flatShading = false;
+      mat.needsUpdate = true;
+      count++;
+    }
+  });
+  return count;
+}

@@ -79,7 +79,7 @@ describe('keyboard settings in the actual client lifecycle',()=>{
     open();expect(world.targeting).toBeNull();const before=client().snapshot();
     capture('Q','f');key('s');canvasClick(2);click('[data-skills] button');click('[data-shop] button');advance(5000);
     expect(client().snapshot()).toEqual(before);expect(world.targeting).toBeNull();
-    click('[data-binding-save]');expect(button('[data-skills] button').textContent).toMatch(/^F /);expect(document.querySelector('#controls-help')!.textContent).toContain('F/W/E/R');expect(document.querySelector('select')!.title).toContain('F:');
+    click('[data-binding-save]');expect(button('[data-skills] button').textContent).toMatch(/^F /);expect(document.querySelector('#controls-help')!.textContent).toContain('F/W/E/R');expect(document.querySelector<HTMLElement>('#hero-select')!.title).toContain('F:');
     advance();expect(client().snapshot().tick-before.tick).toBeLessThanOrEqual(2);expect(client().snapshot().heroes[0]!.mana).toBe(before.heroes[0]!.mana);
     world.canvas.focus();key('q');canvasClick();advance();expect(client().snapshot().heroes[0]!.mana).toBe(before.heroes[0]!.mana);
     key('f');expect(world.targeting).toBe('Q');canvasClick();advance();expect(client().snapshot().heroes[0]!.mana).toBeLessThan(before.heroes[0]!.mana);

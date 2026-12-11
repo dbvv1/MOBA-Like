@@ -1,6 +1,8 @@
 import {bindQuietGround,groundHeightAt,type QuietTextures,ROAD_SURFACE_Y,roadDistance,roadShoulderWidth,SHOULDER_FALLOFF,shoulderBankHeight,walkableRamp,WALKABLE_HALF_DEPTH} from './quiet-family.js';
 import {surfaceMaterial,type LightingStyle} from './lighting-style.js';
 import {applyArcaneTerrainSplat,derivePbrMapsFromAlbedo} from './aaa-atmosphere.js';
+import {acquireCc0NatureMeshes} from './cc0-nature-meshes.js';
+import {bindNanoBananaTerrainSplat,ensureUv1Attribute,type NanoBananaEnvironmentPack} from './nano-banana-pbr.js';
 import * as THREE from 'three';
 import layout from '../../asset-pipeline/terrain-composition/source/layout.json';
 
@@ -43,8 +45,8 @@ function stripQuad(out:number[],x:number,next:number,leftAtX:TerrainPoint,leftAt
   out.push(...a,...c,...b,...b,...c,...d);
 }
 /** `forestLane` selects the opt-in forest-lane relief (scene=forest-lane-v1); otherwise the reviewed flat composition. */
-export function createTerrainComposition(textures:TerrainTextures,lighting:LightingStyle='baseline',quiet?:QuietTextures,forestLane=false){
-  if(forestLane)return createForestLaneTerrain(textures,lighting,quiet);
+export function createTerrainComposition(textures:TerrainTextures,lighting:LightingStyle='baseline',quiet?:QuietTextures,forestLane=false,nbPack?:NanoBananaEnvironmentPack){
+  if(forestLane)return createForestLaneTerrain(textures,lighting,quiet,nbPack);
   const root=new THREE.Group();root.name='TerrainComposition';
   const geometries:THREE.BufferGeometry[]=[],materials:Array<THREE.MeshStandardMaterial|THREE.MeshToonMaterial>=[];
   const road:number[]=[],forest:number[]=[];
@@ -73,7 +75,7 @@ export function createTerrainComposition(textures:TerrainTextures,lighting:Light
   add('ContinuousForestFloor',forest,textures.forest,layout.forest.tileMeters);
   let disposed=false;return {root,dispose(){if(disposed)return;disposed=true;for(const x of [...geometries,...materials])x.dispose();root.clear();}};
 }
-function createForestLaneTerrain(textures:TerrainTextures,lighting:LightingStyle,quiet?:QuietTextures){
+function createForestLaneTerrain(textures:TerrainTextures,lighting:LightingStyle,quiet?:QuietTextures,nbPack?:NanoBananaEnvironmentPack){
   const root=new THREE.Group();root.name='TerrainComposition';
   const geometries:THREE.BufferGeometry[]=[],materials:THREE.Material[]=[],extras:{dispose():void}[]=[];
   const road:number[]=[],forest:number[]=[],bank:number[]=[];
@@ -93,28 +95,34 @@ function createForestLaneTerrain(textures:TerrainTextures,lighting:LightingStyle
   function geometryFor(vertices:number[],period:number){
     const geometry=new THREE.BufferGeometry(),uv:number[]=[];
     for(let i=0;i<vertices.length;i+=3)uv.push(vertices[i]!/period,vertices[i+2]!/period);
-    geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geometry.computeVertexNormals();geometry.computeBoundingSphere();
+    const uvAttr=new THREE.Float32BufferAttribute(uv,2);
+    geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));geometry.setAttribute('uv',uvAttr);geometry.setAttribute('uv1',uvAttr);geometry.computeVertexNormals();geometry.computeBoundingSphere();
     return geometry;
   }
   function add(name:string,vertices:number[],texture:THREE.Texture,period:number){
     const geometry=geometryFor(vertices,period);
+    ensureUv1Attribute(geometry);
     const material=surfaceMaterial(lighting,{map:texture,color:0xffffff});
-    if(quiet)bindQuietGround(material,quiet);
-    if(material instanceof THREE.MeshStandardMaterial){
-      const isRoad=name==='ContinuousRoadAndClearings';
-      applyArcaneTerrainSplat(material,isRoad?'road':'forest');
-      const pbr=derivePbrMapsFromAlbedo(texture,{
-        normalStrength:isRoad?1.75:1.45,
-        minRough:isRoad?0.76:0.82,
-        maxRough:isRoad?0.95:0.98,
-      });
-      if(pbr){
-        material.normalMap=pbr.normalMap;
-        material.normalScale.set(0.72,0.72);
-        material.roughnessMap=pbr.roughnessMap;
-        material.roughness=0.94;
-        material.needsUpdate=true;
-        extras.push(pbr);
+    const isRoad=name==='ContinuousRoadAndClearings';
+    if(nbPack&&material instanceof THREE.MeshStandardMaterial){
+      bindNanoBananaTerrainSplat(material,nbPack,isRoad?'road':'forest');
+    }else{
+      if(quiet)bindQuietGround(material,quiet);
+      if(material instanceof THREE.MeshStandardMaterial){
+        applyArcaneTerrainSplat(material,isRoad?'road':'forest');
+        const pbr=derivePbrMapsFromAlbedo(texture,{
+          normalStrength:isRoad?1.75:1.45,
+          minRough:isRoad?0.76:0.82,
+          maxRough:isRoad?0.95:0.98,
+        });
+        if(pbr){
+          material.normalMap=pbr.normalMap;
+          material.normalScale.set(0.72,0.72);
+          material.roughnessMap=pbr.roughnessMap;
+          material.roughness=0.94;
+          material.needsUpdate=true;
+          extras.push(pbr);
+        }
       }
     }
     const mesh=new THREE.Mesh(geometry,material);mesh.name=name;mesh.receiveShadow=true;mesh.raycast=()=>{};root.add(mesh);geometries.push(geometry);materials.push(material);
@@ -127,13 +135,13 @@ function createForestLaneTerrain(textures:TerrainTextures,lighting:LightingStyle
   const bankGeometry=geometryFor(bank,layout.forest.tileMeters);
   const bankMesh=new THREE.Mesh(bankGeometry,forestMesh.material);bankMesh.name='ShoulderBank';
   bankMesh.receiveShadow=true;bankMesh.castShadow=false;bankMesh.raycast=()=>{};forestMesh.add(bankMesh);extras.push(bankGeometry);
-  const stones=addShoulderStones(lighting);
+  const stones=addShoulderStones(lighting,nbPack);
   if(stones){forestMesh.add(stones.root);geometries.push(...stones.geometries);materials.push(...stones.materials);extras.push(stones.root);}
   let disposed=false;return {root,dispose(){if(disposed)return;disposed=true;for(const x of [...geometries,...materials,...extras])x.dispose();forestMesh.clear();root.clear();}};
 }
 /** A handful of grouped, flattened slabs at bends and the outer edge of tower
- * clearings. They stay on the grass bank; the lane centre line is never touched. */
-function addShoulderStones(lighting:LightingStyle){
+ * clearings. Uses Poly Haven CC0-1.0 rock_09 BufferGeometry (`AT-01`) outside the walkable strip. */
+function addShoulderStones(lighting:LightingStyle,nbPack?:NanoBananaEnvironmentPack){
   const groups:{x:number;side:-1|1}[]=[];
   for(const [index,clearing] of layout.clearings.entries()){
     if(clearing.kind!=='tower'&&clearing.kind!=='barracks')continue;
@@ -143,9 +151,20 @@ function addShoulderStones(lighting:LightingStyle){
   for(const [index,x] of [-44,-12,8,44,68].entries())groups.push({x,side:index%2===0?-1:1});
   let seed=0x2c1b3d4f;
   const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
-  const geometry=new THREE.DodecahedronGeometry(1,0);
-  const material=surfaceMaterial(lighting,{color:0xffffff});
-  if(material instanceof THREE.MeshStandardMaterial){material.roughness=1;material.metalness=0;material.flatShading=true;}
+  const nature=acquireCc0NatureMeshes();
+  const geometry=nature.set.rockA;
+  const material=surfaceMaterial(lighting,{color:0xffffff,vertexColors:true});
+  if(material instanceof THREE.MeshStandardMaterial){
+    material.roughness=0.88;material.metalness=0.04;material.flatShading=false;
+    if(nbPack){
+      material.map=nbPack.crackedBasalt.baseColor;
+      material.normalMap=nbPack.crackedBasalt.normal;
+      material.normalScale.set(1.05,1.05);
+      material.roughnessMap=nbPack.crackedBasalt.orm;
+      material.aoMap=nbPack.crackedBasalt.orm;
+      material.aoMapIntensity=0.8;
+    }
+  }
   const palette=['#b6ad94','#a59c84','#c1b79c','#948c76'].map(value=>new THREE.Color(value));
   const matrices:THREE.Matrix4[]=[],colors:THREE.Color[]=[];
   const position=new THREE.Vector3(),scale=new THREE.Vector3(),quaternion=new THREE.Quaternion(),euler=new THREE.Euler();
@@ -161,15 +180,15 @@ function addShoulderStones(lighting:LightingStyle){
       const y=groundHeightAt(x,z)-.035;
       position.set(x,y,z);
       euler.set(0,random()*Math.PI*2,(random()-.5)*.16);quaternion.setFromEuler(euler);
-      scale.set(.42+random()*.58,.09+random()*.13,.36+random()*.52);
+      scale.set(.68+random()*.72,.16+random()*.22,.58+random()*.65);
       matrices.push(new THREE.Matrix4().compose(position,quaternion,scale));
       colors.push(palette[Math.floor(random()*palette.length)]!);
     }
   }
-  if(!matrices.length){geometry.dispose();material.dispose();return null;}
+  if(!matrices.length){for(const g of nature.owned)g.dispose();material.dispose();return null;}
   const mesh=new THREE.InstancedMesh(geometry,material,matrices.length);mesh.name='ShoulderStoneGroups';
   matrices.forEach((matrix,index)=>{mesh.setMatrixAt(index,matrix);mesh.setColorAt(index,colors[index]!);});
   mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
   mesh.castShadow=true;mesh.receiveShadow=true;mesh.raycast=()=>{};mesh.computeBoundingSphere();
-  return {root:mesh,geometries:[geometry],materials:[material]};
+  return {root:mesh,geometries:nature.owned,materials:[material]};
 }

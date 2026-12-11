@@ -142,14 +142,14 @@ try {
   report.movement.stopped={tick:stopped.tick,hero:stoppedHero};report.movement.later=laterHero;
   assertStoppedAtKeyPosition(report.movement,stoppedHero,laterHero);
   await page.evaluate(()=>window.__mobaMovementProbeCleanup());
-  await page.locator('[data-lock]').uncheck();
+  await page.locator('[data-lock]').click();
   assert.equal(await page.evaluate(()=>window.mobaClient.state().camera.locked),false);
   const cameraBefore=await page.evaluate(()=>window.mobaClient.state().camera.position);
   await page.mouse.move(box.x+box.width*.98,box.y+box.height*.5);
   await page.waitForFunction(x=>window.mobaClient.state().camera.position.x>x+.2,cameraBefore.x);
   await canvas.focus();await page.keyboard.press('Space');
   await page.waitForFunction(id=>{const state=window.mobaClient.state();const hero=window.mobaClient.snapshot().heroes.find(h=>h.id===id);return state.camera.locked && Math.abs(state.camera.position.x-hero.position.x)<.01;},hero.id);
-  assert.equal(await page.locator('[data-lock]').isChecked(),true);
+  assert.equal(await page.locator('[data-lock]').getAttribute('aria-checked'),'true');
   assert.equal(await page.locator('[data-skills] button').count(),4);
   // A catalog-mapped source icon must actually decode in the live HUD, not just exist in a model.
   const projectileIcon=page.locator('[data-skills] button').filter({hasText:'Q Rift Lancet'}).locator('img');
@@ -199,12 +199,12 @@ try {
     if(await drawer.count()>0)await drawer.evaluate(node=>{node.open=true;});
   };
   await openMatchSetup();
-  await page.locator('#hero-select').selectOption('morrow');
+  await page.locator('#hero-select [data-choice-value="morrow"]').click();
   assert.equal(await page.evaluate(()=>window.mobaClient.snapshot().heroes.find(h=>h.team===0).definitionId),'veyra');
   await page.locator('#restart').click();
   await page.waitForFunction(()=>window.mobaClient?.state().ready&&window.mobaClient.snapshot().heroes.find(h=>h.team===0)?.definitionId==='morrow');
   assertSmokeEntry(await page.evaluate(()=>window.mobaClient.state()),entry,page.url());
-  assert.equal(await page.locator('#hero-select').inputValue(),'morrow');
+  assert.equal(await page.locator('#hero-select').getAttribute('data-value'),'morrow');
   assert.match(await page.locator('[data-hero]').textContent(),/Morrow/);
   assert.match(await page.locator('[data-skills]').textContent(),/Barkguard/);
   const morrowCanvas=page.locator('#stage canvas'),morrowBox=await morrowCanvas.boundingBox();assert.ok(morrowBox);
@@ -230,9 +230,9 @@ try {
   await page.locator('#restart').click();
   await page.waitForFunction(()=>{const h=window.mobaClient?.snapshot().heroes.find(h=>h.team===0);return window.mobaClient?.state().ready&&h?.definitionId==='morrow'&&h.mana===h.maxMana&&Object.values(h.cooldowns).every(x=>x===0);});
   assertSmokeEntry(await page.evaluate(()=>window.mobaClient.state()),entry,page.url());
-  assert.equal(await page.locator('#hero-select').inputValue(),'morrow');
+  assert.equal(await page.locator('#hero-select').getAttribute('data-value'),'morrow');
   await openMatchSetup();
-  await page.locator('#hero-select').selectOption('veyra');await page.locator('#restart').click();
+  await page.locator('#hero-select [data-choice-value="veyra"]').click();await page.locator('#restart').click();
   await page.waitForFunction(()=>window.mobaClient?.state().ready&&window.mobaClient.snapshot().heroes.find(h=>h.team===0)?.definitionId==='veyra');
   assertSmokeEntry(await page.evaluate(()=>window.mobaClient.state()),entry,page.url());
   await page.waitForFunction(()=>window.mobaClient.snapshot().tick>5);

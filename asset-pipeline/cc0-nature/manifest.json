@@ -1,0 +1,118 @@
+{
+  "schema": "moba-like-cc0-nature/v1",
+  "license": "CC0-1.0",
+  "binary": {
+    "file": "cc0-nature.bin",
+    "bytes": 253200,
+    "sha256": "0f7e4f42079f4de41ce09a68af68d544d60ddbb5b96eea77cb0edd4280006289"
+  },
+  "sources": {
+    "pine_sapling_small": {
+      "meshKey": "pine_tree_cc0",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/pine_sapling_small/pine_sapling_small_1k.gltf",
+      "license": "CC0-1.0",
+      "attribution": "Poly Haven CC0 1.0 Public Domain (pine_sapling_small)"
+    },
+    "shrub_02": {
+      "meshKey": "shrub_02",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/shrub_02/shrub_02_1k.gltf",
+      "license": "CC0-1.0",
+      "attribution": "Poly Haven CC0 1.0 Public Domain (shrub_02)"
+    },
+    "shrub_03": {
+      "meshKey": "shrub_03",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/shrub_03/shrub_03_1k.gltf",
+      "license": "CC0-1.0",
+      "attribution": "Poly Haven CC0 1.0 Public Domain (shrub_03)"
+    },
+    "rock_09": {
+      "meshKey": "rock_09",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/rock_09/rock_09_1k.gltf",
+      "license": "CC0-1.0",
+      "attribution": "Poly Haven CC0 1.0 Public Domain (rock_09)"
+    },
+    "rock_face_01": {
+      "meshKey": "rock_face_01",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/rock_face_01/rock_face_01_1k.gltf",
+      "license": "CC0-1.0",
+      "attribution": "Poly Haven CC0 1.0 Public Domain (rock_face_01)"
+    }
+  },
+  "meshes": {
+    "rock_09": {
+      "verts": 1860,
+      "tris": 4086,
+      "min": [
+        -0.4943,
+        0.0072,
+        -0.4979
+      ],
+      "span": [
+        0.9929,
+        0.9831,
+        0.9967
+      ],
+      "bytes": 43152
+    },
+    "rock_face_01": {
+      "verts": 1902,
+      "tris": 4823,
+      "min": [
+        -0.4997,
+        0.0013,
+        -0.4822
+      ],
+      "span": [
+        0.9987,
+        0.9975,
+        0.9713
+      ],
+      "bytes": 48004
+    },
+    "pine_tree_cc0": {
+      "verts": 6615,
+      "tris": 4075,
+      "min": [
+        -1.7366,
+        0.0431,
+        -1.3326
+      ],
+      "span": [
+        3.195,
+        4.2612,
+        2.5215
+      ],
+      "bytes": 90644
+    },
+    "shrub_02": {
+      "verts": 2072,
+      "tris": 4159,
+      "min": [
+        -0.7393,
+        0.0099,
+        -1.0379
+      ],
+      "span": [
+        1.4954,
+        0.9154,
+        1.809
+      ],
+      "bytes": 45716
+    },
+    "shrub_03": {
+      "verts": 1439,
+      "tris": 1860,
+      "min": [
+        -0.3191,
+        -0.02,
+        -0.2163
+      ],
+      "span": [
+        0.6704,
+        0.6268,
+        0.5604
+      ],
+      "bytes": 25592
+    }
+  }
+}

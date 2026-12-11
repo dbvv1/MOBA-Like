@@ -10,6 +10,7 @@ import {battleManifest,siegeAssetManifest} from './battle-assets.js';
 import {createGroundSurfaces} from './ground-surfaces.js';
 import {createForest} from './forest.js';
 import {createTowerRuins} from './ruin-towers.js';
+import type {NanoBananaEnvironmentPack} from './nano-banana-pbr.js';
 import {createMotionState} from '../../asset-pipeline/presentation/motion-state.js';
 
 function contactShadowTexture(){
@@ -29,10 +30,10 @@ export function battleAssetId(entity:EntitySnapshot){
   return `${entity.kind==='minion'?(entity.minionKind==='siege'?'siege':entity.minionKind==='ranged'?'ranged':'melee'):entity.structureKind}-${team}`;
 }
 /** `forestLane` (scene=forest-lane-v1) swaps the tree rows for the forest belt and dresses towers as ruins. */
-export function createBattlefield(catalog:ContentCatalog,assets:BattleAssets,lighting:LightingStyle='baseline',terrainTextures?:TerrainTextures,quiet?:QuietTextures,forestLane=false){
+export function createBattlefield(catalog:ContentCatalog,assets:BattleAssets,lighting:LightingStyle='baseline',terrainTextures?:TerrainTextures,quiet?:QuietTextures,forestLane=false,nbPack?:NanoBananaEnvironmentPack){
   const root=new THREE.Group();root.name='Battlefield';root.userData['renderRole']='world';
   const owned:Array<{dispose():void}>=[];
-  const towerRuins=forestLane?createTowerRuins(lighting):null;
+  const towerRuins=forestLane?createTowerRuins(lighting,nbPack):null;
   const actors=new Map<number,{root:THREE.Group;from:THREE.Vector3;to:THREE.Vector3;mixer:THREE.AnimationMixer;actions:Map<string,THREE.AnimationAction>;action:string;activeClip:string;attackUntil:number;events:ReturnType<typeof createMotionState>;visualTime:number;kind:EntitySnapshot['kind'];siege:boolean;walkNominalSpeed:number;walkTimeScale:number;wheelTravel:number;wheelStep:number;wheelSamples:Array<{bone:THREE.Object3D;sample:THREE.Interpolant}>;death:{elapsed:number;duration:number}|null;skeletons:Set<THREE.Skeleton>}>();
   function useClip(actor:NonNullable<ReturnType<typeof actors.get>>,name:string){
     if(actor.activeClip===name)return;
@@ -51,10 +52,10 @@ export function createBattlefield(catalog:ContentCatalog,assets:BattleAssets,lig
     const object=model.scene.clone(true);object.position.set(x,0,z);object.scale.setScalar(scale);object.rotation.y=angle;
     object.traverse(node=>{if((node as THREE.Mesh).isMesh){node.castShadow=id!=='lane-ground';node.receiveShadow=true;}});root.add(object);return object;
   }
-  if(terrainTextures){const terrain=createTerrainComposition(terrainTextures,lighting,quiet,forestLane);root.add(terrain.root);owned.push(terrain);}
+  if(terrainTextures){const terrain=createTerrainComposition(terrainTextures,lighting,quiet,forestLane,nbPack);root.add(terrain.root);owned.push(terrain);}
   else for(let x=world.minX+6;x<world.maxX;x+=12)decorate('lane-ground',x,0);
   const groundSurfaces=createGroundSurfaces(lighting,terrainTextures?.forest,quiet,forestLane);root.add(groundSurfaces.root);owned.push(groundSurfaces);
-  if(forestLane){const forest=createForest(lighting,assets,catalog.map.world.maxZ);root.add(forest.root);owned.push(forest);}
+  if(forestLane){const forest=createForest(lighting,assets,catalog.map.world.maxZ,nbPack);root.add(forest.root);owned.push(forest);}
   else{
     // Deterministic art layout only; no simulation random stream consumption.
     for(let group=0;group<26;group++)for(const side of [-1,1]){

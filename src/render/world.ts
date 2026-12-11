@@ -7,6 +7,8 @@ import {loadQuietFamily,inspectMaterialFamily,type QuietTextures,type MaterialFa
 import {createLightingPost} from './lighting-post.js';
 import {createCrystalBloomPost} from './selective-bloom.js';
 import {applyEnvironmentIblToRoot,applyHeroRimLight,createForestEnvironmentIbl} from './aaa-atmosphere.js';
+import {preloadCc0NatureMeshes} from './cc0-nature-meshes.js';
+import {applyNanoBananaSurfacePbr,loadNanoBananaEnvironmentPack,type NanoBananaEnvironmentPack} from './nano-banana-pbr.js';
 import {type SceneDressing} from './scene-dressing.js';
 import {loadTerrainTextures,type OwnedTerrainTextures} from './terrain-textures.js';
 import {addEnvironmentLighting,lightingState,type LightingStyle} from './lighting-style.js';
@@ -66,32 +68,46 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
   try{
   renderer.setPixelRatio(capture?.pixelRatio??Math.min(window.devicePixelRatio,2));
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=lightingState(lighting,false,forestLane).exposure;
-  if(lighting==='forest-light-v1'&&!forestLane)renderer.shadowMap.type=THREE.PCFShadowMap;
+  if(lighting==='forest-light-v1')renderer.shadowMap.type=THREE.PCFShadowMap;
   const scene=new THREE.Scene();scene.userData['renderRole']='cue';
-  if(forestLane){scene.background=new THREE.Color('#294536');scene.fog=new THREE.Fog('#2d4a3b',42,155);}
+  if(forestLane){scene.background=new THREE.Color('#13261f');scene.fog=new THREE.FogExp2('#162b24',0.0092);}
   else{scene.background=new THREE.Color('#304c49');scene.fog=new THREE.Fog('#304c49',75,160);}
   const camera=new THREE.PerspectiveCamera(45,1,.1,200);
   const focus=new THREE.Vector3(0,0,0),lookTarget=new THREE.Vector3(0,0,0);
   const trauma=typeof createCameraTrauma==='function'?createCameraTrauma():null,traumaOffset={x:0,z:0};
   const reducedMotion=()=>typeof window!=='undefined'&&typeof window.matchMedia==='function'&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   addEnvironmentLighting(scene,lighting,forestLane);
-  const envIbl=forestLane?own(createForestEnvironmentIbl(renderer)):undefined;
-  // The reviewed sun follows the focus from the south-east. The forest lane brings it
-  // from the north-west, so projected tree shadows run diagonally across the shoulders
-  // instead of forming a horizontal fence over the lane.
-  const sunOffset=new THREE.Vector3(-20,31,-13);
+  // World-locked SW 52.6-deg twilight sun offset aligned 1:1 with `twilight_forest_env.hdr` (cos_sun >= 0.999)
+  const sunOffset=new THREE.Vector3(-18,28,11.5);
+  const sunLen=Math.hypot(-18,28,11.5);
+  const worldSunDirection:readonly [number,number,number]=[-18/sunLen,28/sunLen,11.5/sunLen];
   const softShadow=lighting!=='stylized-diffuse';
   const sun=lightingState(lighting,false,forestLane).directSun;
   let light:THREE.DirectionalLight;
+  let macroSun:THREE.DirectionalLight|null=null;
   if(!forestLane){light=new THREE.DirectionalLight(sun.color,sun.intensity);light.position.set(10,24,12);light.castShadow=true;light.shadow.mapSize.set(1024,1024);Object.assign(light.shadow.camera,{left:-22,right:22,top:22,bottom:-22,near:1,far:70});light.shadow.bias=-.0004;light.shadow.normalBias=.035;scene.add(light,light.target);}
-  else{light=new THREE.DirectionalLight(sun.color,sun.intensity);light.position.copy(sunOffset);light.castShadow=true;light.shadow.mapSize.set(softShadow?2048:1024,softShadow?2048:1024);Object.assign(light.shadow.camera,{left:-27,right:27,top:22,bottom:-22,near:.5,far:72});light.shadow.camera.updateProjectionMatrix();light.shadow.bias=softShadow?-.0002:-.0004;light.shadow.normalBias=softShadow?.055:.04;scene.add(light,light.target);}
+  else{
+    // 2-cascade sun-locked shadow rig: tactical 2048x2048 near frustum + macro 1024x1024 far arena frustum
+    light=new THREE.DirectionalLight(sun.color,sun.intensity*0.86);light.position.copy(sunOffset);light.castShadow=true;light.shadow.mapSize.set(softShadow?2048:1024,softShadow?2048:1024);Object.assign(light.shadow.camera,{left:-22,right:22,top:18,bottom:-18,near:.5,far:72});light.shadow.camera.updateProjectionMatrix();light.shadow.bias=-.00025;light.shadow.normalBias=.045;scene.add(light,light.target);
+    macroSun=new THREE.DirectionalLight(sun.color,sun.intensity*0.24);macroSun.position.copy(sunOffset).multiplyScalar(1.85);macroSun.castShadow=true;macroSun.shadow.mapSize.set(1024,1024);Object.assign(macroSun.shadow.camera,{left:-62,right:62,top:34,bottom:-34,near:1,far:140});macroSun.shadow.camera.updateProjectionMatrix();macroSun.shadow.bias=-.00045;macroSun.shadow.normalBias=.065;scene.add(macroSun,macroSun.target);
+  }
   const placeSun=forestLane
-    ?()=>{light.position.set(focus.x+sunOffset.x,sunOffset.y,focus.z+sunOffset.z);light.target.position.set(focus.x,0,focus.z);light.target.updateMatrixWorld();}
+    ?()=>{
+        light.position.set(focus.x+sunOffset.x,sunOffset.y,focus.z+sunOffset.z);light.target.position.set(focus.x,0,focus.z);light.target.updateMatrixWorld();
+        if(macroSun){macroSun.position.set(focus.x+sunOffset.x*1.85,sunOffset.y*1.85,focus.z+sunOffset.z*1.85);macroSun.target.position.set(focus.x,0,focus.z);macroSun.target.updateMatrixWorld();}
+      }
     :()=>{light.position.set(focus.x-12,26,focus.z+12);light.target.position.copy(focus);light.target.updateMatrixWorld();};
   if(forestLane)placeSun();
   let combatTextures:CombatTextures|undefined,terrainTextures:OwnedTerrainTextures|undefined,quiet:QuietTextures|undefined,quietBuildings:ReturnType<typeof applyQuietBuildings>|undefined;
+  let nbPack:NanoBananaEnvironmentPack|undefined;
   let assets:BattleAssets|undefined,view:Presentation|undefined,statusTexture:THREE.Texture|undefined;
   const alive=()=>{if(signal?.aborted)throw new DOMException('World loading cancelled.','AbortError');};
+  if(forestLane&&typeof preloadCc0NatureMeshes==='function'&&typeof loadNanoBananaEnvironmentPack==='function'){
+    const [,loadedNb]=await Promise.all([preloadCc0NatureMeshes(signal),loadNanoBananaEnvironmentPack(renderer,signal)]);
+    nbPack=own(loadedNb);alive();
+    if(nbPack?.skyTexture)scene.background=nbPack.skyTexture;
+  }
+  const envIbl=forestLane&&!nbPack?.pmremTexture?own(createForestEnvironmentIbl(renderer)):undefined;
   assets=own(await loadBattleAssets(undefined,lighting));alive();
   combatTextures=own(await loadCombatTextures());alive();
   quiet=await loadQuietFamily(materials,undefined,signal,forestLane);
@@ -102,20 +118,27 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
   statusTexture=own(await new THREE.TextureLoader().loadAsync(new URL('../../asset-pipeline/icons/exported/bright/control.svg',import.meta.url).href));alive();
   statusTexture.colorSpace=THREE.SRGBColorSpace;
   if(forestLane){
-    if(assets.models['hero-teal']?.scene)applyHeroRimLight(assets.models['hero-teal'].scene,0x7ceeff,0.34);
-    if(assets.models['veyra-teal']?.scene)applyHeroRimLight(assets.models['veyra-teal'].scene,0x7ceeff,0.34);
-    if(assets.models['hero-rust']?.scene)applyHeroRimLight(assets.models['hero-rust'].scene,0xff9c6e,0.34);
-    if(assets.models['veyra-rust']?.scene)applyHeroRimLight(assets.models['veyra-rust'].scene,0xff9c6e,0.34);
-    if(envIbl){
+    if(assets.models['hero-teal']?.scene)applyHeroRimLight(assets.models['hero-teal'].scene,0x7ceeff,0.40);
+    if(assets.models['veyra-teal']?.scene)applyHeroRimLight(assets.models['veyra-teal'].scene,0x7ceeff,0.40);
+    if(assets.models['hero-rust']?.scene)applyHeroRimLight(assets.models['hero-rust'].scene,0xff9c6e,0.40);
+    if(assets.models['veyra-rust']?.scene)applyHeroRimLight(assets.models['veyra-rust'].scene,0xff9c6e,0.40);
+    if(nbPack){
+      for(const key of ['tower-teal','tower-rust','barracks-teal','barracks-rust','base-teal','base-rust'] as const){
+        const rootObj=assets.models[key]?.scene;
+        if(rootObj)applyNanoBananaSurfacePbr(rootObj,nbPack.stoneSlabs,{normalScale:0.92,roughness:0.84,aoIntensity:0.75});
+      }
+    }
+    const activeEnvTex=nbPack?.pmremTexture??envIbl?.texture;
+    if(activeEnvTex){
       for(const key of ['hero-teal','veyra-teal','hero-rust','veyra-rust','tower-teal','tower-rust','barracks-teal','barracks-rust','base-teal','base-rust'] as const){
         const rootObj=assets.models[key]?.scene;
-        if(rootObj)applyEnvironmentIblToRoot(rootObj,envIbl.texture,0.32);
+        if(rootObj)applyEnvironmentIblToRoot(rootObj,activeEnvTex,0.42);
       }
     }
   }
   view=own(createPresentation({catalog,assets:{blue:assets.models['hero-teal']!,amber:assets.models['hero-rust']!,byDefinition:{veyra:{blue:assets.models['veyra-teal']!,amber:assets.models['veyra-rust']!,motionOptions:{recoilLayer:'torso-additive',firstDrawRelease:.1}}}},heroesOnly:true}));
   const loadedAssets=assets, presentation=view;
-  const battlefield=own(createBattlefield(catalog,loadedAssets,lighting,terrainTextures,quiet,forestLane));const actors=new THREE.Group();actors.userData['renderRole']='world';actors.add(presentation.root,battlefield.root);
+  const battlefield=own(createBattlefield(catalog,loadedAssets,lighting,terrainTextures,quiet,forestLane,nbPack));const actors=new THREE.Group();actors.userData['renderRole']='world';actors.add(presentation.root,battlefield.root);
   presentation.root.traverse(object=>{if((object as THREE.Mesh).isMesh){object.castShadow=true;object.receiveShadow=true;}});
   scene.add(actors);const controls=own(createControlMarkers(scene,statusTexture!));const reach=own(createTowerReach(scene,catalog));const health=own(createHealthBars(scene,catalog));const effects=own(createEffects(scene,forestLane?6.25:4.3));const impacts=own(createImpacts(scene,combatTextures,forestLane?6.25:4.3));const targeting=own(createTargeting(scene));let targetingSlot:AbilitySlot|null=null;if(!capture)host.replaceChildren(renderer.domElement);renderer.domElement.tabIndex=0;
   const ray=new THREE.Raycaster(),plane=new THREE.Plane(new THREE.Vector3(0,1,0),0),hit=new THREE.Vector3();
@@ -263,9 +286,29 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
         if(!terrainTextures)throw Error('Standards require actual production terrain textures');
         if(materials==='quiet-family-v1'&&!quiet)throw Error('Quiet standards refused material fallback');
         const candidate=createContentStandards(loadedAssets,lighting,terrainTextures,quiet);
-        for(const object of scene.children)if(!(object instanceof THREE.Light)&&object!==light.target){hiddenForStandards.set(object,object.visible);object.visible=false;}
+        for(const object of scene.children)if(!(object instanceof THREE.Light)&&object!==light.target&&object!==macroSun?.target){hiddenForStandards.set(object,object.visible);object.visible=false;}
         standards=candidate;scene.add(candidate.root);frameSubmitted=false;
       }else if(!enabled&&standards){standards.dispose();standards=null;for(const [object,visible] of hiddenForStandards)object.visible=visible;hiddenForStandards.clear();frameSubmitted=false;if(snapshot&&playerId!==null)sync({...snapshot,events:[]},playerId);}
+    },
+    aaaTelemetry(){
+      const forestGroup=battlefield.root.getObjectByName('ForestBelt');
+      const instancedSummary:Array<{name:string;count:number;geometryType:string}>=[];
+      battlefield.root.traverse(obj=>{
+        if(obj instanceof THREE.InstancedMesh){
+          instancedSummary.push({name:obj.name,count:obj.count,geometryType:obj.geometry.type});
+        }
+      });
+      return {
+        hdrIblLoaded:Boolean(nbPack?.pmremTexture),
+        pbrSplatActive:Boolean(nbPack),
+        cc0NatureSource:(forestGroup?.userData['cc0NatureSource'] as string|undefined)??null,
+        shadowMapType:renderer.shadowMap.type===THREE.PCFShadowMap?'PCFShadowMap':'PCFSoftShadowMap',
+        csmCascades:macroSun?2:1,
+        sunDirection:worldSunDirection,
+        drawCalls:renderer.info.render.calls,
+        triangles:renderer.info.render.triangles,
+        instancedSummary,
+      };
     },
     // Explicit opt-in adapter. Ordinary clients never set it. Pre-roll still
     // advances every visual frame; renderer-only warmup never advances actors.

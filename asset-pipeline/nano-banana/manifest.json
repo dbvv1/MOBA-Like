@@ -1,0 +1,415 @@
+{
+  "schema": "moba-like-nano-banana-aaa/v1",
+  "generator": "Gemini 3 Nano Banana + tools/nano_banana_aaa_pipeline.py (a1dbv Wave AAA-1..3)",
+  "license": "Project-Owned First-Party Stylized Art (CC0-compatible internal synthesis)",
+  "targetLook": {
+    "path": "runtime/target-look/arcane_rune_bridge_target_look.webp",
+    "size": [
+      1280,
+      720
+    ],
+    "bytes": 93048,
+    "sha256": "5d5f1db32bfba92381f869ec88c41e0f73f5d33c9ed5ddb003d8a8f411de5b89",
+    "photometricContract": {
+      "p5_black_linear": 0.01352,
+      "p50_mid_linear": 0.06802,
+      "p95_high_linear": 0.27645,
+      "p95_to_p5_ratio": 20.451,
+      "rms_contrast_linear": 0.10272,
+      "crushed_black_ratio": 0.0005,
+      "clipped_white_ratio": 0.0019
+    }
+  },
+  "environment": {
+    "hdri": {
+      "path": "runtime/env/twilight_forest_env.hdr",
+      "format": "Radiance RGBE Adaptive RLE (.hdr)",
+      "size": [
+        512,
+        256
+      ],
+      "bytes": 529457,
+      "sha256": "5eb7bb2dbb2099687d306ac47427a58ca93c3d5de5c88e99c93e2b48cf6c0fb6",
+      "peak_linear_radiance": 9.4001,
+      "recommended_sun_direction": [
+        -0.51367,
+        0.79211,
+        0.32971
+      ],
+      "lower_hemisphere_p10": 0.00875,
+      "world_sun_offset": [
+        -18.0,
+        28.0,
+        11.5
+      ],
+      "cos_sun": 0.999987
+    },
+    "sky": {
+      "path": "runtime/env/twilight_forest_sky.webp",
+      "size": [
+        1024,
+        512
+      ],
+      "bytes": 25882,
+      "sha256": "ba988ca8422d61a62a60c74c032418dd7e1613d3a5bedf7d87987a3d80b444ab"
+    }
+  },
+  "pbrMaterials": {
+    "stone_slabs": {
+      "metrics": {
+        "asset_stem": "stone_slabs_healed",
+        "resolution": [
+          512,
+          512
+        ],
+        "normal_convention": "OpenGL_+Y",
+        "raw_boundary_seam_rmse_u8": 27.4784,
+        "post_boundary_seam_rmse_u8": 0.24,
+        "clamped_dark_texels": 260,
+        "clamped_bright_texels": 0,
+        "toktx_commands": [
+          "toktx --t2 --genmipmap --encode etc1s --clevel 4 --qlevel 255 --assign_oetf srgb stone_slabs_healed_basecolor.ktx2 stone_slabs_healed_basecolor.png",
+          "toktx --t2 --genmipmap --encode uastc --uastc_quality 4 --uastc_rdo_l 0.25 --uastc_rdo_d 65536 --zcmp 22 --assign_oetf linear --assign_primaries none stone_slabs_healed_normal.ktx2 stone_slabs_healed_normal.png",
+          "toktx --t2 --genmipmap --encode uastc --uastc_quality 4 --uastc_rdo_l 0.50 --uastc_rdo_d 65536 --zcmp 22 --assign_oetf linear --assign_primaries none stone_slabs_healed_orm.ktx2 stone_slabs_healed_orm.png"
+        ]
+      },
+      "webp_vp8l_verified": true,
+      "webp_bad_unit_normal_ratio": 0.0,
+      "files": {
+        "basecolor": {
+          "path": "runtime/pbr/stone_slabs_basecolor.webp",
+          "bytes": 39270,
+          "sha256": "143599ed2d294cf61a03c3fb9336053110d4099eab17bfc634aa8c109c4ebc1f"
+        },
+        "normal": {
+          "path": "runtime/pbr/stone_slabs_normal.webp",
+          "bytes": 392586,
+          "sha256": "a5e51fc80338ccea7acc10fbee92eb84e9c0e9a9a76d618fe94b424f3850742c",
+          "chunk": "VP8L"
+        },
+        "orm": {
+          "path": "runtime/pbr/stone_slabs_orm.webp",
+          "bytes": 260240,
+          "sha256": "3393cfc6b651f14673460ee21b11312f840743f9163c884b3b18eab195524ba8",
+          "chunk": "VP8L"
+        }
+      },
+      "watermarkHealedBeforeSeam": true,
+      "p99Luma": 170.42,
+      "cornerMaxLuma": 188.61
+    },
+    "emerald_moss": {
+      "metrics": {
+        "asset_stem": "emerald_moss_healed",
+        "resolution": [
+          512,
+          512
+        ],
+        "normal_convention": "OpenGL_+Y",
+        "raw_boundary_seam_rmse_u8": 12.2126,
+        "post_boundary_seam_rmse_u8": 0.2001,
+        "clamped_dark_texels": 11329,
+        "clamped_bright_texels": 0,
+        "toktx_commands": [
+          "toktx --t2 --genmipmap --encode etc1s --clevel 4 --qlevel 255 --assign_oetf srgb emerald_moss_healed_basecolor.ktx2 emerald_moss_healed_basecolor.png",
+          "toktx --t2 --genmipmap --encode uastc --uastc_quality 4 --uastc_rdo_l 0.25 --uastc_rdo_d 65536 --zcmp 22 --assign_oetf linear --assign_primaries none emerald_moss_healed_normal.ktx2 emerald_moss_healed_normal.png",
+          "toktx --t2 --genmipmap --encode uastc --uastc_quality 4 --uastc_rdo_l 0.50 --uastc_rdo_d 65536 --zcmp 22 --assign_oetf linear --assign_primaries none emerald_moss_healed_orm.ktx2 emerald_moss_healed_orm.png"
+        ]
+      },
+      "webp_vp8l_verified": true,
+      "webp_bad_unit_normal_ratio": 0.0,
+      "files": {
+        "basecolor": {
+          "path": "runtime/pbr/emerald_moss_basecolor.webp",
+          "bytes": 30182,
+          "sha256": "6ffc1443675e0371c1e4b4f9e04cbae07cf0f10da184bf77e9e18899372ed867"
+        },
+        "normal": {
+          "path": "runtime/pbr/emerald_moss_normal.webp",
+          "bytes": 185764,
+          "sha256": "f0b8425c8ed86e8044ce4aa5266374cbce4d9eb0236cb9f6cb809339767c9e72",
+          "chunk": "VP8L"
+        },
+        "orm": {
+          "path": "runtime/pbr/emerald_moss_orm.webp",
+          "bytes": 155446,
+          "sha256": "3f3f8597988600a2d0efd6663b365a4659db308772d83c035e4c1710b16c8be0",
+          "chunk": "VP8L"
+        }
+      },
+      "watermarkHealedBeforeSeam": true,
+      "p99Luma": 71.07,
+      "cornerMaxLuma": 86.45
+    },
+    "cracked_basalt": {
+      "metrics": {
+        "asset_stem": "cracked_basalt_healed",
+        "resolution": [
+          512,
+          512
+        ],
+        "normal_convention": "OpenGL_+Y",
+        "raw_boundary_seam_rmse_u8": 21.3231,
+        "post_boundary_seam_rmse_u8": 0.2119,
+        "clamped_dark_texels": 11637,
+        "clamped_bright_texels": 0,
+        "toktx_commands": [
+          "toktx --t2 --genmipmap --encode etc1s --clevel 4 --qlevel 255 --assign_oetf srgb cracked_basalt_healed_basecolor.ktx2 cracked_basalt_healed_basecolor.png",
+          "toktx --t2 --genmipmap --encode uastc --uastc_quality 4 --uastc_rdo_l 0.25 --uastc_rdo_d 65536 --zcmp 22 --assign_oetf linear --assign_primaries none cracked_basalt_healed_normal.ktx2 cracked_basalt_healed_normal.png",
+          "toktx --t2 --genmipmap --encode uastc --uastc_quality 4 --uastc_rdo_l 0.50 --uastc_rdo_d 65536 --zcmp 22 --assign_oetf linear --assign_primaries none cracked_basalt_healed_orm.ktx2 cracked_basalt_healed_orm.png"
+        ]
+      },
+      "webp_vp8l_verified": true,
+      "webp_bad_unit_normal_ratio": 0.0,
+      "files": {
+        "basecolor": {
+          "path": "runtime/pbr/cracked_basalt_basecolor.webp",
+          "bytes": 25104,
+          "sha256": "2f066012b7b44ebdba8fba9d563a7e267ca1595805ffc1879ac23f7f810ee6b0"
+        },
+        "normal": {
+          "path": "runtime/pbr/cracked_basalt_normal.webp",
+          "bytes": 224120,
+          "sha256": "6d70995b7e6ebf7c9f1cfe095c34423039ca4cee5162993078aeefedae1c9959",
+          "chunk": "VP8L"
+        },
+        "orm": {
+          "path": "runtime/pbr/cracked_basalt_orm.webp",
+          "bytes": 173566,
+          "sha256": "8ce35ce9767749e8a4e802abb01637f07598bd3acf39177b13a13508bfd2a5cc",
+          "chunk": "VP8L"
+        }
+      },
+      "watermarkHealedBeforeSeam": true,
+      "p99Luma": 104.51,
+      "cornerMaxLuma": 111.72
+    },
+    "arcane_water": {
+      "metrics": {
+        "asset_stem": "arcane_water_healed",
+        "resolution": [
+          512,
+          512
+        ],
+        "normal_convention": "OpenGL_+Y",
+        "raw_boundary_seam_rmse_u8": 47.3209,
+        "post_boundary_seam_rmse_u8": 0.4239,
+        "clamped_dark_texels": 1720,
+        "clamped_bright_texels": 0,
+        "toktx_commands": [
+          "toktx --t2 --genmipmap --encode etc1s --clevel 4 --qlevel 255 --assign_oetf srgb arcane_water_healed_basecolor.ktx2 arcane_water_healed_basecolor.png",
+          "toktx --t2 --genmipmap --encode uastc --uastc_quality 4 --uastc_rdo_l 0.25 --uastc_rdo_d 65536 --zcmp 22 --assign_oetf linear --assign_primaries none arcane_water_healed_normal.ktx2 arcane_water_healed_normal.png",
+          "toktx --t2 --genmipmap --encode uastc --uastc_quality 4 --uastc_rdo_l 0.50 --uastc_rdo_d 65536 --zcmp 22 --assign_oetf linear --assign_primaries none arcane_water_healed_orm.ktx2 arcane_water_healed_orm.png"
+        ]
+      },
+      "webp_vp8l_verified": true,
+      "webp_bad_unit_normal_ratio": 0.0,
+      "files": {
+        "basecolor": {
+          "path": "runtime/pbr/arcane_water_basecolor.webp",
+          "bytes": 33710,
+          "sha256": "9ba6bfafe573efe790b5e6fd4fb786e376ca9a97e28d4fc3885c5cdb1d1b22e5"
+        },
+        "normal": {
+          "path": "runtime/pbr/arcane_water_normal.webp",
+          "bytes": 225680,
+          "sha256": "387ecc243b311f3e9afff67087bfaf68533fc91f6861c329fcdb75a828dabecf",
+          "chunk": "VP8L"
+        },
+        "orm": {
+          "path": "runtime/pbr/arcane_water_orm.webp",
+          "bytes": 202536,
+          "sha256": "179aff3a75c4ec398d1bf4fc64c5de829534ef9629f1cca8ad7ef18c86f76d1a",
+          "chunk": "VP8L"
+        }
+      },
+      "watermarkHealedBeforeSeam": true,
+      "p99Luma": 158.16,
+      "cornerMaxLuma": 192.88
+    }
+  },
+  "portraits": {
+    "veyra": {
+      "path": "runtime/portraits/veyra.webp",
+      "size": [
+        128,
+        128
+      ],
+      "bytes": 6236,
+      "sha256": "0f516a2f6c7b5963548b5d0257b442e323b0be593e53d0f5293bac44757aa14a"
+    },
+    "morrow": {
+      "path": "runtime/portraits/morrow.webp",
+      "size": [
+        128,
+        128
+      ],
+      "bytes": 6390,
+      "sha256": "25f219546e73a6768bd9e5666dd75827de86a7427a878d67597c19060a58074f"
+    },
+    "solen": {
+      "path": "runtime/portraits/solen.webp",
+      "size": [
+        128,
+        128
+      ],
+      "bytes": 6770,
+      "sha256": "7978abaaaf9f0ddef48a66d405ce179e1d92de3474a6b9c1afd8222c14325509"
+    },
+    "kael": {
+      "path": "runtime/portraits/kael.webp",
+      "size": [
+        128,
+        128
+      ],
+      "bytes": 6274,
+      "sha256": "d608f34858f0fc3b0893f172c71c9373902acffd8853cb54cdec27b1f4af9b42"
+    }
+  },
+  "abilityIcons": {
+    "veyra_q": {
+      "path": "runtime/icons/veyra_q.webp",
+      "size": [
+        64,
+        64
+      ],
+      "bytes": 2478,
+      "sha256": "7f4be83bdea5d425d23149cbc44ad254092907b737021f086bf9114bac9f4a24"
+    },
+    "veyra_w": {
+      "path": "runtime/icons/veyra_w.webp",
+      "size": [
+        64,
+        64
+      ],
+      "bytes": 1952,
+      "sha256": "fa2442fd5eb45927611836fb121bf838e701a6a369d368917bbb8f106f719c7f"
+    },
+    "veyra_e": {
+      "path": "runtime/icons/veyra_e.webp",
+      "size": [
+        64,
+        64
+      ],
+      "bytes": 2292,
+      "sha256": "3804845642acea49032bb5c70069083e1ff20b4db1c34bac242d7675d1b63700"
+    },
+    "veyra_r": {
+      "path": "runtime/icons/veyra_r.webp",
+      "size": [
+        64,
+        64
+      ],
+      "bytes": 2142,
+      "sha256": "745e38570ddcd1409befb01f6e70c1d5c1cebe619ed16c937fe16d13caa5e14a"
+    },
+    "morrow_q": {
+      "path": "runtime/icons/morrow_q.webp",
+      "size": [
+        64,
+        64
+      ],
+      "bytes": 2366,
+      "sha256": "4b02391183817c645e6bb08ae4a4b83822dcf7fbe843c6d5985685ec8edda26e"
+    },
+    "morrow_w": {
+      "path": "runtime/icons/morrow_w.webp",
+      "size": [
+        64,
+        64
+      ],
+      "bytes": 2484,
+      "sha256": "52432e1ea5a6c54fdf078870d2f4d143bff8b687d9011a572cd838c533cb36bc"
+    },
+    "morrow_e": {
+      "path": "runtime/icons/morrow_e.webp",
+      "size": [
+        64,
+        64
+      ],
+      "bytes": 2422,
+      "sha256": "8ba101dff6ddb6b533ea41428657758c18e0b7d0a444b0ebf19fd1252700a53f"
+    },
+    "morrow_r": {
+      "path": "runtime/icons/morrow_r.webp",
+      "size": [
+        64,
+        64
+      ],
+      "bytes": 2486,
+      "sha256": "868a307d94fe213182dde7e26f93951c64257b8540855630d57050fc3e848a0f"
+    },
+    "solen_q": {
+      "path": "runtime/icons/solen_q.webp",
+      "size": [
+        64,
+        64
+      ],
+      "bytes": 2082,
+      "sha256": "44a9b147606714b33fabdeb243a20bfb4ced7787d2ae1c51402307d88191661a"
+    },
+    "solen_w": {
+      "path": "runtime/icons/solen_w.webp",
+      "size": [
+        64,
+        64
+      ],
+      "bytes": 2298,
+      "sha256": "f7d9bf61365cd131f4e8f11473848e3ca143804fa374b43fd7c550c81a7110dd"
+    },
+    "solen_e": {
+      "path": "runtime/icons/solen_e.webp",
+      "size": [
+        64,
+        64
+      ],
+      "bytes": 2596,
+      "sha256": "977bea8826a4ff22248aff0c15e737ebbd377bb70f56a829f1dd10fdf04ec67c"
+    },
+    "solen_r": {
+      "path": "runtime/icons/solen_r.webp",
+      "size": [
+        64,
+        64
+      ],
+      "bytes": 2188,
+      "sha256": "fb67ea7fb4b32125f328eebd38d55e25c1e21549126da91eacaa77fce64b0762"
+    },
+    "kael_q": {
+      "path": "runtime/icons/kael_q.webp",
+      "size": [
+        64,
+        64
+      ],
+      "bytes": 2164,
+      "sha256": "1deae5d266f9656892b21d61e7cea80c5c3977385ed955c5fe5d410b2a0e9684"
+    },
+    "kael_w": {
+      "path": "runtime/icons/kael_w.webp",
+      "size": [
+        64,
+        64
+      ],
+      "bytes": 2116,
+      "sha256": "45d55d5f81df0af241f9349c72e0da06d1be3efb0d86b2a422af1dc0d3c3dd3d"
+    },
+    "kael_e": {
+      "path": "runtime/icons/kael_e.webp",
+      "size": [
+        64,
+        64
+      ],
+      "bytes": 2560,
+      "sha256": "0b7ab218e33eb0f705fa92a528984227e84a8b2afe7874f48c10281dcc0dbfe8"
+    },
+    "kael_r": {
+      "path": "runtime/icons/kael_r.webp",
+      "size": [
+        64,
+        64
+      ],
+      "bytes": 2426,
+      "sha256": "5f143a40d669efc8fad25c34c6cd4a274efac401bb479157a69f657ff248d62b"
+    }
+  }
+}

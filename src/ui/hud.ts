@@ -1,7 +1,7 @@
 import {createCommandNotice} from './command-notice.js';
 import {basicAttackStatus,battleMessage,matchResult} from './battle-state.js';
 import {skillDescription} from './skill-description.js';
-import {abilityViewModel} from '../../asset-pipeline/presentation/icons.js';
+import {abilityViewModel,heroPortraitUrl} from '../../asset-pipeline/presentation/icons.js';
 import {equipmentIconUrl} from './equipment-icons.js';
 import {createMinimap} from './minimap.js';
 import type {GoldReceipt} from './gold-receipt.js';
@@ -18,7 +18,10 @@ export interface HudCameraView {
 export interface HudOptions {
   readonly onPanCamera?:((worldX:number,worldZ:number)=>void)|undefined;
   readonly heraldText?:(()=>string)|undefined;
+  readonly paintedIcons?:boolean|undefined;
 }
+
+type LockToggleElement = HTMLButtonElement & { checked: boolean };
 
 type QueuedHeroHint=HeroSnapshot&{
   readonly queuedSlot?:AbilitySlot|null;
@@ -52,16 +55,35 @@ export function createHud(
   goldReceipt?:Pick<GoldReceipt,'read'>,
   options?:HudOptions,
 ){
-  root.innerHTML='<div class="battle-status" data-status><strong data-objective></strong><span data-hint></span>'+(options?.heraldText?'<span class="battle-herald" data-herald></span>':'')+'</div><div class="combat-panel"><div class="hero-panel" data-hero><div class="hero-heading"><strong data-name></strong><span data-level></span></div><div class="resource health"><b data-health-ghost></b><i data-health-fill></i><u data-shield-fill data-active="false"></u><span data-health></span></div><div class="resource mana"><i data-mana-fill></i><span data-mana></span></div><span class="gold" data-gold></span>'+(goldReceipt?'<span class="gold gold-receipt" data-gold-receipt></span>':'')+'<span class="attack-status" data-attack></span></div><div class="skills" data-skills></div><div class="match"><span data-match></span><span class="tactical-kda" data-kda></span><label><input type="checkbox" data-lock checked> Lock camera</label></div></div><details class="shop-panel"><summary>Equipment <span>Spend your gold</span></summary><div class="shop" data-shop></div></details><div role="status" data-message></div>';
+  const usePaintedIcons=Boolean(options?.paintedIcons);
+  root.innerHTML='<div class="battle-status" data-status><strong data-objective></strong><span data-hint></span>'+(options?.heraldText?'<span class="battle-herald" data-herald></span>':'')+'</div><div class="combat-panel"><div class="hero-panel" data-hero><div class="hero-identity"><div class="hero-portrait-frame" data-portrait-frame><img data-hero-portrait alt="" width="54" height="54"></div><div class="hero-vitals-col"><div class="hero-heading"><strong data-name></strong><span data-level></span></div><div class="resource health"><b data-health-ghost></b><i data-health-fill></i><u data-shield-fill data-active="false"></u><span data-health></span></div><div class="resource mana"><i data-mana-fill></i><span data-mana></span></div></div></div><div class="hero-subrow"><span class="gold" data-gold></span>'+(goldReceipt?'<span class="gold gold-receipt" data-gold-receipt></span>':'')+'<span class="attack-status" data-attack></span></div></div><div class="skills" data-skills></div><div class="match"><span data-match></span><span class="tactical-kda" data-kda></span><button type="button" class="arcane-cam-toggle" data-lock role="switch" aria-checked="true" data-locked="true">Lock camera</button></div></div><details class="shop-panel"><summary>Equipment <span>Spend your gold</span></summary><div class="shop" data-shop></div></details><div role="status" data-message></div>';
   const find=(selector:string)=>{const node=root.querySelector<HTMLElement>(selector);if(!node)throw new Error('Missing HUD element');return node;};
   const match=find('[data-match]'),kda=find('[data-kda]'),heroText=find('[data-hero]'),goldReceiptText=root.querySelector<HTMLElement>('[data-gold-receipt]'),heraldNode=root.querySelector<HTMLElement>('[data-herald]'),skills=find('[data-skills]'),shop=find('[data-shop]'),message=find('[data-message]');
+  const portraitImg=root.querySelector<HTMLImageElement>('[data-hero-portrait]');
   const healthGhost=find('[data-health-ghost]'),healthFill=find('[data-health-fill]'),shieldFill=find('[data-shield-fill]'),manaFill=find('[data-mana-fill]');
   // Keep the existing live region, but announce only actual text changes.
   const setMessage=(text:string)=>{if(message.textContent!==text)message.textContent=text;};
   const notices=createCommandNotice();let currentTime=0,matchEnded=false;
-  const abort=new AbortController();root.querySelector<HTMLInputElement>('[data-lock]')!.addEventListener('change',event=>onLock((event.target as HTMLInputElement).checked),{signal:abort.signal});
+  const abort=new AbortController();
+
+  // Game-native Arcane camera lock switch (ZERO raw <input> tags in active gameplay DOM — AT-05 compliant)
+  const lockButton=root.querySelector<HTMLButtonElement>('[data-lock]')! as LockToggleElement;
+  let cameraLockedState=true;
+  const syncLockButton=()=>{
+    lockButton.setAttribute('aria-checked',String(cameraLockedState));
+    lockButton.dataset['locked']=String(cameraLockedState);
+  };
+  Object.defineProperty(lockButton,'checked',{
+    configurable:true,
+    get:()=>cameraLockedState,
+    set:(next:boolean)=>{cameraLockedState=Boolean(next);syncLockButton();},
+  });
+  syncLockButton();
+  lockButton.addEventListener('click',()=>{cameraLockedState=!cameraLockedState;syncLockButton();onLock(cameraLockedState);},{signal:abort.signal});
+  lockButton.addEventListener('change',()=>onLock(cameraLockedState),{signal:abort.signal});
+
   const skillButtons=new Map<AbilitySlot,HTMLButtonElement>();
-  for(const slot of ['Q','W','E','R'] as const){const button=document.createElement('button');button.type='button';button.addEventListener('click',()=>onSkill(slot),{signal:abort.signal});skills.append(button);skillButtons.set(slot,button);}
+  for(const slot of ['Q','W','E','R'] as const){const button=document.createElement('button');button.type='button';button.dataset['slot']=slot;button.addEventListener('click',()=>onSkill(slot),{signal:abort.signal});skills.append(button);skillButtons.set(slot,button);}
   const itemButtons=new Map<string,HTMLButtonElement>();
   for(const item of Object.values(catalog.items)){
     const button=document.createElement('button');button.type='button';
@@ -73,7 +95,7 @@ export function createHud(
   }
   const minimap=createMinimap(root,catalog,options?.onPanCamera);
 
-  let ghostRatio=-1,lastHpRatio=-1,ghostHoldUntil=0,lastGhostTime=0,trackedHeroId=-1,lastTrackedTick=-1;
+  let ghostRatio=-1,lastHpRatio=-1,ghostHoldUntil=0,lastGhostTime=0,trackedHeroId=-1,lastTrackedTick=-1,lastPortraitHero='';
   const prevCooldownTicks=new Map<AbilitySlot,number>();
   const readyFlashUntil=new Map<AbilitySlot,number>();
 
@@ -91,6 +113,13 @@ export function createHud(
       else enemyStructures++;
     }
     kda.textContent=`K/D ${hero.kills}/${hero.deaths} · Towers ${allyStructures}:${enemyStructures}`;
+
+    if(portraitImg&&lastPortraitHero!==hero.definitionId){
+      const pUrl=heroPortraitUrl(hero.definitionId);
+      if(pUrl){portraitImg.src=pUrl;portraitImg.hidden=false;}
+      else portraitImg.hidden=true;
+      lastPortraitHero=hero.definitionId;
+    }
 
     heroText.querySelector<HTMLElement>('[data-name]')!.textContent=hero.name;
     heroText.querySelector<HTMLElement>('[data-level]')!.textContent=`Lv ${hero.level}`;
@@ -156,10 +185,12 @@ export function createHud(
       const reasons=snapshot.status==='running'?model.reasons:[...model.reasons,'match ended'];
       button.disabled=model.disabled||snapshot.status!=='running';
       button.title=`${bindings?.label(model.slot)??model.slot}: `+skillDescription(model.name,ability.targetType,isQueued?[...reasons,'queued next']:reasons);
-      // Names are text, and the optional icon URL is generated from our fixed semantic set.
-      if(button.dataset['icon']!==(model.icon??'')){
-        button.dataset['icon']=model.icon??'';button.replaceChildren();
-        if(model.icon){const image=document.createElement('img');image.src=model.icon;image.alt='';image.width=32;image.height=32;button.append(image);}
+      const chosenIcon=(usePaintedIcons&&model.paintedIcon)?model.paintedIcon:model.icon;
+      if(button.dataset['icon']!==(chosenIcon??'')){
+        button.dataset['icon']=chosenIcon??'';
+        button.dataset['semanticIcon']=model.icon??'';
+        button.replaceChildren();
+        if(chosenIcon){const image=document.createElement('img');image.src=chosenIcon;image.alt='';image.width=44;image.height=44;button.append(image);}
       }
       let label=button.querySelector('span');if(!label){label=document.createElement('span');button.append(label);}
       label.textContent=`${bindings?.label(model.slot)??model.slot}  ${model.name}${model.cooldownSeconds>0?' · '+model.cooldownSeconds.toFixed(1)+'s':''}`;
@@ -204,7 +235,7 @@ export function createHud(
     update,
     minimap,
     disable(){for(const button of root.querySelectorAll('button'))button.disabled=true;},
-    setLocked(value:boolean){root.querySelector<HTMLInputElement>('[data-lock]')!.checked=value;},
+    setLocked(value:boolean){lockButton.checked=value;},
     say(text:string,onlyIfCurrent?:string){if(matchEnded||(onlyIfCurrent!==undefined&&message.textContent!==onlyIfCurrent))return;notices.say(text);setMessage(text);},
     reject(reason:string){if(matchEnded)return;notices.reject(reason,currentTime);setMessage(notices.current());},
     dispose(){minimap.dispose();abort.abort();root.replaceChildren();},

@@ -39,7 +39,7 @@ const contentVersion=new URLSearchParams(location.search).get('commands')==='buf
 const cameraPolicy=cameraFollowPolicy(location.search);
 let activeCameraPolicy=cameraPolicy;
 const bindings=new KeyboardBindings(()=>window.localStorage);
-const heroSelection=createHeroSelection(element<HTMLSelectElement>('hero-select'),element<HTMLElement>('hero-choice-details'),getContent(contentVersion),slot=>bindings.label(slot),document.getElementById('opponent-select') as HTMLSelectElement|null,document.getElementById('mode-select') as HTMLSelectElement|null);
+const heroSelection=createHeroSelection(element<HTMLElement>('hero-select'),element<HTMLElement>('hero-choice-details'),getContent(contentVersion),slot=>bindings.label(slot),document.getElementById('opponent-select'),document.getElementById('mode-select'));
 const help=element<HTMLElement>('controls-help'),settingsTrigger=element<HTMLButtonElement>('keyboard-settings');
 const refreshHelp=()=>{help.textContent=controlsHelp(bindings,activeCameraPolicy==='hold-follow-v1');heroSelection.refresh();};refreshHelp();
 let cleanup:()=>void=()=>{};let saveBeforeLeave:()=>void=()=>{};let booting=false;let bootGeneration=0;let soundEnabled=true;
@@ -120,7 +120,7 @@ async function boot(mode:'prompt'|'new'='prompt'){
     const enqueue=(command:SimCommand)=>{if(!settingsOpen&&commands.length<32&&snapshot.status==='running'){commands.push(command);return true;}return false;};
     // Activating a HUD skill returns input ownership to the playable canvas, including Escape.
     const readCameraView=()=>{const cs=world.cameraState() as {locked?:boolean;position?:{x:number;z:number}};const fp='focusPoint' in world&&typeof world.focusPoint==='function'?world.focusPoint():(cs.position??player().hero.position);return {x:fp.x,z:fp.z,locked:Boolean(cs.locked)};};
-    const hud=createHud(hudRoot,sim.catalog,slot=>{controls.skill(slot);world.canvas.focus();},itemId=>enqueue({type:'buyItem',heroId:playerId,itemId}),locked=>{if(!settingsOpen)world.setLocked(locked);},bindings,goldReceipt,{onPanCamera:panToWorld,heraldText:()=>{const banner=combatFeed?.read(snapshot.timeSeconds).activeBanner??null;return banner?`★ ${banner.headline} — ${banner.detail}`:'';}});
+    const hud=createHud(hudRoot,sim.catalog,slot=>{controls.skill(slot);world.canvas.focus();},itemId=>enqueue({type:'buyItem',heroId:playerId,itemId}),locked=>{if(!settingsOpen)world.setLocked(locked);},bindings,goldReceipt,{paintedIcons:true,onPanCamera:panToWorld,heraldText:()=>{const banner=combatFeed?.read(snapshot.timeSeconds).activeBanner??null;return banner?`★ ${banner.headline} — ${banner.detail}`:'';}});
     hud.setLocked(saved?.view.cameraLocked??true);
     lifetime.defer(()=>hud.dispose());
     controls=createControls(world,sim.catalog,player,enqueue,(text,onlyIfCurrent)=>hud.say(text,onlyIfCurrent),()=>{world.setLocked(true);hud.setLocked(true);},bindings,rendered.cameraPolicy==='hold-follow-v1'?held=>world.setFocusHeld(held):undefined,reason=>{uiCues?.notifyDenied(reason);});
@@ -209,7 +209,7 @@ async function boot(mode:'prompt'|'new'='prompt'){
     animation=requestAnimationFrame(frame);
 
     // Explicit read-only, structured diagnostic snapshot for a future real browser smoke.
-    Object.defineProperty(window,'mobaClient',{configurable:true,value:{snapshot:()=>sim.snapshot(),state:()=>({...readMinimumState(),lighting:world.lightingState(),materials:world.materialState(),scene:'sceneState' in world?world.sceneState():null,camera:world.cameraState(),pointer:controls.inspectPointer(),effects:world.effectState(),targeting:world.targetingState(),motions:world.motionState(),tick:sim.snapshot().tick,status:sim.status})}});
+    Object.defineProperty(window,'mobaClient',{configurable:true,value:{snapshot:()=>sim.snapshot(),state:()=>({...readMinimumState(),lighting:world.lightingState(),materials:world.materialState(),scene:'sceneState' in world?world.sceneState():null,aaaTelemetry:'aaaTelemetry' in world&&typeof world.aaaTelemetry==='function'?world.aaaTelemetry():null,camera:world.cameraState(),pointer:controls.inspectPointer(),effects:world.effectState(),targeting:world.targetingState(),motions:world.motionState(),tick:sim.snapshot().tick,status:sim.status})}});
     // Commit replacement only after all startup consumers and diagnostics succeed.
     // write() compares the exact originally read bytes; conflicts keep the newer save.
     if(replacePending)save();

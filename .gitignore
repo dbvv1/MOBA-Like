@@ -10,3 +10,6 @@ test-results/
 /web-dist/
 
 /smoke-artifacts/
+__pycache__/
+*.pyc
+

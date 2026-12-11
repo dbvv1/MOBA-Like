@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {surfaceMaterial,type LightingStyle} from './lighting-style.js';
 import {CRYSTAL_BLOOM_LAYER} from './selective-bloom.js';
+import {ensureUv1Attribute,type NanoBananaEnvironmentPack} from './nano-banana-pbr.js';
 
 const STONE={base:'#7e7867',shaft:'#958f7a',shaftLight:'#a59d85',coping:'#b6ab91',recess:'#6c695b',moss:'#61705a'} as const;
 const RADIANS=Math.PI*2/3;
@@ -136,31 +137,50 @@ export type TowerRuins={attach(root:THREE.Object3D,team:0|1):THREE.Group;dispose
 /** Shared geometry and stone material across all four towers. The crystal and a
  * painted cornice band carry the team colour (the stone dressing covers the original
  * coloured roof); only the crystals join the bloom layer. */
-export function createTowerRuins(lighting:LightingStyle):TowerRuins{
+export function createTowerRuins(lighting:LightingStyle,nbPack?:NanoBananaEnvironmentPack):TowerRuins{
   const stoneGeometry=ruinGeometry(),crystalGeometryValue=crystalGeometry();
+  ensureUv1Attribute(stoneGeometry);ensureUv1Attribute(crystalGeometryValue);
   const stoneMaterial=surfaceMaterial(lighting,{color:0xffffff,vertexColors:true});
-  if(stoneMaterial instanceof THREE.MeshStandardMaterial){stoneMaterial.roughness=1;stoneMaterial.metalness=0;stoneMaterial.flatShading=true;}
+  if(stoneMaterial instanceof THREE.MeshStandardMaterial){
+    stoneMaterial.roughness=.84;stoneMaterial.metalness=.06;stoneMaterial.flatShading=false;
+    if(nbPack){
+      stoneMaterial.map=nbPack.crackedBasalt.baseColor;
+      stoneMaterial.normalMap=nbPack.crackedBasalt.normal;
+      stoneMaterial.normalScale.set(1.15,1.15);
+      stoneMaterial.roughnessMap=nbPack.crackedBasalt.orm;
+      stoneMaterial.aoMap=nbPack.crackedBasalt.orm;
+      stoneMaterial.aoMapIntensity=.85;
+    }
+  }
   const crystals=[0,1].map(team=>{
-    const tint=team===0?{surface:'#176c63',glow:'#39e0c2'}:{surface:'#6e2f1f',glow:'#ff7647'};
+    const tint=team===0?{surface:'#176c63',glow:'#3de5ff'}:{surface:'#6e2f1f',glow:'#ff7c44'};
     const material=surfaceMaterial(lighting,{color:tint.surface});
-    material.emissive.set(tint.glow);material.emissiveIntensity=.95;
-    if(material instanceof THREE.MeshStandardMaterial){material.roughness=.3;material.metalness=.04;material.flatShading=true;}
+    material.emissive.set(tint.glow);material.emissiveIntensity=1.45;
+    if(material instanceof THREE.MeshStandardMaterial){material.roughness=.22;material.metalness=.12;material.flatShading=true;}
     return material;
   });
   // Matte, saturated band on the widest cornice: reads at the top-down camera without glowing.
-  const bandGeometry=new THREE.CylinderGeometry(2.09,2.09,.24,8,1,true);bandGeometry.rotateY(Math.PI/8);
+  const bandGeometry=new THREE.CylinderGeometry(2.09,2.09,.24,8,1,true);bandGeometry.rotateY(Math.PI/8);ensureUv1Attribute(bandGeometry);
   const bands=['#1f9384','#c2482c'].map(color=>{
     const material=surfaceMaterial(lighting,{color});material.side=THREE.DoubleSide;
-    if(material instanceof THREE.MeshStandardMaterial){material.roughness=.85;material.metalness=0;}
+    if(material instanceof THREE.MeshStandardMaterial){
+      material.roughness=.78;material.metalness=.08;
+      if(nbPack){
+        material.normalMap=nbPack.stoneSlabs.normal;
+        material.normalScale.set(.75,.75);
+        material.roughnessMap=nbPack.stoneSlabs.orm;
+        material.aoMap=nbPack.stoneSlabs.orm;
+      }
+    }
     return material;
   });
   // Orbiting Arcane Rune Halo encircling the floating tower energy crystal
-  const haloGeometry=new THREE.TorusGeometry(1.12,.042,6,24);
+  const haloGeometry=new THREE.TorusGeometry(1.12,.045,8,32);ensureUv1Attribute(haloGeometry);
   const halos=[0,1].map(team=>{
-    const tint=team===0?{color:'#67f2ff',glow:'#3de5ff'}:{color:'#ffb070',glow:'#ff7c44'};
+    const tint=team===0?{color:'#7bf6ff',glow:'#42ecff'}:{color:'#ffb878',glow:'#ff8248'};
     const material=surfaceMaterial(lighting,{color:tint.color});
-    material.emissive.set(tint.glow);material.emissiveIntensity=.85;
-    if(material instanceof THREE.MeshStandardMaterial){material.roughness=.25;material.metalness=.35;}
+    material.emissive.set(tint.glow);material.emissiveIntensity=1.35;
+    if(material instanceof THREE.MeshStandardMaterial){material.roughness=.2;material.metalness=.42;}
     return material;
   });
   let disposed=false;
