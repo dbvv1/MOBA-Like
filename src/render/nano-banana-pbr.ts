@@ -234,17 +234,18 @@ export function bindNanoBananaTerrainSplat(
   pack: NanoBananaEnvironmentPack,
   kind: 'road' | 'forest',
 ): void {
-  const primary = kind === 'road' ? pack.stoneSlabs : pack.emeraldMoss;
-  material.map = primary.baseColor;
-  material.normalMap = primary.normal;
+  // Bind stoneSlabs to built-in map/normalMap/roughnessMap slots so we use 0 duplicate samplers
+  // (total fragment samplers = 3 built-in + 7 splat + 2 CSM shadow maps = 12 <= 16 WebGL2 limit!)
+  material.map = pack.stoneSlabs.baseColor;
+  material.normalMap = pack.stoneSlabs.normal;
   material.normalScale.set(1.18, 1.18);
-  material.roughnessMap = primary.orm;
-  material.aoMap = primary.orm;
+  material.roughnessMap = pack.stoneSlabs.orm;
+  material.aoMap = null;
   material.aoMapIntensity = 0.82;
   material.roughness = 1.0;
   material.metalness = 0.05;
 
-  const tag = `nb-splat-v2-${kind}`;
+  const tag = `nb-splat-v3-${kind}`;
   if (material.userData['nbSplatTag'] === tag) return;
   material.userData['nbSplatTag'] = tag;
 
@@ -254,9 +255,6 @@ export function bindNanoBananaTerrainSplat(
 
   material.onBeforeCompile = (shader, renderer) => {
     prevCompile?.call(material, shader, renderer);
-    shader.uniforms['uNbStoneBase'] = { value: pack.stoneSlabs.baseColor };
-    shader.uniforms['uNbStoneNorm'] = { value: pack.stoneSlabs.normal };
-    shader.uniforms['uNbStoneOrm'] = { value: pack.stoneSlabs.orm };
     shader.uniforms['uNbMossBase'] = { value: pack.emeraldMoss.baseColor };
     shader.uniforms['uNbMossNorm'] = { value: pack.emeraldMoss.normal };
     shader.uniforms['uNbMossOrm'] = { value: pack.emeraldMoss.orm };
@@ -264,7 +262,6 @@ export function bindNanoBananaTerrainSplat(
     shader.uniforms['uNbBasaltNorm'] = { value: pack.crackedBasalt.normal };
     shader.uniforms['uNbBasaltOrm'] = { value: pack.crackedBasalt.orm };
     shader.uniforms['uNbWaterBase'] = { value: pack.arcaneWater.baseColor };
-    shader.uniforms['uNbWaterOrm'] = { value: pack.arcaneWater.orm };
 
     shader.vertexShader = shader.vertexShader.replace(
       '#include <common>',
@@ -279,9 +276,6 @@ export function bindNanoBananaTerrainSplat(
       '#include <common>',
       `#include <common>
 varying vec3 vNbWorldPos;
-uniform sampler2D uNbStoneBase;
-uniform sampler2D uNbStoneNorm;
-uniform sampler2D uNbStoneOrm;
 uniform sampler2D uNbMossBase;
 uniform sampler2D uNbMossNorm;
 uniform sampler2D uNbMossOrm;
@@ -289,10 +283,11 @@ uniform sampler2D uNbBasaltBase;
 uniform sampler2D uNbBasaltNorm;
 uniform sampler2D uNbBasaltOrm;
 uniform sampler2D uNbWaterBase;
-uniform sampler2D uNbWaterOrm;
+uniform float uNbAoIntensity;
 ${GLSL_ROAD_SDF}
 `,
     );
+    shader.uniforms['uNbAoIntensity'] = { value: 0.82 };
 
     // Replace diffuse, roughness, AO, normal micro-perturbation, and carved arcane rune emissive
     shader.fragmentShader = shader.fragmentShader.replace(
@@ -303,7 +298,7 @@ ${GLSL_ROAD_SDF}
       float nbMacro = nbNoise(nbP * 0.055 + vec2(4.2, 9.1));
       float nbDetail = nbNoise(nbP * 0.23 + vec2(13.7, 2.8));
 
-      // Dual-scale rotated anti-tiling UVs
+      // Dual-scale rotated anti-tiling UVs (stone_slabs reuses built-in map/normalMap/roughnessMap!)
       vec2 uvStoneA = nbP / 7.2;
       vec2 uvStoneB = nbRotUv(nbP + vec2(17.3, 9.4), 1.0 / 16.5, 0.54);
       vec2 uvMossA = nbP / 8.0;
@@ -312,15 +307,15 @@ ${GLSL_ROAD_SDF}
       vec2 uvWater = nbRotUv(nbP, 1.0 / 6.2, -0.35);
 
       float antiTile = smoothstep(0.32, 0.68, nbMacro);
-      vec3 stoneCol = mix(texture2D(uNbStoneBase, uvStoneA).rgb, texture2D(uNbStoneBase, uvStoneB).rgb, antiTile * 0.48);
+      vec3 stoneCol = mix(texture2D(map, uvStoneA).rgb, texture2D(map, uvStoneB).rgb, antiTile * 0.48);
       vec3 mossCol = mix(texture2D(uNbMossBase, uvMossA).rgb, texture2D(uNbMossBase, uvMossB).rgb, antiTile * 0.52);
       vec3 basaltCol = texture2D(uNbBasaltBase, uvBasalt).rgb;
       vec3 waterCol = texture2D(uNbWaterBase, uvWater).rgb;
 
-      vec3 stoneOrm = mix(texture2D(uNbStoneOrm, uvStoneA).rgb, texture2D(uNbStoneOrm, uvStoneB).rgb, antiTile * 0.48);
+      vec3 stoneOrm = mix(texture2D(roughnessMap, uvStoneA).rgb, texture2D(roughnessMap, uvStoneB).rgb, antiTile * 0.48);
       vec3 mossOrm = mix(texture2D(uNbMossOrm, uvMossA).rgb, texture2D(uNbMossOrm, uvMossB).rgb, antiTile * 0.52);
       vec3 basaltOrm = texture2D(uNbBasaltOrm, uvBasalt).rgb;
-      vec3 waterOrm = texture2D(uNbWaterOrm, uvWater).rgb;
+      vec3 waterOrm = vec3(0.95, 0.18, 0.08);
 
       // Splat weights: carved warm limestone bridge center -> basalt curb & tower clearings -> mossy shoulders & deep forest
       float wRoad = smoothstep(-0.55 + (nbDetail - 0.5) * 0.42, 0.38, nbDist);
@@ -358,7 +353,7 @@ ${GLSL_ROAD_SDF}
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <aomap_fragment>',
       `
-      float ambientOcclusion = (nbBlendedOrm.r - 1.0) * aoMapIntensity + 1.0;
+      float ambientOcclusion = (nbBlendedOrm.r - 1.0) * uNbAoIntensity + 1.0;
       reflectedLight.indirectDiffuse *= ambientOcclusion;
       `,
     );
@@ -367,7 +362,7 @@ ${GLSL_ROAD_SDF}
       '#include <normal_fragment_maps>',
       `
       #ifdef USE_NORMALMAP_TANGENTSPACE
-      vec3 nbNStone = texture2D(uNbStoneNorm, uvStoneA).xyz * 2.0 - 1.0;
+      vec3 nbNStone = texture2D(normalMap, uvStoneA).xyz * 2.0 - 1.0;
       vec3 nbNMoss = texture2D(uNbMossNorm, uvMossA).xyz * 2.0 - 1.0;
       vec3 nbNBasalt = texture2D(uNbBasaltNorm, uvBasalt).xyz * 2.0 - 1.0;
       vec3 nbTangentN = normalize(nbNStone * wStone + nbNMoss * wMoss + nbNBasalt * wBasalt);

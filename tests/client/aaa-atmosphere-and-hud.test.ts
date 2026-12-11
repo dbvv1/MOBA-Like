@@ -228,7 +228,7 @@ describe('AAA Rebuild Phase 1 — Stylized Arcane Target Look, Nano Banana VP8L 
     };
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff });
     bindNanoBananaTerrainSplat(mat, dummyPack, 'road');
-    expect(mat.customProgramCacheKey()).toContain('nb-splat-v2-road');
+    expect(mat.customProgramCacheKey()).toContain('nb-splat-v3-road');
     const shader = {
       uniforms: {} as Record<string, unknown>,
       vertexShader: '#include <common>\n#include <worldpos_vertex>\n',
@@ -236,7 +236,7 @@ describe('AAA Rebuild Phase 1 — Stylized Arcane Target Look, Nano Banana VP8L 
         '#include <common>\n#include <map_fragment>\n#include <roughnessmap_fragment>\n#include <aomap_fragment>\n#include <normal_fragment_maps>\n#include <emissivemap_fragment>\n',
     };
     mat.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
-    expect(shader.fragmentShader).toContain('uNbStoneBase');
+    expect(shader.fragmentShader).toContain('uNbMossBase');
     expect(shader.fragmentShader).toContain('nbBlendedOrm');
     mat.dispose();
 
