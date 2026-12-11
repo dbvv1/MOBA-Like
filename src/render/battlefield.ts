@@ -54,7 +54,9 @@ export function createBattlefield(catalog:ContentCatalog,assets:BattleAssets,lig
   }
   if(terrainTextures){const terrain=createTerrainComposition(terrainTextures,lighting,quiet,forestLane,nbPack);root.add(terrain.root);owned.push(terrain);}
   else for(let x=world.minX+6;x<world.maxX;x+=12)decorate('lane-ground',x,0);
-  const groundSurfaces=createGroundSurfaces(lighting,terrainTextures?.forest,quiet,forestLane);root.add(groundSurfaces.root);owned.push(groundSurfaces);
+  if(!(forestLane&&nbPack)){
+    const groundSurfaces=createGroundSurfaces(lighting,terrainTextures?.forest,quiet,forestLane);root.add(groundSurfaces.root);owned.push(groundSurfaces);
+  }
   if(forestLane){const forest=createForest(lighting,assets,catalog.map.world.maxZ,nbPack);root.add(forest.root);owned.push(forest);}
   else{
     // Deterministic art layout only; no simulation random stream consumption.
@@ -69,7 +71,7 @@ export function createBattlefield(catalog:ContentCatalog,assets:BattleAssets,lig
   // Shared soft contact disc for every structure. It is a transparent ground
   // decal, not a shadow-map receiver, so it stays soft at tower scale.
   const contactTexture=forestLane?contactShadowTexture():null,contactGeometry=new THREE.PlaneGeometry(1,1);
-  const contactMaterial=new THREE.MeshBasicMaterial({map:contactTexture,color:'#000000',transparent:true,opacity:.5,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,toneMapped:false});
+  const contactMaterial=new THREE.MeshBasicMaterial({map:contactTexture,color:'#091817',transparent:true,opacity:nbPack?.26:.5,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,toneMapped:false});
   if(contactTexture)owned.push(contactTexture);owned.push(contactGeometry,contactMaterial);
   function contactShadow(id:string){
     const radius=battleManifest.assets.find(asset=>asset.id===id)?.footprintRadius??2.2;

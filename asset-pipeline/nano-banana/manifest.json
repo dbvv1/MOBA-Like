@@ -106,9 +106,9 @@
           512
         ],
         "normal_convention": "OpenGL_+Y",
-        "raw_boundary_seam_rmse_u8": 12.2126,
-        "post_boundary_seam_rmse_u8": 0.2001,
-        "clamped_dark_texels": 11329,
+        "raw_boundary_seam_rmse_u8": 22.8712,
+        "post_boundary_seam_rmse_u8": 0.3608,
+        "clamped_dark_texels": 0,
         "clamped_bright_texels": 0,
         "toktx_commands": [
           "toktx --t2 --genmipmap --encode etc1s --clevel 4 --qlevel 255 --assign_oetf srgb emerald_moss_healed_basecolor.ktx2 emerald_moss_healed_basecolor.png",
@@ -121,25 +121,25 @@
       "files": {
         "basecolor": {
           "path": "runtime/pbr/emerald_moss_basecolor.webp",
-          "bytes": 30182,
-          "sha256": "6ffc1443675e0371c1e4b4f9e04cbae07cf0f10da184bf77e9e18899372ed867"
+          "bytes": 53298,
+          "sha256": "ce9bc282f2bd168b922b2d65db2f664db2e2aca3c707e94c6b7fc6a3ec5828f8"
         },
         "normal": {
           "path": "runtime/pbr/emerald_moss_normal.webp",
-          "bytes": 185764,
-          "sha256": "f0b8425c8ed86e8044ce4aa5266374cbce4d9eb0236cb9f6cb809339767c9e72",
+          "bytes": 273760,
+          "sha256": "486a0ee2990643be41c3d8c9b38b67580a2ffd50f9b4f9c4e750005567bb8698",
           "chunk": "VP8L"
         },
         "orm": {
           "path": "runtime/pbr/emerald_moss_orm.webp",
-          "bytes": 155446,
-          "sha256": "3f3f8597988600a2d0efd6663b365a4659db308772d83c035e4c1710b16c8be0",
+          "bytes": 118070,
+          "sha256": "83145548a70079d58f1fb82a08d67127bad8a725d180463f7038a88bc019390f",
           "chunk": "VP8L"
         }
       },
       "watermarkHealedBeforeSeam": true,
-      "p99Luma": 71.07,
-      "cornerMaxLuma": 86.45
+      "p99Luma": 169.24,
+      "cornerMaxLuma": 182.1
     },
     "cracked_basalt": {
       "metrics": {
@@ -149,9 +149,9 @@
           512
         ],
         "normal_convention": "OpenGL_+Y",
-        "raw_boundary_seam_rmse_u8": 21.3231,
-        "post_boundary_seam_rmse_u8": 0.2119,
-        "clamped_dark_texels": 11637,
+        "raw_boundary_seam_rmse_u8": 29.5256,
+        "post_boundary_seam_rmse_u8": 0.3069,
+        "clamped_dark_texels": 0,
         "clamped_bright_texels": 0,
         "toktx_commands": [
           "toktx --t2 --genmipmap --encode etc1s --clevel 4 --qlevel 255 --assign_oetf srgb cracked_basalt_healed_basecolor.ktx2 cracked_basalt_healed_basecolor.png",
@@ -164,25 +164,25 @@
       "files": {
         "basecolor": {
           "path": "runtime/pbr/cracked_basalt_basecolor.webp",
-          "bytes": 25104,
-          "sha256": "2f066012b7b44ebdba8fba9d563a7e267ca1595805ffc1879ac23f7f810ee6b0"
+          "bytes": 41264,
+          "sha256": "4d8f900bcaa6d53bdc1ca915a14d538ffd9b9984987156830228b567bd24f6ad"
         },
         "normal": {
           "path": "runtime/pbr/cracked_basalt_normal.webp",
-          "bytes": 224120,
-          "sha256": "6d70995b7e6ebf7c9f1cfe095c34423039ca4cee5162993078aeefedae1c9959",
+          "bytes": 252662,
+          "sha256": "dded920003daeb352114ef8271073345daa8178fb2aeea3c2671aa3f5429a1c9",
           "chunk": "VP8L"
         },
         "orm": {
           "path": "runtime/pbr/cracked_basalt_orm.webp",
-          "bytes": 173566,
-          "sha256": "8ce35ce9767749e8a4e802abb01637f07598bd3acf39177b13a13508bfd2a5cc",
+          "bytes": 109188,
+          "sha256": "f60ae432ae11d8e1acb0f703dec572019003a9d6f6b79784a2ecae86747a3206",
           "chunk": "VP8L"
         }
       },
       "watermarkHealedBeforeSeam": true,
-      "p99Luma": 104.51,
-      "cornerMaxLuma": 111.72
+      "p99Luma": 162.08,
+      "cornerMaxLuma": 179.93
     },
     "arcane_water": {
       "metrics": {
@@ -226,6 +226,49 @@
       "watermarkHealedBeforeSeam": true,
       "p99Luma": 158.16,
       "cornerMaxLuma": 192.88
+    },
+    "pine_canopy": {
+      "metrics": {
+        "asset_stem": "pine_canopy_healed",
+        "resolution": [
+          512,
+          512
+        ],
+        "normal_convention": "OpenGL_+Y",
+        "raw_boundary_seam_rmse_u8": 24.6142,
+        "post_boundary_seam_rmse_u8": 0.3399,
+        "clamped_dark_texels": 0,
+        "clamped_bright_texels": 0,
+        "toktx_commands": [
+          "toktx --t2 --genmipmap --encode etc1s --clevel 4 --qlevel 255 --assign_oetf srgb pine_canopy_healed_basecolor.ktx2 pine_canopy_healed_basecolor.png",
+          "toktx --t2 --genmipmap --encode uastc --uastc_quality 4 --uastc_rdo_l 0.25 --uastc_rdo_d 65536 --zcmp 22 --assign_oetf linear --assign_primaries none pine_canopy_healed_normal.ktx2 pine_canopy_healed_normal.png",
+          "toktx --t2 --genmipmap --encode uastc --uastc_quality 4 --uastc_rdo_l 0.50 --uastc_rdo_d 65536 --zcmp 22 --assign_oetf linear --assign_primaries none pine_canopy_healed_orm.ktx2 pine_canopy_healed_orm.png"
+        ]
+      },
+      "webp_vp8l_verified": true,
+      "webp_bad_unit_normal_ratio": 0.0,
+      "files": {
+        "basecolor": {
+          "path": "runtime/pbr/pine_canopy_basecolor.webp",
+          "bytes": 62162,
+          "sha256": "3ab5dba9246afef3d2ca6c6727ac11bc356ad25609a855b3411c25ff2491c065"
+        },
+        "normal": {
+          "path": "runtime/pbr/pine_canopy_normal.webp",
+          "bytes": 351228,
+          "sha256": "50707556acbd5868cb3504bcf69c0b73644d780ab8b498b5da10ddb7225b61fd",
+          "chunk": "VP8L"
+        },
+        "orm": {
+          "path": "runtime/pbr/pine_canopy_orm.webp",
+          "bytes": 143600,
+          "sha256": "9f2f703a09854dc9eb9ef2c4298b5ea14791693afd96dfea44e5906618b16363",
+          "chunk": "VP8L"
+        }
+      },
+      "watermarkHealedBeforeSeam": true,
+      "p99Luma": 180.72,
+      "cornerMaxLuma": 188.42
     }
   },
   "portraits": {

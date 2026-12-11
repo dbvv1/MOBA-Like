@@ -155,17 +155,21 @@ function addShoulderStones(lighting:LightingStyle,nbPack?:NanoBananaEnvironmentP
   const geometry=nature.set.rockA;
   const material=surfaceMaterial(lighting,{color:0xffffff,vertexColors:true});
   if(material instanceof THREE.MeshStandardMaterial){
-    material.roughness=0.88;material.metalness=0.04;material.flatShading=false;
+    material.roughness=0.82;material.metalness=0.05;material.flatShading=false;
     if(nbPack){
-      material.map=nbPack.crackedBasalt.baseColor;
-      material.normalMap=nbPack.crackedBasalt.normal;
-      material.normalScale.set(1.05,1.05);
-      material.roughnessMap=nbPack.crackedBasalt.orm;
-      material.aoMap=nbPack.crackedBasalt.orm;
-      material.aoMapIntensity=0.8;
+      material.map=nbPack.stoneSlabs.baseColor;
+      material.normalMap=nbPack.stoneSlabs.normal;
+      material.normalScale.set(1.15,1.15);
+      material.roughnessMap=nbPack.stoneSlabs.orm;
+      material.aoMap=nbPack.stoneSlabs.orm;
+      material.aoMapIntensity=0.62;
+      if(nbPack.pmremTexture){
+        material.envMap=nbPack.pmremTexture;
+        material.envMapIntensity=0.65;
+      }
     }
   }
-  const palette=['#b6ad94','#a59c84','#c1b79c','#948c76'].map(value=>new THREE.Color(value));
+  const palette=['#d4cbb6','#c6bdab','#e3dac4','#bab2a0'].map(value=>new THREE.Color(value));
   const matrices:THREE.Matrix4[]=[],colors:THREE.Color[]=[];
   const position=new THREE.Vector3(),scale=new THREE.Vector3(),quaternion=new THREE.Quaternion(),euler=new THREE.Euler();
   for(const group of groups){

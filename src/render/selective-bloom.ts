@@ -51,15 +51,17 @@ export function createCrystalBloomPost(renderer:THREE.WebGLRenderer,scene:THREE.
       void main(){vec3 base=texture2D(tBase,vUv).rgb;vec3 glow=texture2D(tBloom,vUv).rgb;gl_FragColor=vec4(base+glow*strength,1.0);}`
   });
   composer.addPass(combine);composer.addPass(new OutputPass());
-  let disposed=false;
+  let disposed=false,lastCalls=0,lastTriangles=0;
   return {
     resize(width:number,height:number,pixelRatio:number){composer.setPixelRatio(pixelRatio);composer.setSize(width,height);baseTarget.setSize(Math.max(1,Math.floor(width*pixelRatio)),Math.max(1,Math.floor(height*pixelRatio)));bloom.setSize(Math.max(1,Math.floor(width*pixelRatio*.5)),Math.max(1,Math.floor(height*pixelRatio*.5)));},
     render(){
       const previousTarget=renderer.getRenderTarget(),autoClear=renderer.autoClear;
       renderer.setRenderTarget(baseTarget);renderer.autoClear=true;renderer.clear();renderer.render(scene,camera);
+      lastCalls=renderer.info.render.calls;lastTriangles=renderer.info.render.triangles;
       bloom.render();combine.uniforms['tBase']!.value=baseTarget.texture;combine.uniforms['tBloom']!.value=bloom.texture();
       renderer.setRenderTarget(null);renderer.autoClear=autoClear;composer.render();renderer.setRenderTarget(previousTarget);
     },
+    stats(){return {calls:lastCalls,triangles:lastTriangles};},
     dispose(){if(disposed)return;disposed=true;bloom.dispose();baseTarget.dispose();for(const pass of composer.passes)pass.dispose();composer.dispose();}
   };
 }

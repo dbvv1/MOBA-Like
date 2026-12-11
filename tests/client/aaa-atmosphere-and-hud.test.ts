@@ -220,12 +220,14 @@ describe('AAA Rebuild Phase 1 — Stylized Arcane Target Look, Nano Banana VP8L 
       emeraldMoss: dummyTriplet,
       crackedBasalt: dummyTriplet,
       arcaneWater: dummyTriplet,
+      pineCanopy: dummyTriplet,
       pmremTexture: null,
       skyTexture: null,
       sunDirection: ARCANE_WORLD_SUN_DIRECTION,
       sunOffset: [-18, 28, 11.5],
       dispose: () => {},
     };
+    expect(Object.keys(manifest.pbrMaterials)).toContain('pine_canopy');
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff });
     bindNanoBananaTerrainSplat(mat, dummyPack, 'road');
     expect(mat.customProgramCacheKey()).toContain('nb-splat-v3-road');
@@ -248,7 +250,11 @@ describe('AAA Rebuild Phase 1 — Stylized Arcane Target Look, Nano Banana VP8L 
     const host = new THREE.Group();
     const attached = ruins.attach(host, 0);
     const halo = attached.getObjectByName('tower-arcane-halo') as THREE.Mesh | undefined;
+    const veins = attached.getObjectByName('tower-rune-veins') as THREE.Mesh | undefined;
+    const crystalGlow = attached.getObjectByName('tower-crystal-light') as THREE.PointLight | undefined;
     expect(halo).toBeDefined();
+    expect(veins).toBeDefined();
+    expect(crystalGlow?.isPointLight).toBe(true);
     expect(halo!.position.y).toBeCloseTo(6.72, 2);
     ruins.dispose();
   });

@@ -4,7 +4,7 @@ import { roadCrossSection } from './terrain-composition.js';
 import { surfaceMaterial, type LightingStyle } from './lighting-style.js';
 import type { BattleAssets } from './battle-assets.js';
 import { acquireCc0NatureMeshes } from './cc0-nature-meshes.js';
-import { ensureUv1Attribute, type NanoBananaEnvironmentPack } from './nano-banana-pbr.js';
+import type { NanoBananaEnvironmentPack } from './nano-banana-pbr.js';
 import layout from '../../asset-pipeline/terrain-composition/source/layout.json';
 
 interface TreePlacement {
@@ -46,7 +46,7 @@ interface AccentPlacement {
  */
 export function createForest(
   lighting: LightingStyle,
-  assets: BattleAssets,
+  _assets: BattleAssets,
   walkableHalfDepth: number,
   nbPack?: NanoBananaEnvironmentPack,
 ) {
@@ -166,13 +166,20 @@ export function createForest(
       mat.metalness = 0.02;
       mat.flatShading = false;
       if (nbPack) {
-        mat.map = nbPack.emeraldMoss.baseColor;
-        mat.normalMap = nbPack.emeraldMoss.normal;
-        mat.normalScale.set(0.75, 0.75);
-        mat.roughnessMap = nbPack.emeraldMoss.orm;
-        mat.aoMap = nbPack.emeraldMoss.orm;
-        mat.aoMapIntensity = 0.65;
+        const canopyTriplet = nbPack.pineCanopy ?? nbPack.emeraldMoss;
+        mat.map = canopyTriplet.baseColor;
+        mat.normalMap = canopyTriplet.normal;
+        mat.normalScale.set(0.92, 0.92);
+        mat.roughnessMap = canopyTriplet.orm;
+        mat.aoMap = canopyTriplet.orm;
+        mat.aoMapIntensity = 0.45;
+        if (nbPack.pmremTexture) {
+          mat.envMap = nbPack.pmremTexture;
+          mat.envMapIntensity = 0.72;
+        }
       }
+      mat.emissive.set('#0e211a');
+      mat.emissiveIntensity = 0.24;
     }
     owned.push(mat);
     return mat;
@@ -181,25 +188,31 @@ export function createForest(
   const makeBoulderMaterial = () => {
     const mat = surfaceMaterial(lighting, { color: 0xffffff, vertexColors: true });
     if (mat instanceof THREE.MeshStandardMaterial) {
-      mat.roughness = 0.88;
-      mat.metalness = 0.04;
+      mat.roughness = 0.84;
+      mat.metalness = 0.05;
       mat.flatShading = false;
       if (nbPack) {
         mat.map = nbPack.crackedBasalt.baseColor;
         mat.normalMap = nbPack.crackedBasalt.normal;
-        mat.normalScale.set(1.05, 1.05);
+        mat.normalScale.set(1.15, 1.15);
         mat.roughnessMap = nbPack.crackedBasalt.orm;
         mat.aoMap = nbPack.crackedBasalt.orm;
-        mat.aoMapIntensity = 0.82;
+        mat.aoMapIntensity = 0.58;
+        if (nbPack.pmremTexture) {
+          mat.envMap = nbPack.pmremTexture;
+          mat.envMapIntensity = 0.68;
+        }
       }
+      mat.emissive.set('#111c1a');
+      mat.emissiveIntensity = 0.18;
     }
     owned.push(mat);
     return mat;
   };
 
-  const pineMaterial = makeBotanicalMaterial(0xd7edd4, 0.86);
-  const shrubMatA = makeBotanicalMaterial(0xcfe8ca, 0.88);
-  const shrubMatB = makeBotanicalMaterial(0xdcebd0, 0.86);
+  const pineMaterial = makeBotanicalMaterial(0xeef8ea, 0.82);
+  const shrubMatA = makeBotanicalMaterial(0xeaf6e5, 0.84);
+  const shrubMatB = makeBotanicalMaterial(0xf2faec, 0.82);
   const boulderMat = makeBoulderMaterial();
 
   const matrix = new THREE.Matrix4();
@@ -232,20 +245,16 @@ export function createForest(
   };
 
   const shrubPalette: [THREE.Color, THREE.Color] = [
-    new THREE.Color('#2d583a'),
-    new THREE.Color('#6ca15f'),
+    new THREE.Color('#7ca978'),
+    new THREE.Color('#cde6bc'),
   ];
   const pinePalette: [THREE.Color, THREE.Color] = [
-    new THREE.Color('#274e35'),
-    new THREE.Color('#6a9b5e'),
+    new THREE.Color('#75a273'),
+    new THREE.Color('#c8e2b6'),
   ];
   const rockPalette: [THREE.Color, THREE.Color] = [
-    new THREE.Color('#6f7572'),
-    new THREE.Color('#b6b09a'),
-  ];
-  const accentPalette: [THREE.Color, THREE.Color] = [
-    new THREE.Color('#cbd8c6'),
-    new THREE.Color('#ffffff'),
+    new THREE.Color('#9ea6a2'),
+    new THREE.Color('#e2dac6'),
   ];
 
   const nearTrees = trees.filter((t) => Math.abs(t.z) <= 24);
@@ -394,27 +403,27 @@ export function createForest(
     }
   }
 
-  const accent = firstMesh(assets.models['tree']);
-  if (accent && accents.length && !/icosahedron|sphere|box|cone|cylinder/i.test(accent.geometry.type)) {
-    ensureUv1Attribute(accent.geometry);
-    const mesh = new THREE.InstancedMesh(accent.geometry, accent.material, accents.length);
+  if (accents.length > 0) {
+    const elderPines = new THREE.InstancedMesh(nature.set.pineTree, pineMaterial, accents.length);
     accents.forEach((value, index) => {
       const baseY = groundHeightAt(value.x, value.z);
+      const h = 6.2 + value.scale * 1.6;
+      const w = h * 0.34;
       transform(
-        mesh,
+        elderPines,
         index,
         value.x,
         baseY,
         value.z,
-        value.scale,
-        value.scale,
-        value.scale,
+        w,
+        h,
+        w,
         value.rotation,
-        value.shade,
-        accentPalette,
+        0.35 + value.shade * 0.65,
+        pinePalette,
       );
     });
-    addInstanced('Forest-accent-trees', mesh, accents.length);
+    addInstanced('Forest-elder-pines-cc0', elderPines, accents.length, false);
   }
 
   let disposed = false;
@@ -427,15 +436,4 @@ export function createForest(
       root.clear();
     },
   };
-}
-
-function firstMesh(model: { scene: THREE.Object3D } | undefined) {
-  let found: { geometry: THREE.BufferGeometry; material: THREE.Material } | undefined;
-  model?.scene.traverse((node) => {
-    const mesh = node as THREE.Mesh;
-    if (!found && mesh.isMesh && !Array.isArray(mesh.material)) {
-      found = { geometry: mesh.geometry, material: mesh.material };
-    }
-  });
-  return found;
 }

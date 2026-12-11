@@ -48,10 +48,11 @@ export function createLightingPost(renderer:THREE.WebGLRenderer,scene:THREE.Scen
     fragmentShader:`uniform sampler2D tDiffuse; varying vec2 vUv;
       void main(){vec4 source=texture2D(tDiffuse,vUv);vec3 c=source.rgb;
         float l=dot(c,vec3(.2126,.7152,.0722));
-        vec3 balance=mix(vec3(.82,1.02,1.05),vec3(1.04,1.01,.94),smoothstep(.04,.65,l));
-        gl_FragColor=vec4(max(c*balance,vec3(0.0)),source.a);}`
+        vec3 balance=mix(vec3(.93,1.02,1.06),vec3(1.04,1.01,.94),smoothstep(.04,.65,l));
+        vec3 twilightLift=vec3(0.0025,0.0048,0.0052)*(1.0-smoothstep(0.0,0.08,l));
+        gl_FragColor=vec4(max(c*balance+twilightLift,vec3(0.0)),source.a);}`
   });
-  const bloom=withBloom?createSelectiveBloom(renderer,scene,camera,.4):null;
+  const bloom=withBloom?createSelectiveBloom(renderer,scene,camera,.46):null;
   const bloomCombine=new ShaderPass({
     uniforms:{tDiffuse:{value:null},tBloom:{value:null},strength:{value:1}},
     vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
@@ -61,6 +62,13 @@ export function createLightingPost(renderer:THREE.WebGLRenderer,scene:THREE.Scen
   const output=new OutputPass();
   const passes=withBloom?[beauty,ao,grade,bloomCombine,output]:[beauty,ao,grade,output];
   for(const pass of passes)composer.addPass(pass);
+  let lastWorldCalls=0,lastWorldTriangles=0,lastCueCalls=0,lastCueTriangles=0;
+  const origBeautyRender=beauty.render.bind(beauty);
+  beauty.render=(...args)=>{
+    origBeautyRender(...args);
+    lastWorldCalls=renderer.info.render.calls;
+    lastWorldTriangles=renderer.info.render.triangles;
+  };
   let disposed=false;
   function renderLayers(){
     const objects:Array<{object:THREE.Object3D;visible:boolean;world:boolean}>=[];
@@ -84,6 +92,8 @@ export function createLightingPost(renderer:THREE.WebGLRenderer,scene:THREE.Scen
       // the world AO nor the world color grade is multiplied into their pixels.
       for(const row of objects)row.object.visible=row.visible&&!row.world;
       renderer.render(scene,camera);
+      lastCueCalls=renderer.info.render.calls;
+      lastCueTriangles=renderer.info.render.triangles;
     }finally{
       for(const [material,colorWrite] of writes)material.colorWrite=colorWrite;
       for(const row of objects)row.object.visible=row.visible;
@@ -98,6 +108,7 @@ export function createLightingPost(renderer:THREE.WebGLRenderer,scene:THREE.Scen
       if(bloom){bloom.render();bloomCombine.uniforms['tBloom']!.value=bloom.texture();}
       renderLayers();
     },
+    stats(){return {calls:lastWorldCalls+lastCueCalls,triangles:lastWorldTriangles+lastCueTriangles};},
     dispose(){if(disposed)return;disposed=true;ao.ssaoMaterial.dispose();ao.noiseTexture.dispose();bloom?.dispose();for(const pass of [beauty,ao,grade,bloomCombine,output])pass.dispose();composer.dispose();}
   };
 }

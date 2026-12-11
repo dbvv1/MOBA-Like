@@ -13,6 +13,7 @@ export interface NanoBananaEnvironmentPack {
   readonly emeraldMoss: PbrTriplet;
   readonly crackedBasalt: PbrTriplet;
   readonly arcaneWater: PbrTriplet;
+  readonly pineCanopy?: PbrTriplet;
   readonly pmremTexture: THREE.Texture | null;
   readonly skyTexture: THREE.Texture | null;
   readonly sunDirection: readonly [number, number, number];
@@ -70,6 +71,11 @@ const PBR_TEXTURE_URLS = {
     normal: new URL('../../asset-pipeline/nano-banana/runtime/pbr/arcane_water_normal.webp', import.meta.url).href,
     orm: new URL('../../asset-pipeline/nano-banana/runtime/pbr/arcane_water_orm.webp', import.meta.url).href,
   },
+  pine_canopy: {
+    baseColor: new URL('../../asset-pipeline/nano-banana/runtime/pbr/pine_canopy_basecolor.webp', import.meta.url).href,
+    normal: new URL('../../asset-pipeline/nano-banana/runtime/pbr/pine_canopy_normal.webp', import.meta.url).href,
+    orm: new URL('../../asset-pipeline/nano-banana/runtime/pbr/pine_canopy_orm.webp', import.meta.url).href,
+  },
 } as const;
 
 export async function loadNanoBananaEnvironmentPack(
@@ -100,11 +106,12 @@ export async function loadNanoBananaEnvironmentPack(
   };
 
   try {
-    const [stoneSlabs, emeraldMoss, crackedBasalt, arcaneWater, skyTexture] = await Promise.all([
+    const [stoneSlabs, emeraldMoss, crackedBasalt, arcaneWater, pineCanopy, skyTexture] = await Promise.all([
       loadTriplet('stone_slabs'),
       loadTriplet('emerald_moss'),
       loadTriplet('cracked_basalt'),
       loadTriplet('arcane_water'),
+      loadTriplet('pine_canopy'),
       texLoader.loadAsync(
         new URL('../../asset-pipeline/nano-banana/runtime/env/twilight_forest_sky.webp', import.meta.url).href,
       ),
@@ -146,6 +153,7 @@ export async function loadNanoBananaEnvironmentPack(
       emeraldMoss,
       crackedBasalt,
       arcaneWater,
+      pineCanopy,
       pmremTexture,
       skyTexture,
       sunDirection: ARCANE_WORLD_SUN_DIRECTION,
@@ -241,9 +249,13 @@ export function bindNanoBananaTerrainSplat(
   material.normalScale.set(1.18, 1.18);
   material.roughnessMap = pack.stoneSlabs.orm;
   material.aoMap = null;
-  material.aoMapIntensity = 0.82;
+  material.aoMapIntensity = 0.72;
   material.roughness = 1.0;
   material.metalness = 0.05;
+  if (pack.pmremTexture) {
+    material.envMap = pack.pmremTexture;
+    material.envMapIntensity = 0.38;
+  }
 
   const tag = `nb-splat-v3-${kind}`;
   if (material.userData['nbSplatTag'] === tag) return;
@@ -317,27 +329,29 @@ ${GLSL_ROAD_SDF}
       vec3 basaltOrm = texture2D(uNbBasaltOrm, uvBasalt).rgb;
       vec3 waterOrm = vec3(0.95, 0.18, 0.08);
 
-      // Splat weights: carved warm limestone bridge center -> basalt curb & tower clearings -> mossy shoulders & deep forest
-      float wRoad = smoothstep(-0.55 + (nbDetail - 0.5) * 0.42, 0.38, nbDist);
-      float curbBand = exp(-pow((nbDist + 0.08) / 0.72, 2.0));
+      // Organic noise-modulated splat weights: carved warm limestone bridge -> weathered basalt curb -> lush mossy woodland
+      float edgeWarp = (nbMacro - 0.5) * 1.35 + (nbDetail - 0.5) * 0.72;
+      float wRoad = smoothstep(-1.15 + edgeWarp, 0.65 + edgeWarp * 0.45, nbDist);
+      float curbBand = exp(-pow((nbDist + 0.18 + edgeWarp * 0.35) / 1.05, 2.0));
       float clearingApron = nbClearingRingMask(nbP);
-      float wBasalt = clamp(curbBand * 0.68 + clearingApron * 0.55 + (1.0 - wRoad) * smoothstep(0.62, 0.88, nbMacro) * 0.45, 0.0, 0.92);
-      float mossCreep = smoothstep(0.45, 0.82, nbDetail) * smoothstep(1.8, 0.15, nbDist) * 0.42;
-      float wMoss = clamp((1.0 - wRoad) * (1.0 - wBasalt * 0.65) + mossCreep, 0.0, 1.0);
-      float wStone = max(0.0, 1.0 - wMoss - wBasalt * 0.72);
+      float wBasalt = clamp(curbBand * 0.62 + clearingApron * 0.58 + (1.0 - wRoad) * smoothstep(0.56, 0.86, nbMacro) * 0.44, 0.0, 0.90);
+      float mossCreep = smoothstep(0.40, 0.80, nbDetail) * smoothstep(2.4, -0.2, nbDist) * 0.48;
+      float wMoss = clamp((1.0 - wRoad) * (1.0 - wBasalt * 0.62) + mossCreep, 0.0, 1.0);
+      float wStone = max(0.0, 1.0 - wMoss - wBasalt * 0.70);
       float wSum = max(0.0001, wStone + wMoss + wBasalt);
       wStone /= wSum; wMoss /= wSum; wBasalt /= wSum;
 
-      // Carved Arcane Leyline channels encircling tower clearings & subtle center bridge rune groove
-      float centerGroove = exp(-pow(nbP.y / 0.14, 2.0)) * smoothstep(0.42, 0.72, sin(nbP.x * 0.45) * 0.5 + 0.5) * wRoad * 0.45;
-      float wLeyline = clamp(clearingApron * 0.78 + centerGroove, 0.0, 0.85);
+      // Carved Arcane Leyline channels encircling tower clearings, curb rune seams & center bridge groove
+      float centerGroove = exp(-pow(nbP.y / 0.16, 2.0)) * smoothstep(0.38, 0.72, sin(nbP.x * 0.42) * 0.5 + 0.5) * wRoad * 0.50;
+      float curbRune = exp(-pow((nbDist - 0.32) / 0.15, 2.0)) * smoothstep(0.52, 0.80, sin(nbP.x * 0.65 + nbDetail * 2.2) * 0.5 + 0.5) * 0.36;
+      float wLeyline = clamp(clearingApron * 0.82 + centerGroove + curbRune, 0.0, 0.88);
 
-      // Stylized Arcane tonal hierarchy: warm sunlit lane slabs vs deep twilight forest floor (protects sRGB P5 <= 28)
-      float deepForestShade = mix(0.46, 1.0, smoothstep(-9.5, -0.4, nbDist));
-      vec3 blendedBase = (stoneCol * vec3(1.08, 1.03, 0.94) * wStone)
-                       + (mossCol * vec3(0.76, 0.92, 0.80) * deepForestShade * wMoss)
-                       + (basaltCol * vec3(0.84, 0.86, 0.92) * wBasalt);
-      blendedBase = mix(blendedBase, waterCol * vec3(0.85, 1.18, 1.25), wLeyline * 0.68);
+      // Stylized Arcane tonal hierarchy: warm sunlit lane slabs vs lush readable emerald moss (zero crushed black)
+      float deepForestShade = mix(0.76, 1.0, smoothstep(-15.0, -0.5, nbDist));
+      vec3 blendedBase = (stoneCol * vec3(1.06, 1.01, 0.93) * wStone)
+                       + (mossCol * vec3(0.92, 1.04, 0.92) * deepForestShade * wMoss)
+                       + (basaltCol * vec3(0.94, 0.95, 1.02) * wBasalt);
+      blendedBase = mix(blendedBase, waterCol * vec3(0.88, 1.22, 1.28), wLeyline * 0.70);
       diffuseColor.rgb *= blendedBase;
 
       vec3 nbBlendedOrm = stoneOrm * wStone + mossOrm * wMoss + basaltOrm * wBasalt;

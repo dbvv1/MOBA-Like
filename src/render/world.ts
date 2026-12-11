@@ -70,7 +70,7 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=lightingState(lighting,false,forestLane).exposure;
   if(lighting==='forest-light-v1')renderer.shadowMap.type=THREE.PCFShadowMap;
   const scene=new THREE.Scene();scene.userData['renderRole']='cue';
-  if(forestLane){scene.background=new THREE.Color('#13261f');scene.fog=new THREE.FogExp2('#162b24',0.0092);}
+  if(forestLane){scene.background=new THREE.Color('#19332b');scene.fog=new THREE.FogExp2('#1f3a32',0.0068);}
   else{scene.background=new THREE.Color('#304c49');scene.fog=new THREE.Fog('#304c49',75,160);}
   const camera=new THREE.PerspectiveCamera(45,1,.1,200);
   const focus=new THREE.Vector3(0,0,0),lookTarget=new THREE.Vector3(0,0,0);
@@ -84,17 +84,14 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
   const softShadow=lighting!=='stylized-diffuse';
   const sun=lightingState(lighting,false,forestLane).directSun;
   let light:THREE.DirectionalLight;
-  let macroSun:THREE.DirectionalLight|null=null;
   if(!forestLane){light=new THREE.DirectionalLight(sun.color,sun.intensity);light.position.set(10,24,12);light.castShadow=true;light.shadow.mapSize.set(1024,1024);Object.assign(light.shadow.camera,{left:-22,right:22,top:22,bottom:-22,near:1,far:70});light.shadow.bias=-.0004;light.shadow.normalBias=.035;scene.add(light,light.target);}
   else{
-    // 2-cascade sun-locked shadow rig: tactical 2048x2048 near frustum + macro 512x512 far arena frustum
-    light=new THREE.DirectionalLight(sun.color,sun.intensity*0.88);light.position.copy(sunOffset);light.castShadow=true;light.shadow.mapSize.set(softShadow?2048:1024,softShadow?2048:1024);Object.assign(light.shadow.camera,{left:-24,right:24,top:20,bottom:-20,near:.5,far:72});light.shadow.camera.updateProjectionMatrix();light.shadow.bias=-.00025;light.shadow.normalBias=.045;scene.add(light,light.target);
-    macroSun=new THREE.DirectionalLight(sun.color,sun.intensity*0.22);macroSun.position.copy(sunOffset).multiplyScalar(1.85);macroSun.castShadow=true;macroSun.shadow.mapSize.set(512,512);Object.assign(macroSun.shadow.camera,{left:-58,right:58,top:30,bottom:-30,near:1,far:135});macroSun.shadow.camera.updateProjectionMatrix();macroSun.shadow.bias=-.0005;macroSun.shadow.normalBias=.07;scene.add(macroSun,macroSun.target);
+    // Unified 2048x2048 20-tap Vogel PCFShadowMap frustum [-42,42]x[-36,36] completely encloses the oblique viewport (zero border-clamped shadow stripes)
+    light=new THREE.DirectionalLight(sun.color,sun.intensity);light.position.copy(sunOffset);light.castShadow=true;light.shadow.mapSize.set(softShadow?2048:1024,softShadow?2048:1024);light.shadow.radius=2.4;Object.assign(light.shadow.camera,{left:-42,right:42,top:36,bottom:-36,near:.5,far:115});light.shadow.camera.updateProjectionMatrix();light.shadow.bias=-.0003;light.shadow.normalBias=.045;scene.add(light,light.target);
   }
   const placeSun=forestLane
     ?()=>{
         light.position.set(focus.x+sunOffset.x,sunOffset.y,focus.z+sunOffset.z);light.target.position.set(focus.x,0,focus.z);light.target.updateMatrixWorld();
-        if(macroSun){macroSun.position.set(focus.x+sunOffset.x*1.85,sunOffset.y*1.85,focus.z+sunOffset.z*1.85);macroSun.target.position.set(focus.x,0,focus.z);macroSun.target.updateMatrixWorld();}
       }
     :()=>{light.position.set(focus.x-12,26,focus.z+12);light.target.position.copy(focus);light.target.updateMatrixWorld();};
   if(forestLane)placeSun();
@@ -130,9 +127,9 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
     }
     const activeEnvTex=nbPack?.pmremTexture??envIbl?.texture;
     if(activeEnvTex){
-      for(const key of ['hero-teal','veyra-teal','hero-rust','veyra-rust','tower-teal','tower-rust','barracks-teal','barracks-rust','base-teal','base-rust'] as const){
+      for(const key of ['hero-teal','veyra-teal','hero-rust','veyra-rust','tower-teal','tower-rust','barracks-teal','barracks-rust','base-teal','base-rust','melee-teal','melee-rust','ranged-teal','ranged-rust','siege-teal','siege-rust'] as const){
         const rootObj=assets.models[key]?.scene;
-        if(rootObj)applyEnvironmentIblToRoot(rootObj,activeEnvTex,0.42);
+        if(rootObj)applyEnvironmentIblToRoot(rootObj,activeEnvTex,0.74);
       }
     }
   }
@@ -286,7 +283,7 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
         if(!terrainTextures)throw Error('Standards require actual production terrain textures');
         if(materials==='quiet-family-v1'&&!quiet)throw Error('Quiet standards refused material fallback');
         const candidate=createContentStandards(loadedAssets,lighting,terrainTextures,quiet);
-        for(const object of scene.children)if(!(object instanceof THREE.Light)&&object!==light.target&&object!==macroSun?.target){hiddenForStandards.set(object,object.visible);object.visible=false;}
+        for(const object of scene.children)if(!(object instanceof THREE.Light)&&object!==light.target){hiddenForStandards.set(object,object.visible);object.visible=false;}
         standards=candidate;scene.add(candidate.root);frameSubmitted=false;
       }else if(!enabled&&standards){standards.dispose();standards=null;for(const [object,visible] of hiddenForStandards)object.visible=visible;hiddenForStandards.clear();frameSubmitted=false;if(snapshot&&playerId!==null)sync({...snapshot,events:[]},playerId);}
     },
@@ -298,15 +295,16 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
           instancedSummary.push({name:obj.name,count:obj.count,geometryType:obj.geometry.type});
         }
       });
+      const renderStats=post?post.stats():{calls:renderer.info.render.calls,triangles:renderer.info.render.triangles};
       return {
         hdrIblLoaded:Boolean(nbPack?.pmremTexture),
         pbrSplatActive:Boolean(nbPack),
         cc0NatureSource:(forestGroup?.userData['cc0NatureSource'] as string|undefined)??null,
         shadowMapType:renderer.shadowMap.type===THREE.PCFShadowMap?'PCFShadowMap':'PCFSoftShadowMap',
-        csmCascades:macroSun?2:1,
+        csmCascades:1,
         sunDirection:worldSunDirection,
-        drawCalls:renderer.info.render.calls,
-        triangles:renderer.info.render.triangles,
+        drawCalls:renderStats.calls,
+        triangles:renderStats.triangles,
         instancedSummary,
       };
     },
@@ -326,7 +324,7 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
     materialState(){return inspectMaterialFamily(materials,quiet,frameSubmitted,renderer.getContext().isContextLost());},
     /** Requested scene dressing and whether a frame with it has been submitted. */
     sceneState(){return {requested:dressing,active:forestLane&&frameSubmitted&&!renderer.getContext().isContextLost()?dressing:null};},
-    captureState(){return {standards:standards?{...standards.inspect(),active:frameSubmitted&&!renderer.getContext().isContextLost()}:null,materials:{...inspectMaterialFamily(materials,quiet,frameSubmitted,renderer.getContext().isContextLost()),buildingCoverage:quietBuildings?.coverage??[]},lighting:currentLightingState(),camera:{position:{x:camera.position.x,y:camera.position.y,z:camera.position.z},target:{x:focus.x,y:focus.y,z:focus.z},fov:camera.fov,aspect:camera.aspect},viewport:{width:renderer.domElement.width/renderer.getPixelRatio(),height:renderer.domElement.height/renderer.getPixelRatio(),pixelRatio:renderer.getPixelRatio(),bufferWidth:renderer.domElement.width,bufferHeight:renderer.domElement.height},render:{calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,geometries:renderer.info.memory.geometries,textures:renderer.info.memory.textures}};},
+    captureState(){const rs=post?post.stats():{calls:renderer.info.render.calls,triangles:renderer.info.render.triangles};return {standards:standards?{...standards.inspect(),active:frameSubmitted&&!renderer.getContext().isContextLost()}:null,materials:{...inspectMaterialFamily(materials,quiet,frameSubmitted,renderer.getContext().isContextLost()),buildingCoverage:quietBuildings?.coverage??[]},lighting:currentLightingState(),camera:{position:{x:camera.position.x,y:camera.position.y,z:camera.position.z},target:{x:focus.x,y:focus.y,z:focus.z},fov:camera.fov,aspect:camera.aspect},viewport:{width:renderer.domElement.width/renderer.getPixelRatio(),height:renderer.domElement.height/renderer.getPixelRatio(),pixelRatio:renderer.getPixelRatio(),bufferWidth:renderer.domElement.width,bufferHeight:renderer.domElement.height},render:{calls:rs.calls,triangles:rs.triangles,geometries:renderer.info.memory.geometries,textures:renderer.info.memory.textures}};},
     effectState(){return effects.inspect();},
     motionState(){return presentation.motionState();},
     targetingState(){return targeting.inspect();},

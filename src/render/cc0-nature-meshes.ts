@@ -150,10 +150,10 @@ export function decodeCc0NatureBinary(buffer: ArrayBuffer | Uint8Array): Cc0Natu
       normals[v * 3 + 2] = qnz / nl;
 
       const pi = bytes[no + 3]! * 3;
-      // Lift overly dark photogrammetry bark/foliage vertex albedo slightly so PBR texture modulates cleanly
-      colors[v * 3] = Math.min(1, 0.36 + palette[pi]! * 0.92);
-      colors[v * 3 + 1] = Math.min(1, 0.38 + palette[pi + 1]! * 0.94);
-      colors[v * 3 + 2] = Math.min(1, 0.34 + palette[pi + 2]! * 0.90);
+      // Lift photogrammetry bark/foliage vertex AO floor so PBR basecolor modulates with crisp shadow readability
+      colors[v * 3] = Math.min(1, 0.66 + palette[pi]! * 0.52);
+      colors[v * 3 + 1] = Math.min(1, 0.68 + palette[pi + 1]! * 0.54);
+      colors[v * 3 + 2] = Math.min(1, 0.64 + palette[pi + 2]! * 0.50);
     }
 
     const indices = new Uint16Array(tcnt * 3);
