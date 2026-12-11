@@ -54,7 +54,7 @@ export function createBattlefield(catalog:ContentCatalog,assets:BattleAssets,lig
   }
   if(terrainTextures){const terrain=createTerrainComposition(terrainTextures,lighting,quiet,forestLane,nbPack);root.add(terrain.root);owned.push(terrain);}
   else for(let x=world.minX+6;x<world.maxX;x+=12)decorate('lane-ground',x,0);
-  const groundSurfaces=createGroundSurfaces(lighting,terrainTextures?.forest,quiet,forestLane);root.add(groundSurfaces.root);owned.push(groundSurfaces);
+  const groundSurfaces=createGroundSurfaces(lighting,terrainTextures?.forest,quiet,forestLane,nbPack);root.add(groundSurfaces.root);owned.push(groundSurfaces);
   if(forestLane){const forest=createForest(lighting,assets,catalog.map.world.maxZ,nbPack);root.add(forest.root);owned.push(forest);}
   else{
     // Deterministic art layout only; no simulation random stream consumption.
@@ -106,8 +106,9 @@ export function createBattlefield(catalog:ContentCatalog,assets:BattleAssets,lig
         const siegeEntry=siegeAssetManifest.assets.find(item=>item.id===id);
         // GLB is already final metres. The 1.85m bar clears its sampled 1.77m arm envelope.
         object.scale.setScalar(1);object.userData['visualHeight']=siege?1.85:entry!.nominalHeight;object.userData['simEntityId']=entity.id;object.name=`entity-${entity.id}`;
-        if(towerRuins&&entity.kind==='structure'&&entity.structureKind==='tower'){
-          towerRuins.attach(object,entity.team);object.userData['visualHeight']=8.05;
+        if(towerRuins&&entity.kind==='structure'){
+          towerRuins.attach(object,entity.team,entity.structureKind);
+          object.userData['visualHeight']=entity.structureKind==='base'?8.85:entity.structureKind==='barracks'?7.05:8.05;
         }
         if(forestLane&&entity.kind==='structure'&&lighting!=='stylized-diffuse')object.add(contactShadow(id));
         const mixer=new THREE.AnimationMixer(object),actions=new Map(model.animations.map(clip=>[clip.name,mixer.clipAction(clip)]));

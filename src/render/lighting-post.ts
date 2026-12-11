@@ -61,7 +61,7 @@ export function createLightingPost(renderer:THREE.WebGLRenderer,scene:THREE.Scen
   const output=new OutputPass();
   const passes=withBloom?[beauty,ao,grade,bloomCombine,output]:[beauty,ao,grade,output];
   for(const pass of passes)composer.addPass(pass);
-  let disposed=false;
+  let disposed=false,lastWorldCalls=0,lastWorldTriangles=0;
   function renderLayers(){
     const objects:Array<{object:THREE.Object3D;visible:boolean;world:boolean}>=[];
     const writes=new Map<THREE.Material,boolean>();
@@ -79,6 +79,8 @@ export function createLightingPost(renderer:THREE.WebGLRenderer,scene:THREE.Scen
         for(const m of Array.isArray(material)?material:[material])if(m&&!writes.has(m)){writes.set(m,m.colorWrite);m.colorWrite=false;}
       }
       renderer.render(scene,camera);
+      lastWorldCalls=renderer.info.render.calls;
+      lastWorldTriangles=renderer.info.render.triangles;
       for(const [material,colorWrite] of writes)material.colorWrite=colorWrite;
       // Render cues in their original shader/toneMapped/depth semantics. Neither
       // the world AO nor the world color grade is multiplied into their pixels.
@@ -91,6 +93,7 @@ export function createLightingPost(renderer:THREE.WebGLRenderer,scene:THREE.Scen
     }
   }
   return {
+    worldRenderStats:()=>({calls:lastWorldCalls,triangles:lastWorldTriangles}),
     resize(width:number,height:number,pixelRatio:number){composer.setPixelRatio(pixelRatio);composer.setSize(width,height);bloom?.setSize(Math.max(1,Math.floor(width*pixelRatio*.5)),Math.max(1,Math.floor(height*pixelRatio*.5)));},
     render(){
       ao.ssaoMaterial.uniforms['cameraProjectionMatrix']!.value.copy(camera.projectionMatrix);

@@ -150,10 +150,10 @@ export function decodeCc0NatureBinary(buffer: ArrayBuffer | Uint8Array): Cc0Natu
       normals[v * 3 + 2] = qnz / nl;
 
       const pi = bytes[no + 3]! * 3;
-      // Lift overly dark photogrammetry bark/foliage vertex albedo slightly so PBR texture modulates cleanly
-      colors[v * 3] = Math.min(1, 0.36 + palette[pi]! * 0.92);
-      colors[v * 3 + 1] = Math.min(1, 0.38 + palette[pi + 1]! * 0.94);
-      colors[v * 3 + 2] = Math.min(1, 0.34 + palette[pi + 2]! * 0.90);
+      // Neutral-bright linear vertex albedo so foliage/rock PBR & lighting preserve crisp detail
+      colors[v * 3] = Math.min(1, 0.58 + palette[pi]! * 0.56);
+      colors[v * 3 + 1] = Math.min(1, 0.62 + palette[pi + 1]! * 0.58);
+      colors[v * 3 + 2] = Math.min(1, 0.56 + palette[pi + 2]! * 0.52);
     }
 
     const indices = new Uint16Array(tcnt * 3);
@@ -182,13 +182,155 @@ export function decodeCc0NatureBinary(buffer: ArrayBuffer | Uint8Array): Cc0Natu
   }
 
   return {
-    pineTree: buildNormalizedBufferGeometry(pineRaw, 0.92),
+    pineTree: buildCompoundConiferPineGeometry(pineRaw, shrub2Raw, 0.92),
     shrubA: buildNormalizedBufferGeometry(shrub2Raw, 0.82),
     shrubB: buildNormalizedBufferGeometry(shrub3Raw, 0.80),
     rockA: buildNormalizedBufferGeometry(rock9Raw, 0.50),
     rockB: buildNormalizedBufferGeometry(rockFaceRaw, 0.50),
     source: 'polyhaven-cc0-aaam',
   };
+}
+
+/**
+ * Assembles a dense, unmistakable multi-tiered Conifer Pine Tree from Poly Haven CC0-1.0
+ * photogrammetry botanical boughs (`shrub_02` + `pine_sapling_small`) anchored onto an
+ * organic fluted cedar-bark trunk, strictly bounded within horizontal `maxRadius` and `y in [0, 1]`.
+ */
+function buildCompoundConiferPineGeometry(
+  pineRaw: RawDecodedMesh,
+  boughRaw: RawDecodedMesh,
+  maxRadius: number,
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const colors: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  // 1. Organic fluted cedar-bark trunk (y in [0, 0.74])
+  const radialSegs = 10;
+  const stemRings = 5;
+  for (let r = 0; r <= stemRings; r++) {
+    const v = r / stemRings;
+    const y = v * 0.74;
+    const twist = v * 0.48;
+    const baseRad = maxRadius * (0.17 * (1 - v * 0.68));
+    for (let s = 0; s <= radialSegs; s++) {
+      const u = s / radialSegs;
+      const ang = u * Math.PI * 2 + twist;
+      const flute = 1 + (1 - v) * 0.26 * Math.cos(ang * 4);
+      const rad = baseRad * flute;
+      const nx = Math.cos(ang);
+      const nz = Math.sin(ang);
+      positions.push(nx * rad, y, nz * rad);
+      normals.push(nx, 0.12, nz);
+      // Warm reddish-brown cedar bark (contrasts clearly against emerald conifer boughs)
+      colors.push(0.29 + 0.05 * v, 0.17 + 0.03 * v, 0.10 + 0.02 * v);
+      uvs.push(u, v * 0.8);
+    }
+  }
+  const stride = radialSegs + 1;
+  for (let r = 0; r < stemRings; r++) {
+    for (let s = 0; s < radialSegs; s++) {
+      const a = r * stride + s;
+      const b = a + 1;
+      const c = a + stride;
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+
+  // Helper to normalize & stamp a CC0 photogrammetry botanical tier with 50% triangle subsampling
+  const appendCc0BotanicalTier = (
+    src: RawDecodedMesh,
+    yBase: number,
+    yHeight: number,
+    tierRadius: number,
+    yaw: number,
+    tintLow: readonly [number, number, number],
+    tintHigh: readonly [number, number, number],
+    triStep: number,
+  ) => {
+    const vCount = src.positions.length / 3;
+    const cx = (src.min[0] + src.max[0]) * 0.5;
+    const cz = (src.min[2] + src.max[2]) * 0.5;
+    const minY = src.min[1];
+    const spanY = Math.max(1e-4, src.max[1] - src.min[1]);
+    let maxH = 1e-4;
+    for (let i = 0; i < vCount; i++) {
+      const r = Math.hypot(src.positions[i * 3]! - cx, src.positions[i * 3 + 2]! - cz);
+      if (r > maxH) maxH = r;
+    }
+    const hScale = tierRadius / maxH;
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
+    const remap = new Int32Array(vCount).fill(-1);
+    const triCount = Math.floor(src.indices.length / 3);
+
+    for (let t = 0; t < triCount; t += triStep) {
+      const i0 = src.indices[t * 3]!;
+      const i1 = src.indices[t * 3 + 1]!;
+      const i2 = src.indices[t * 3 + 2]!;
+      for (const vi of [i0, i1, i2]) {
+        if (remap[vi]! >= 0) continue;
+        const lx = (src.positions[vi * 3]! - cx) * hScale;
+        const ly = (src.positions[vi * 3 + 1]! - minY) / spanY;
+        const lz = (src.positions[vi * 3 + 2]! - cz) * hScale;
+        // Conifer taper within tier so each bough tier forms a crisp pointed pine crown
+        const taper = 1.0 - ly * 0.34;
+        const rx = (lx * cosY - lz * sinY) * taper;
+        const rz = (lx * sinY + lz * cosY) * taper;
+        const ry = Math.min(1.0, Math.max(0.0, yBase + ly * yHeight));
+
+        const nx0 = src.normals[vi * 3]!;
+        const ny0 = src.normals[vi * 3 + 1]!;
+        const nz0 = src.normals[vi * 3 + 2]!;
+        // Blend photogrammetry leaf normal with outward spherical crown normal for lush painterly shading
+        const outLen = Math.hypot(rx, (ly - 0.3) * 0.65, rz) || 1;
+        const onx = rx / outLen;
+        const ony = ((ly - 0.3) * 0.65) / outLen;
+        const onz = rz / outLen;
+        const fnx = (nx0 * cosY - nz0 * sinY) * 0.45 + onx * 0.55;
+        const fny = ny0 * 0.45 + ony * 0.55 + 0.22;
+        const fnz = (nx0 * sinY + nz0 * cosY) * 0.45 + onz * 0.55;
+        const fnLen = Math.hypot(fnx, fny, fnz) || 1;
+
+        const radialFactor = Math.min(1, Math.hypot(rx, rz) / Math.max(0.1, tierRadius));
+        const g = Math.min(1, Math.max(0, ly * 0.65 + radialFactor * 0.35));
+        const cr = tintLow[0] + (tintHigh[0] - tintLow[0]) * g;
+        const cg = tintLow[1] + (tintHigh[1] - tintLow[1]) * g;
+        const cb = tintLow[2] + (tintHigh[2] - tintLow[2]) * g;
+
+        const newIdx = positions.length / 3;
+        remap[vi] = newIdx;
+        positions.push(rx, ry, rz);
+        normals.push(fnx / fnLen, fny / fnLen, fnz / fnLen);
+        colors.push(cr, cg, cb);
+        uvs.push(rx * 0.9 + ry * 0.35, rz * 0.9 + ry * 0.65);
+      }
+      indices.push(remap[i0]!, remap[i1]!, remap[i2]!);
+    }
+  };
+
+  // 4 overlapping rotated Poly Haven CC0 botanical bough & pine-needle tiers (100% triangle density)
+  appendCc0BotanicalTier(boughRaw, 0.18, 0.34, maxRadius * 0.95, 0.0, [0.11, 0.28, 0.17], [0.26, 0.54, 0.28], 1);
+  appendCc0BotanicalTier(boughRaw, 0.38, 0.32, maxRadius * 0.78, 2.399, [0.13, 0.33, 0.19], [0.32, 0.62, 0.31], 1);
+  appendCc0BotanicalTier(boughRaw, 0.56, 0.28, maxRadius * 0.58, 4.798, [0.16, 0.38, 0.21], [0.38, 0.70, 0.34], 1);
+  appendCc0BotanicalTier(pineRaw, 0.68, 0.32, maxRadius * 0.44, 1.15, [0.18, 0.42, 0.23], [0.44, 0.76, 0.37], 1);
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  const uvAttr = new THREE.Float32BufferAttribute(uvs, 2);
+  geometry.setAttribute('uv', uvAttr);
+  geometry.setAttribute('uv1', uvAttr);
+  geometry.setIndex(indices);
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  geometry.userData['assetLicense'] = 'CC0-1.0';
+  geometry.userData['assetProvider'] = 'Poly Haven';
+  return geometry;
 }
 
 /**

@@ -4,7 +4,7 @@ import { roadCrossSection } from './terrain-composition.js';
 import { surfaceMaterial, type LightingStyle } from './lighting-style.js';
 import type { BattleAssets } from './battle-assets.js';
 import { acquireCc0NatureMeshes } from './cc0-nature-meshes.js';
-import { ensureUv1Attribute, type NanoBananaEnvironmentPack } from './nano-banana-pbr.js';
+import { type NanoBananaEnvironmentPack } from './nano-banana-pbr.js';
 import layout from '../../asset-pipeline/terrain-composition/source/layout.json';
 
 interface TreePlacement {
@@ -46,7 +46,7 @@ interface AccentPlacement {
  */
 export function createForest(
   lighting: LightingStyle,
-  assets: BattleAssets,
+  _assets: BattleAssets,
   walkableHalfDepth: number,
   nbPack?: NanoBananaEnvironmentPack,
 ) {
@@ -112,7 +112,19 @@ export function createForest(
     }
   };
 
+  // Dedicated lane-border Arcane Conifer Vanguard row at |z| = 11.1..13.8m:
+  // strictly outside WALKABLE_HALF_DEPTH (9.0m) with zero bounding-box intrusion,
+  // yet prominently visible inside both the top and bottom borders of every 1280x900 gameplay camera frame!
   for (const side of [-1, 1] as const) {
+    for (let x = layout.world.minX - 6; x <= layout.world.maxX + 6; x += 6.4) {
+      const jx = x + (random() - 0.5) * 2.4;
+      const height = 6.6 + random() * 2.6;
+      const canopy = 1.55 + random() * 0.35;
+      const minSafeZ = walkableHalfDepth + canopy * 1.42 + 0.22;
+      const z = side * Math.max(minSafeZ, Math.abs(edgeZ(jx, side)) + 1.65 + random() * 1.65);
+      if (!clearOfRoad(jx, z, canopy) || !clearOfStructures(jx, z, canopy, 1.4)) continue;
+      trees.push({ x: jx, z, height, rotation: random() * Math.PI * 2, shade: random(), band: 'mid' });
+    }
     placeClusters(side, 10, 7, [6, 12], [0.4, 1.4], 5.6, (x, z) => {
       const width = 1.0 + random() * 0.9;
       const height = 0.65 + random() * 0.65;
@@ -125,32 +137,32 @@ export function createForest(
       if (!clearOfRoad(x, z, width * 1.25) || !clearOfStructures(x, z, width, 1.5)) return;
       shrubs.push({ x, z, width, height, rotation: random() * Math.PI * 2, shade: random() });
     });
-    placeClusters(side, 13, 8, [4, 8], [2.2, 4.2], 7.6, (x, z) => {
-      const height = 3.4 + random() * 1.6;
-      const canopy = height * 0.31;
-      if (!clearOfRoad(x, z, canopy) || !clearOfStructures(x, z, canopy, 2.1)) return;
+    placeClusters(side, 11, 6, [5, 9], [1.4, 3.6], 7.2, (x, z) => {
+      const height = 6.0 + random() * 2.8;
+      const canopy = height * 0.28;
+      if (!clearOfRoad(x, z, canopy) || !clearOfStructures(x, z, canopy, 1.8)) return;
       trees.push({ x, z, height, rotation: random() * Math.PI * 2, shade: random(), band: 'mid' });
     });
-    placeClusters(side, 13, 7, [8, 16], [6, 11], 11, (x, z) => {
-      const height = 5.4 + random() * 2.4;
-      const canopy = height * 0.33;
-      if (!clearOfRoad(x, z, canopy) || !clearOfStructures(x, z, canopy, 2.4)) return;
+    placeClusters(side, 13, 7, [8, 15], [5.5, 10.5], 11, (x, z) => {
+      const height = 7.2 + random() * 3.0;
+      const canopy = height * 0.30;
+      if (!clearOfRoad(x, z, canopy) || !clearOfStructures(x, z, canopy, 2.2)) return;
       trees.push({ x, z, height, rotation: random() * Math.PI * 2, shade: random(), band: 'back' });
     });
-    placeClusters(side, 17, 10, [8, 16], [16, 30], 14, (x, z) => {
-      const height = 5.8 + random() * 2.6;
-      const canopy = height * 0.34;
+    placeClusters(side, 17, 10, [8, 15], [15, 28], 14, (x, z) => {
+      const height = 7.8 + random() * 3.2;
+      const canopy = height * 0.31;
       if (!clearOfRoad(x, z, canopy) || !clearOfStructures(x, z, canopy, 2.4)) return;
       trees.push({ x, z, height, rotation: random() * Math.PI * 2, shade: random(), band: 'back' });
     });
     placeClusters(side, 20, 10, [2, 5], [0.45, 1.6], 4.4, (x, z) => {
-      const scale = 0.62 + random() * 0.58;
+      const scale = 0.68 + random() * 0.62;
       if (!clearOfRoad(x, z, scale) || !clearOfStructures(x, z, scale, 0.9)) return;
       rocks.push({ x, z, scale, rotation: random() * Math.PI * 2, shade: random() });
     });
-    placeClusters(side, 30, 15, [1, 3], [4.8, 8.5], 6, (x, z) => {
-      const scale = 0.95 + random() * 0.42;
-      if (!clearOfRoad(x, z, scale * 0.7) || !clearOfStructures(x, z, scale * 0.7, 2.4)) return;
+    placeClusters(side, 26, 12, [1, 3], [3.6, 7.2], 6, (x, z) => {
+      const scale = 1.05 + random() * 0.45;
+      if (!clearOfRoad(x, z, scale * 1.25) || !clearOfStructures(x, z, scale * 1.25, 2.0)) return;
       accents.push({ x, z, scale, rotation: random() * Math.PI * 2, shade: random() });
     });
   }
@@ -166,12 +178,13 @@ export function createForest(
       mat.metalness = 0.02;
       mat.flatShading = false;
       if (nbPack) {
-        mat.map = nbPack.emeraldMoss.baseColor;
         mat.normalMap = nbPack.emeraldMoss.normal;
-        mat.normalScale.set(0.75, 0.75);
+        mat.normalScale.set(0.62, 0.62);
         mat.roughnessMap = nbPack.emeraldMoss.orm;
-        mat.aoMap = nbPack.emeraldMoss.orm;
-        mat.aoMapIntensity = 0.65;
+        if (nbPack.pmremTexture) {
+          mat.envMap = nbPack.pmremTexture;
+          mat.envMapIntensity = 0.78;
+        }
       }
     }
     owned.push(mat);
@@ -181,25 +194,29 @@ export function createForest(
   const makeBoulderMaterial = () => {
     const mat = surfaceMaterial(lighting, { color: 0xffffff, vertexColors: true });
     if (mat instanceof THREE.MeshStandardMaterial) {
-      mat.roughness = 0.88;
+      mat.roughness = 0.84;
       mat.metalness = 0.04;
       mat.flatShading = false;
       if (nbPack) {
-        mat.map = nbPack.crackedBasalt.baseColor;
-        mat.normalMap = nbPack.crackedBasalt.normal;
-        mat.normalScale.set(1.05, 1.05);
-        mat.roughnessMap = nbPack.crackedBasalt.orm;
-        mat.aoMap = nbPack.crackedBasalt.orm;
-        mat.aoMapIntensity = 0.82;
+        mat.map = nbPack.stoneSlabs.baseColor;
+        mat.normalMap = nbPack.stoneSlabs.normal;
+        mat.normalScale.set(1.08, 1.08);
+        mat.roughnessMap = nbPack.stoneSlabs.orm;
+        mat.aoMap = nbPack.stoneSlabs.orm;
+        mat.aoMapIntensity = 0.72;
+        if (nbPack.pmremTexture) {
+          mat.envMap = nbPack.pmremTexture;
+          mat.envMapIntensity = 0.72;
+        }
       }
     }
     owned.push(mat);
     return mat;
   };
 
-  const pineMaterial = makeBotanicalMaterial(0xd7edd4, 0.86);
-  const shrubMatA = makeBotanicalMaterial(0xcfe8ca, 0.88);
-  const shrubMatB = makeBotanicalMaterial(0xdcebd0, 0.86);
+  const pineMaterial = makeBotanicalMaterial(0xffffff, 0.80);
+  const shrubMatA = makeBotanicalMaterial(0xe2f4da, 0.84);
+  const shrubMatB = makeBotanicalMaterial(0xeaf7e2, 0.82);
   const boulderMat = makeBoulderMaterial();
 
   const matrix = new THREE.Matrix4();
@@ -232,24 +249,26 @@ export function createForest(
   };
 
   const shrubPalette: [THREE.Color, THREE.Color] = [
-    new THREE.Color('#2d583a'),
-    new THREE.Color('#6ca15f'),
+    new THREE.Color('#54945a'),
+    new THREE.Color('#98d47e'),
   ];
+  // Neutral-warm-to-cool modulation so brown cedar bark & emerald conifer vertex colors both read cleanly
   const pinePalette: [THREE.Color, THREE.Color] = [
-    new THREE.Color('#274e35'),
-    new THREE.Color('#6a9b5e'),
+    new THREE.Color('#b6d4be'),
+    new THREE.Color('#fff7e2'),
   ];
   const rockPalette: [THREE.Color, THREE.Color] = [
-    new THREE.Color('#6f7572'),
-    new THREE.Color('#b6b09a'),
+    new THREE.Color('#bcb5a3'),
+    new THREE.Color('#eee6d2'),
   ];
   const accentPalette: [THREE.Color, THREE.Color] = [
-    new THREE.Color('#cbd8c6'),
-    new THREE.Color('#ffffff'),
+    new THREE.Color('#c6e0c4'),
+    new THREE.Color('#fff9e6'),
   ];
 
-  const nearTrees = trees.filter((t) => Math.abs(t.z) <= 24);
-  const farTrees = trees.filter((t) => Math.abs(t.z) > 24);
+  // North-bank pines cast scenic dappled shadows southward without throwing hard dark stripes across the lane
+  const nearTrees = trees.filter((t) => Math.abs(t.z) <= 22 && t.z < 0);
+  const farTrees = trees.filter((t) => !(Math.abs(t.z) <= 22 && t.z < 0));
   const shrubMeshA = new THREE.InstancedMesh(nature.set.shrubA, shrubMatA, Math.max(1, shrubs.length));
   const shrubMeshB = new THREE.InstancedMesh(nature.set.shrubB, shrubMatB, Math.max(1, shrubs.length));
   const pineNearMesh = new THREE.InstancedMesh(nature.set.pineTree, pineMaterial, Math.max(1, nearTrees.length));
@@ -291,8 +310,8 @@ export function createForest(
   let pineNearIdx = 0;
   for (const tree of nearTrees) {
     const baseY = groundHeightAt(tree.x, tree.z);
-    const canopy = tree.height * (tree.band === 'mid' ? 0.31 : 0.34);
-    const shade = tree.band === 'mid' ? 0.28 + tree.shade * 0.62 : 0.14 + tree.shade * 0.56;
+    const canopy = Math.max(0.5, Math.min(tree.height * 0.28, (Math.abs(tree.z) - walkableHalfDepth - 0.22) / 1.42));
+    const shade = tree.band === 'mid' ? 0.35 + tree.shade * 0.65 : 0.20 + tree.shade * 0.58;
     transform(
       pineNearMesh,
       pineNearIdx++,
@@ -311,8 +330,8 @@ export function createForest(
   let pineFarIdx = 0;
   for (const tree of farTrees) {
     const baseY = groundHeightAt(tree.x, tree.z);
-    const canopy = tree.height * 0.34;
-    const shade = 0.12 + tree.shade * 0.48;
+    const canopy = Math.max(0.5, Math.min(tree.height * 0.30, (Math.abs(tree.z) - walkableHalfDepth - 0.22) / 1.42));
+    const shade = 0.25 + tree.shade * 0.65;
     transform(
       pineFarMesh,
       pineFarIdx++,
@@ -394,27 +413,28 @@ export function createForest(
     }
   }
 
-  const accent = firstMesh(assets.models['tree']);
-  if (accent && accents.length && !/icosahedron|sphere|box|cone|cylinder/i.test(accent.geometry.type)) {
-    ensureUv1Attribute(accent.geometry);
-    const mesh = new THREE.InstancedMesh(accent.geometry, accent.material, accents.length);
+  // Towering elder Poly Haven CC0 conifer pines — NEVER instantiate legacy low-poly battle tree.glb (`AT-01`)
+  if (accents.length > 0) {
+    const mesh = new THREE.InstancedMesh(nature.set.pineTree, pineMaterial, accents.length);
     accents.forEach((value, index) => {
       const baseY = groundHeightAt(value.x, value.z);
+      const h = 7.5 + value.scale * 2.2;
+      const w = Math.max(0.6, Math.min(h * 0.29, (Math.abs(value.z) - walkableHalfDepth - 0.22) / 1.42));
       transform(
         mesh,
         index,
         value.x,
         baseY,
         value.z,
-        value.scale,
-        value.scale,
-        value.scale,
+        w,
+        h,
+        w,
         value.rotation,
-        value.shade,
+        0.35 + value.shade * 0.65,
         accentPalette,
       );
     });
-    addInstanced('Forest-accent-trees', mesh, accents.length);
+    addInstanced('Forest-tall-pines-cc0', mesh, accents.length, false);
   }
 
   let disposed = false;
@@ -427,15 +447,4 @@ export function createForest(
       root.clear();
     },
   };
-}
-
-function firstMesh(model: { scene: THREE.Object3D } | undefined) {
-  let found: { geometry: THREE.BufferGeometry; material: THREE.Material } | undefined;
-  model?.scene.traverse((node) => {
-    const mesh = node as THREE.Mesh;
-    if (!found && mesh.isMesh && !Array.isArray(mesh.material)) {
-      found = { geometry: mesh.geometry, material: mesh.material };
-    }
-  });
-  return found;
 }

@@ -317,31 +317,35 @@ ${GLSL_ROAD_SDF}
       vec3 basaltOrm = texture2D(uNbBasaltOrm, uvBasalt).rgb;
       vec3 waterOrm = vec3(0.95, 0.18, 0.08);
 
-      // Splat weights: carved warm limestone bridge center -> basalt curb & tower clearings -> mossy shoulders & deep forest
-      float wRoad = smoothstep(-0.55 + (nbDetail - 0.5) * 0.42, 0.38, nbDist);
-      float curbBand = exp(-pow((nbDist + 0.08) / 0.72, 2.0));
+      // Organic multi-octave flagstone-to-basalt-to-moss feathering (eliminates straight horizontal edge bands)
+      float nbFine = nbNoise(nbP * 0.62 + vec2(7.4, 19.3));
+      float nbEdgeJitter = (nbMacro - 0.5) * 3.35 + (nbDetail - 0.5) * 1.95 + (nbFine - 0.5) * 0.85;
+      float wRoad = smoothstep(-2.45 + nbEdgeJitter, 1.55 + nbEdgeJitter * 0.45, nbDist);
+      float curbBand = exp(-pow((nbDist + 0.35 + (nbDetail - 0.5) * 1.35) / 1.45, 2.0));
       float clearingApron = nbClearingRingMask(nbP);
-      float wBasalt = clamp(curbBand * 0.68 + clearingApron * 0.55 + (1.0 - wRoad) * smoothstep(0.62, 0.88, nbMacro) * 0.45, 0.0, 0.92);
-      float mossCreep = smoothstep(0.45, 0.82, nbDetail) * smoothstep(1.8, 0.15, nbDist) * 0.42;
-      float wMoss = clamp((1.0 - wRoad) * (1.0 - wBasalt * 0.65) + mossCreep, 0.0, 1.0);
-      float wStone = max(0.0, 1.0 - wMoss - wBasalt * 0.72);
+      float mossPatchesInLane = smoothstep(0.58, 0.86, nbDetail * 0.65 + nbFine * 0.35) * smoothstep(2.6, -0.4, nbDist) * 0.52;
+      float wBasalt = clamp(curbBand * 0.72 + clearingApron * 0.62 + (1.0 - wRoad) * smoothstep(0.48, 0.82, nbMacro) * 0.52, 0.0, 0.92);
+      float wMoss = clamp((1.0 - wRoad) * (1.0 - wBasalt * 0.58) + mossPatchesInLane, 0.0, 1.0);
+      float wStone = max(0.0, (1.0 - wMoss) * (1.0 - wBasalt * 0.68));
       float wSum = max(0.0001, wStone + wMoss + wBasalt);
       wStone /= wSum; wMoss /= wSum; wBasalt /= wSum;
 
-      // Carved Arcane Leyline channels encircling tower clearings & subtle center bridge rune groove
-      float centerGroove = exp(-pow(nbP.y / 0.14, 2.0)) * smoothstep(0.42, 0.72, sin(nbP.x * 0.45) * 0.5 + 0.5) * wRoad * 0.45;
-      float wLeyline = clamp(clearingApron * 0.78 + centerGroove, 0.0, 0.85);
+      // Twin sinuous Arcane Water Leyline aqueduct grooves along bridge margins + concentric tower rune rings
+      float sideGrooveTarget = 3.25 + 0.42 * sin(nbP.x * 0.17) + 0.18 * cos(nbP.x * 0.43);
+      float sideGroove = exp(-pow((abs(nbP.y) - sideGrooveTarget) / 0.24, 2.0)) * smoothstep(-0.8, 0.6, nbDist) * 0.84;
+      float centerGroove = exp(-pow(nbP.y / 0.17, 2.0)) * smoothstep(0.35, 0.72, sin(nbP.x * 0.48) * 0.5 + 0.5) * wRoad * 0.58;
+      float wLeyline = clamp(max(clearingApron * 0.86, sideGroove) + centerGroove, 0.0, 0.92);
 
-      // Stylized Arcane tonal hierarchy: warm sunlit lane slabs vs deep twilight forest floor (protects sRGB P5 <= 28)
-      float deepForestShade = mix(0.46, 1.0, smoothstep(-9.5, -0.4, nbDist));
-      vec3 blendedBase = (stoneCol * vec3(1.08, 1.03, 0.94) * wStone)
-                       + (mossCol * vec3(0.76, 0.92, 0.80) * deepForestShade * wMoss)
-                       + (basaltCol * vec3(0.84, 0.86, 0.92) * wBasalt);
-      blendedBase = mix(blendedBase, waterCol * vec3(0.85, 1.18, 1.25), wLeyline * 0.68);
+      // Balanced stylized Arcane tonal hierarchy: warm carved limestone slabs, volcanic basalt aprons, lush emerald moss & luminous water leylines
+      float deepForestShade = mix(0.80, 1.0, smoothstep(-15.0, -0.5, nbDist));
+      vec3 blendedBase = (stoneCol * vec3(0.98, 0.95, 0.89) * wStone)
+                       + (mossCol * vec3(1.34, 1.52, 1.22) * deepForestShade * wMoss)
+                       + (basaltCol * vec3(1.08, 1.12, 1.18) * wBasalt);
+      blendedBase = mix(blendedBase, waterCol * vec3(0.72, 1.28, 1.38), wLeyline * 0.82);
       diffuseColor.rgb *= blendedBase;
 
       vec3 nbBlendedOrm = stoneOrm * wStone + mossOrm * wMoss + basaltOrm * wBasalt;
-      nbBlendedOrm = mix(nbBlendedOrm, waterOrm, wLeyline * 0.75);
+      nbBlendedOrm = mix(nbBlendedOrm, vec3(0.96, 0.13, 0.12), wLeyline * 0.88);
       `,
     );
 
@@ -365,8 +369,9 @@ ${GLSL_ROAD_SDF}
       vec3 nbNStone = texture2D(normalMap, uvStoneA).xyz * 2.0 - 1.0;
       vec3 nbNMoss = texture2D(uNbMossNorm, uvMossA).xyz * 2.0 - 1.0;
       vec3 nbNBasalt = texture2D(uNbBasaltNorm, uvBasalt).xyz * 2.0 - 1.0;
-      vec3 nbTangentN = normalize(nbNStone * wStone + nbNMoss * wMoss + nbNBasalt * wBasalt);
-      nbTangentN.xy *= normalScale;
+      vec3 nbWaterRipple = normalize(vec3(sin(nbP.x * 3.4 + nbP.y * 2.1) * 0.22, cos(nbP.y * 3.9 - nbP.x * 1.7) * 0.22, 1.0));
+      vec3 nbTangentN = normalize(mix(nbNStone * wStone + nbNMoss * wMoss + nbNBasalt * wBasalt, nbWaterRipple, wLeyline * 0.82));
+      nbTangentN.xy *= normalScale * 1.28;
       normal = normalize(tbn * nbTangentN);
       #endif
       `,
@@ -376,8 +381,8 @@ ${GLSL_ROAD_SDF}
       '#include <emissivemap_fragment>',
       `
       #include <emissivemap_fragment>
-      vec3 nbTeamTint = nbP.x < 0.0 ? vec3(0.16, 0.88, 0.86) : vec3(1.0, 0.46, 0.24);
-      totalEmissiveRadiance += nbTeamTint * (wLeyline * 0.42);
+      vec3 nbTeamTint = nbP.x < 0.0 ? vec3(0.18, 0.94, 0.92) : vec3(1.0, 0.50, 0.24);
+      totalEmissiveRadiance += nbTeamTint * (wLeyline * 0.58);
       `,
     );
   };

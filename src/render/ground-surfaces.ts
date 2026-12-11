@@ -1,13 +1,14 @@
 import {bindQuietGround,groundHeightAt,type QuietTextures} from './quiet-family.js';
 import * as THREE from 'three';
 import {surfaceMaterial,type LightingStyle} from './lighting-style.js';
+import type {NanoBananaEnvironmentPack} from './nano-banana-pbr.js';
 import source from '../../asset-pipeline/ground-surfaces/exported/grass-geometries.json';
 import layout from '../../asset-pipeline/ground-surfaces/source/edge-layout.json';
 
 // Editable layout, not a world-covering texture. Nothing enters the central
 // combat strip; each patch is a low, discontinuous bank, never an obstacle.
 /** `forestLane` seats patches on the forest-lane shoulder relief and flattens the blades into it. */
-export function createGroundSurfaces(lighting:LightingStyle='baseline',forestTexture?:THREE.Texture,quiet?:QuietTextures,forestLane=false){
+export function createGroundSurfaces(lighting:LightingStyle='baseline',forestTexture?:THREE.Texture,quiet?:QuietTextures,forestLane=false,nbPack?:NanoBananaEnvironmentPack){
   const groundY=(x:number,z:number)=>forestLane?groundHeightAt(x,z):0;
   const root=new THREE.Group();root.name='GroundEdgeClusters';root.userData['renderRole']='world';
   const owned:Array<{dispose():void}>=[];
@@ -54,6 +55,7 @@ export function createGroundSurfaces(lighting:LightingStyle='baseline',forestTex
   const patchMaterial=surfaceMaterial(lighting,{vertexColors:!forestTexture,map:forestTexture??null});
   if(quiet)bindQuietGround(patchMaterial,quiet);
   const patches=new THREE.Mesh(patchGeometry,patchMaterial);patches.name='GroundShoulderPatches';patches.receiveShadow=true;
+  if(nbPack)patches.visible=false;
   // Battlefield is traversed for living-target picking. Pure decoration must
   // not pay triangle/instance intersections; ground commands use its own plane.
   patches.raycast=()=>{};root.add(patches);owned.push(patchGeometry,patchMaterial);
@@ -61,7 +63,11 @@ export function createGroundSurfaces(lighting:LightingStyle='baseline',forestTex
     const geometry=new THREE.BufferGeometry(),data=source[kind];
     geometry.setAttribute('position',new THREE.Float32BufferAttribute(data.positions,3));
     geometry.setAttribute('normal',new THREE.Float32BufferAttribute(data.normals,3));
-    const material=surfaceMaterial(lighting,{color:layout.palette[kind]});
+    const material=surfaceMaterial(lighting,{color:nbPack?(kind==='blade'?'#5c9e5f':'#74b468'):layout.palette[kind]});
+    if(nbPack&&material instanceof THREE.MeshStandardMaterial){
+      material.roughness=0.80;
+      if(nbPack.pmremTexture){material.envMap=nbPack.pmremTexture;material.envMapIntensity=0.58;}
+    }
     const mesh=new THREE.InstancedMesh(geometry,material,instances[kind].length);mesh.name=`Ground-${kind}`;
     instances[kind].forEach((matrix,index)=>mesh.setMatrixAt(index,matrix));
     mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();mesh.receiveShadow=true;mesh.raycast=()=>{};root.add(mesh);owned.push(geometry,material,mesh);
