@@ -4,20 +4,20 @@ import layout from '../../asset-pipeline/terrain-composition/source/layout.json'
 /** Visual-only forest-lane canyon cross-section in |z|. The simulation never
  * reads it: the 9 m walkable strip, the nav mesh and every unit stay on y=0. */
 export const CANYON_APRON_END=9.15;
-export const CANYON_CANAL_FLOOR=-.62;
+export const CANYON_CANAL_FLOOR=-1.18;
 export const CANYON_BANK_START=11.42;
 export const CANYON_RIDGE_START=14.5;
 /** Breakpoints as [|z|, y]. Everything past CANYON_RIDGE_START also sways. */
 export const CANYON_PROFILE:ReadonlyArray<readonly [number,number]>=[
   [CANYON_APRON_END,0],
   [9.38,.24],
-  [9.58,CANYON_CANAL_FLOOR],
-  [11.05,CANYON_CANAL_FLOOR],
-  [CANYON_BANK_START,.28],
-  [CANYON_RIDGE_START,.54],
-  [21,1.38],
-  [32,2.38],
-  [layout.world.halfDepth,3.10],
+  [9.62,CANYON_CANAL_FLOOR],
+  [11.02,CANYON_CANAL_FLOOR],
+  [CANYON_BANK_START,.32],
+  [CANYON_RIDGE_START,.62],
+  [21,1.62],
+  [32,2.74],
+  [layout.world.halfDepth,3.58],
 ];
 /** Deterministic low-frequency relief for the outer ridges. */
 export function canyonRidgeSway(x:number){return .18*Math.sin(x*.08);}

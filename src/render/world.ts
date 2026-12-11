@@ -154,12 +154,27 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
         if(rootObj)applyEnvironmentIblToRoot(rootObj,activeEnvTex,0.74);
       }
     }
-    // Single camera-anchored Combat Arena Focal Pool Light (illuminates active battle zone without inflating NUM_POINT_LIGHTS)
-    const focalPool=new THREE.PointLight(0xffe6bd,6.8,32,1.7);
+    // Single camera-anchored Combat Arena Focal Pool Light (warm golden sunset pool over active clash)
+    const focalPool=new THREE.PointLight(0xffdca3,7.6,34,1.65);
     focalPool.position.set(0,10.5,0);
     scene.add(focalPool);
     arenaSpotlights.push(focalPool);
     lifetime.defer(()=>{for(const pl of arenaSpotlights){scene.remove(pl);pl.dispose();}arenaSpotlights.length=0;});
+  }
+  // Shared grounded contact shadow AO disc for every hero in forestLane mode
+  let heroShadowGeo:THREE.PlaneGeometry|undefined;
+  let heroShadowMat:THREE.MeshBasicMaterial|undefined;
+  if(forestLane){
+    const sz=128,buf=new Uint8Array(sz*sz*4);
+    for(let y=0;y<sz;y++)for(let x=0;x<sz;x++){
+      const dx=(x+.5)/sz*2-1,dy=(y+.5)/sz*2-1,r=Math.min(1,Math.hypot(dx,dy));
+      const a=Math.round(225*Math.pow(1-r*r,1.6));
+      const o=(y*sz+x)*4;buf[o]=255;buf[o+1]=255;buf[o+2]=255;buf[o+3]=a;
+    }
+    const tex=own(new THREE.DataTexture(buf,sz,sz,THREE.RGBAFormat));
+    tex.minFilter=THREE.LinearFilter;tex.magFilter=THREE.LinearFilter;tex.wrapS=tex.wrapT=THREE.ClampToEdgeWrapping;tex.needsUpdate=true;
+    heroShadowGeo=own(new THREE.PlaneGeometry(1.96,1.96));
+    heroShadowMat=own(new THREE.MeshBasicMaterial({map:tex,color:'#050d12',transparent:true,opacity:.52,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,toneMapped:false}));
   }
   const byDefinition=aaaChampions?.byDefinition??{veyra:{blue:assets.models['veyra-teal']!,amber:assets.models['veyra-rust']!,motionOptions:{recoilLayer:'torso-additive' as const,firstDrawRelease:.1}}};
   view=own(createPresentation({catalog,assets:{blue:assets.models['hero-teal']!,amber:assets.models['hero-rust']!,byDefinition},heroesOnly:true}));
@@ -258,6 +273,18 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
     if(standards){snapshot=next;playerId=id;return;}
     snapshot=next;playerId=id;
     presentation.sync(next);battlefield.sync(next);effects.sync(next);impacts.sync(next);health.sync(next,actors,id);reach.sync(next,id);controls.sync(next,actors);trauma?.sync(next,id);
+    if(heroShadowGeo&&heroShadowMat){
+      for(let hi=0;hi<presentation.root.children.length;hi++){
+        const hNode=presentation.root.children[hi]!;
+        if(!hNode.userData['heroContactShadowAttached']){
+          hNode.userData['heroContactShadowAttached']=true;
+          const disc=new THREE.Mesh(heroShadowGeo,heroShadowMat);
+          disc.name='hero-contact-shadow';
+          disc.rotation.x=-Math.PI/2;disc.position.y=.016;disc.renderOrder=2;disc.raycast=()=>{};
+          hNode.add(disc);
+        }
+      }
+    }
     shieldWards?.sync(next.heroes.map(h=>({id:h.id,team:h.team,alive:h.alive,shield:h.shield,x:h.position.x,z:h.position.z})));
     for(let ei=0;ei<next.events.length;ei++){
       const ev=next.events[ei]!;

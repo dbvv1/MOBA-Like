@@ -75,12 +75,20 @@ export function createBattlefield(catalog:ContentCatalog,assets:BattleAssets,lig
   // Shared soft contact disc for every structure. It is a transparent ground
   // decal, not a shadow-map receiver, so it stays soft at tower scale.
   const contactTexture=forestLane?contactShadowTexture():null,contactGeometry=new THREE.PlaneGeometry(1,1);
-  const contactMaterial=new THREE.MeshBasicMaterial({map:contactTexture,color:'#091817',transparent:true,opacity:nbPack?.26:.5,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,toneMapped:false});
-  if(contactTexture)owned.push(contactTexture);owned.push(contactGeometry,contactMaterial);
+  const contactMaterial=new THREE.MeshBasicMaterial({map:contactTexture,color:'#091817',transparent:true,opacity:nbPack?.32:.5,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,toneMapped:false});
+  const unitContactMaterial=new THREE.MeshBasicMaterial({map:contactTexture,color:'#061014',transparent:true,opacity:.48,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,toneMapped:false});
+  if(contactTexture)owned.push(contactTexture);owned.push(contactGeometry,contactMaterial,unitContactMaterial);
   function contactShadow(id:string){
     const radius=battleManifest.assets.find(asset=>asset.id===id)?.footprintRadius??2.2;
     const mesh=new THREE.Mesh(contactGeometry,contactMaterial);
     mesh.rotation.x=-Math.PI/2;mesh.position.y=.018;mesh.scale.set(radius*3.6,radius*3.6,1);
+    mesh.renderOrder=2;mesh.raycast=()=>{};return mesh;
+  }
+  function minionContactShadow(siege:boolean){
+    const diameter=siege?2.35:1.48;
+    const mesh=new THREE.Mesh(contactGeometry,unitContactMaterial);
+    mesh.name='unit-contact-shadow';
+    mesh.rotation.x=-Math.PI/2;mesh.position.y=.015;mesh.scale.set(diameter,diameter,1);
     mesh.renderOrder=2;mesh.raycast=()=>{};return mesh;
   }
   function remove(id:number){
@@ -170,6 +178,7 @@ export function createBattlefield(catalog:ContentCatalog,assets:BattleAssets,lig
             }
           }
           if(forestLane&&entity.kind==='structure'&&lighting!=='stylized-diffuse')object.add(contactShadow(id));
+          if(forestLane&&entity.kind==='minion'&&lighting!=='stylized-diffuse')object.add(minionContactShadow(siege));
           const mixer=new THREE.AnimationMixer(object),actions=new Map(model.animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
           // Wheels are locomotion, not a cast phase. Sample only their authored
           // quaternion tracks after the primary mixer, so recovery can coexist with travel.
