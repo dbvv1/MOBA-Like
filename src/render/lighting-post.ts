@@ -54,10 +54,10 @@ export function createLightingPost(renderer:THREE.WebGLRenderer,scene:THREE.Scen
       }
       void main(){vec4 source=texture2D(tDiffuse,vUv);vec3 c=source.rgb;
         float l=dot(c,vec3(.2126,.7152,.0722));
-        vec3 balance=mix(vec3(.93,1.02,1.06),vec3(1.04,1.01,.94),smoothstep(.04,.65,l));
-        vec3 twilightLift=vec3(0.0025,0.0048,0.0052)*(1.0-smoothstep(0.0,0.08,l));
+        vec3 balance=mix(vec3(.88,.99,1.08),vec3(1.18,1.09,.95),smoothstep(.04,.58,l));
+        vec3 twilightLift=vec3(0.0018,0.0040,0.0050)*(1.0-smoothstep(0.0,0.07,l));
         vec2 hStep=uTexel*2.25;
-        vec3 hiHalo=(hdrPeak(vec2(hStep.x,hStep.y))+hdrPeak(vec2(-hStep.x,hStep.y))+hdrPeak(vec2(hStep.x,-hStep.y))+hdrPeak(vec2(-hStep.x,-hStep.y)))*0.055;
+        vec3 hiHalo=(hdrPeak(vec2(hStep.x,hStep.y))+hdrPeak(vec2(-hStep.x,hStep.y))+hdrPeak(vec2(hStep.x,-hStep.y))+hdrPeak(vec2(-hStep.x,-hStep.y)))*0.072;
         gl_FragColor=vec4(max(c*balance+twilightLift+hiHalo,vec3(0.0)),source.a);}`
   });
   const bloom=withBloom?createSelectiveBloom(renderer,scene,camera,.34):null;
