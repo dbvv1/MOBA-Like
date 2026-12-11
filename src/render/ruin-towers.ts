@@ -359,9 +359,14 @@ export function createTowerRuins(lighting:LightingStyle,nbPack?:NanoBananaEnviro
     return material;
   });
 
-  // Sculpted glowing Arcane rune gyroscope rings encircling the crystal apex (boldly legible at MOBA camera altitude)
-  const haloGeometry=new THREE.TorusGeometry(1.32,.095,12,44);ensureUv1Attribute(haloGeometry);
-  const innerHaloGeometry=new THREE.TorusGeometry(.96,.072,12,38);ensureUv1Attribute(innerHaloGeometry);
+  // Sculpted glowing Arcane rune gyroscope dual-rings merged into 1 draw call per tower (AT-06 <=150 draw-call budget)
+  const outerRing=new THREE.TorusGeometry(1.32,.095,12,44);
+  outerRing.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(Math.PI*.38,0,.22)));
+  const innerRing=new THREE.TorusGeometry(.96,.072,12,38);
+  innerRing.applyMatrix4(new THREE.Matrix4().makeTranslation(0,-.12,0).multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(-Math.PI*.34,.45,-.28))));
+  const haloGeometry=mergeGeometries([outerRing,innerRing],false)!;
+  outerRing.dispose();innerRing.dispose();
+  ensureUv1Attribute(haloGeometry);
   const halos=[0,1].map(team=>{
     const tint=team===0?{color:'#78f6ff',glow:'#32e4ff'}:{color:'#ffc27a',glow:'#ff7c36'};
     const material=surfaceMaterial(lighting,{color:tint.color});
@@ -399,13 +404,8 @@ export function createTowerRuins(lighting:LightingStyle,nbPack?:NanoBananaEnviro
 
       const halo=new THREE.Mesh(haloGeometry,halos[team]!);halo.name='tower-arcane-halo';
       halo.position.y=6.72*hScale;halo.scale.setScalar(cScale);
-      halo.rotation.set(Math.PI*.38,0,.22);halo.castShadow=false;halo.receiveShadow=false;halo.raycast=()=>{};
+      halo.castShadow=false;halo.receiveShadow=false;halo.raycast=()=>{};
       halo.layers.enable(CRYSTAL_BLOOM_LAYER);
-
-      const haloInner=new THREE.Mesh(innerHaloGeometry,halos[team]!);haloInner.name='tower-arcane-halo-inner';
-      haloInner.position.y=6.72*hScale-.12;haloInner.scale.setScalar(cScale);
-      haloInner.rotation.set(-Math.PI*.34,.45,-.28);haloInner.castShadow=false;haloInner.receiveShadow=false;haloInner.raycast=()=>{};
-      haloInner.layers.enable(CRYSTAL_BLOOM_LAYER);
 
       const band=new THREE.Mesh(preparedBand,bands[team]!);band.name='tower-team-band';
       band.position.y=5.28*hScale;band.scale.set(rScale,1,rScale);band.raycast=()=>{};
@@ -413,7 +413,7 @@ export function createTowerRuins(lighting:LightingStyle,nbPack?:NanoBananaEnviro
       const coreLight=new THREE.PointLight(team===0?'#4de8ff':'#ff8e4d',3.0,13.5,1.6);
       coreLight.name='tower-crystal-light';coreLight.position.set(0,6.10*hScale,0);coreLight.castShadow=false;
 
-      group.add(stone,band,veinMesh,crystal,innerCore,halo,haloInner,coreLight);
+      group.add(stone,band,veinMesh,crystal,innerCore,halo,coreLight);
       root.add(group);
       return group;
     },
@@ -431,7 +431,6 @@ export function createTowerRuins(lighting:LightingStyle,nbPack?:NanoBananaEnviro
       preparedBand.dispose();
       for(const material of bands)material.dispose();
       haloGeometry.dispose();
-      innerHaloGeometry.dispose();
       for(const material of halos)material.dispose();
     }
   };
