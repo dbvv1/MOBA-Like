@@ -110,7 +110,7 @@ function prepareStructureModel(model: GLTF, team: 0 | 1, envTexture?: THREE.Text
   }
 
   if (envTexture) {
-    applyEnvironmentIblToRoot(model.scene, envTexture, 0.92);
+    applyEnvironmentIblToRoot(model.scene, envTexture, 0.62);
   }
   return tris;
 }
