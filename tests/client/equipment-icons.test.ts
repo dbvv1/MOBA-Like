@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import {describe,expect,it} from 'vitest';
 import {getContent} from '../../src/content/catalog.js';
 import {Simulation} from '../../src/sim/simulation.js';
-import {equipmentIconUrl} from '../../src/ui/equipment-icons.js';
+import {equipmentIconUrl,paintedEquipmentIconUrl} from '../../src/ui/equipment-icons.js';
 import {createHud} from '../../src/ui/hud.js';
 
 const stubNav={closestPoint:(p:{x:number;z:number})=>({...p}),findPath:(a:{x:number;z:number},b:{x:number;z:number})=>({success:true,points:[a,b],reason:null}),destroy(){}};
@@ -45,10 +45,14 @@ describe('authored equipment icon assets and HUD shop consumer',()=>{
       const buttons=[...root.querySelectorAll<HTMLButtonElement>('[data-shop] button')];
       expect(buttons).toHaveLength(3);
       for(const btn of buttons){
-        expect(btn.querySelector('img')?.getAttribute('src')).toMatch(/(\.svg$|^data:image\/svg\+xml)/);
+        expect(btn.querySelector('img')?.getAttribute('src')).toMatch(/(\.webp$|\.svg$|^data:image\/svg\+xml)/);
         expect(btn.textContent).toMatch(/· \d+g$/);
         expect(btn.disabled).toBe(false);
       }
+      for(const itemId of ['sunsteel_blade','warden_plate','wayfarer_boots'] as const){
+        expect(paintedEquipmentIconUrl(itemId)).toMatch(/\.webp$/);
+      }
+      expect(paintedEquipmentIconUrl('unknown_item')).toBeNull();
     }finally{
       hud.dispose();
     }

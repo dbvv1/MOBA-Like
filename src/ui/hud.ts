@@ -2,7 +2,7 @@ import {createCommandNotice} from './command-notice.js';
 import {basicAttackStatus,battleMessage,matchResult} from './battle-state.js';
 import {skillDescription} from './skill-description.js';
 import {abilityViewModel,heroPortraitUrl} from '../../asset-pipeline/presentation/icons.js';
-import {equipmentIconUrl} from './equipment-icons.js';
+import {equipmentIconUrl,paintedEquipmentIconUrl} from './equipment-icons.js';
 import {createMinimap} from './minimap.js';
 import type {GoldReceipt} from './gold-receipt.js';
 import type {AbilitySlot,ContentCatalog} from '../content/types.js';
@@ -87,7 +87,7 @@ export function createHud(
   const itemButtons=new Map<string,HTMLButtonElement>();
   for(const item of Object.values(catalog.items)){
     const button=document.createElement('button');button.type='button';
-    const icon=equipmentIconUrl(item.id,'dark');
+    const icon=paintedEquipmentIconUrl(item.id)??equipmentIconUrl(item.id,'dark');
     if(icon){const img=document.createElement('img');img.src=icon;img.alt='';img.width=28;img.height=28;button.append(img);}
     const span=document.createElement('span');span.textContent=`${item.name} · ${item.cost}g`;button.append(span);
     button.dataset['owned']='false';

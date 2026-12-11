@@ -70,7 +70,7 @@ describe('Wave 10: Tactical [Tab] Scoreboard & Post-Match Battle Summary',()=>{
     expect(filledSlots.length).toBe(3);
     for(const img of filledSlots){
       expect((img as HTMLImageElement).hidden).toBe(false);
-      expect((img as HTMLImageElement).src).toContain('data:image/svg+xml');
+      expect((img as HTMLImageElement).src).toMatch(/(\.webp$|data:image\/svg\+xml)/);
     }
 
     // Second quick tap closes.

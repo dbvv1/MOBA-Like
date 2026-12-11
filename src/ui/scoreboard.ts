@@ -1,6 +1,6 @@
 import {AUGMENTS,isAugmentId} from '../content/augments.js';
 import {augmentBadgeUrl,augmentIconUrl} from './augment-icons.js';
-import {equipmentIconUrl} from './equipment-icons.js';
+import {equipmentIconUrl,paintedEquipmentIconUrl} from './equipment-icons.js';
 import {matchResult} from './battle-state.js';
 import type {ContentCatalog,TeamId} from '../content/types.js';
 import type {EntitySnapshot,HeroSnapshot,Snapshot} from '../sim/types.js';
@@ -422,7 +422,7 @@ export function createScoreboard(
           slotRef.lastItemId=itemId;
           if(itemId){
             const item=catalog.items[itemId];
-            const icon=equipmentIconUrl(itemId,'dark');
+            const icon=paintedEquipmentIconUrl(itemId)??equipmentIconUrl(itemId,'dark');
             slotRef.slot.dataset['filled']='true';
             slotRef.slot.title=item?`${item.name} (${item.cost}g)`:itemId;
             if(icon){
