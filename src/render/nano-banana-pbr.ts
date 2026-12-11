@@ -40,6 +40,22 @@ export function ensureUv1Attribute(geometry: THREE.BufferGeometry): void {
   }
 }
 
+/**
+ * Ensures smooth vertex tangents (`tangent` vec4) exist on indexed normal-mapped GLB meshes,
+ * preventing WebGL2 screen-space `dFdx/dFdy` faceting when GLBs omit prebaked `TANGENT` attributes.
+ */
+export function ensureVertexTangents(geometry: THREE.BufferGeometry): void {
+  if (geometry.getAttribute('tangent')) return;
+  if (
+    geometry.index &&
+    geometry.getAttribute('position') &&
+    geometry.getAttribute('normal') &&
+    geometry.getAttribute('uv')
+  ) {
+    geometry.computeTangents();
+  }
+}
+
 function configurePbrTexture(tex: THREE.Texture, isSrgb: boolean, anisotropy = 8): THREE.Texture {
   tex.colorSpace = isSrgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;

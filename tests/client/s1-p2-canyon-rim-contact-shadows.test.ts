@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
+import * as THREE from "three";
 import { CANYON_APRON_END, CANYON_CANAL_FLOOR, canyonHeightAbs } from "../../src/render/canyon-profile.js";
+import { ensureVertexTangents } from "../../src/render/nano-banana-pbr.js";
 
 describe("S1-P2 sunken arcane aqueduct relief, dual-tone rim light & unit contact shadows", () => {
   it("deepens the sunken arcane canal below -1.0m while keeping the walkable lane strictly y=0", () => {
@@ -30,5 +32,28 @@ describe("S1-P2 sunken arcane aqueduct relief, dual-tone rim light & unit contac
 
     const world = fs.readFileSync(path.resolve(process.cwd(), "src/render/world.ts"), "utf8");
     expect(world).toContain("hero-contact-shadow");
+  });
+
+  it("computes smooth vec4 vertex tangents for normal-mapped GLBs and wires GPU flowing skillshot trails", () => {
+    const geom = new THREE.BoxGeometry(1, 1, 1);
+    expect(geom.getAttribute("tangent")).toBeUndefined();
+    ensureVertexTangents(geom);
+    const tangents = geom.getAttribute("tangent");
+    expect(tangents).toBeDefined();
+    expect(tangents.itemSize).toBe(4);
+    geom.dispose();
+
+    for (const rel of [
+      "src/render/aaa-structures.ts",
+      "src/render/aaa-champions.ts",
+      "src/render/aaa-minions.ts",
+    ]) {
+      const src = fs.readFileSync(path.resolve(process.cwd(), rel), "utf8");
+      expect(src).toContain("ensureVertexTangents");
+    }
+
+    const effects = fs.readFileSync(path.resolve(process.cwd(), "src/render/effects.ts"), "utf8");
+    expect(effects).toContain("patchSkillshotTrailShader");
+    expect(effects).toContain("arcane-skillshot-trail-");
   });
 });

@@ -245,7 +245,48 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
             float skFlow = sin(vSkillLocalPos.z * ${freq.toFixed(1)} - uSkillTime * 16.0 + abs(vSkillLocalPos.x) * 6.0) * 0.5 + 0.5;
             float skEdge = smoothstep(0.72 - skW, 0.92 + skW, skR);
             diffuseColor.rgb = mix(diffuseColor.rgb, uSkillDark, skEdge * 0.42);
-            diffuseColor.rgb = mix(diffuseColor.rgb, uSkillHot, clamp(skSpine * (0.52 + 0.38 * skFlow), 0.0, 0.92));
+            diffuseColor.rgb = mix(diffuseColor.rgb, uSkillHot * 1.26, clamp(skSpine * (0.56 + 0.40 * skFlow), 0.0, 0.96));
+          }`,
+        );
+    };
+    return mat;
+  }
+
+  function patchSkillshotTrailShader(
+    mat:THREE.MeshBasicMaterial,
+    style:'lancet'|'briar'|'solar'|'cleave',
+    teamIndex:number,
+  ):THREE.MeshBasicMaterial{
+    const hotHex=
+      style==='solar'?(teamIndex===0?0xfffbe0:0xffe4be)
+      :style==='briar'?(teamIndex===0?0xe2ffc6:0xffe6b2)
+      :style==='cleave'?(teamIndex===0?0xfff2cc:0xffd4b4)
+      :(teamIndex===0?0xe8ffff:0xffe8ec);
+    const hotCol=new THREE.Color(hotHex);
+    const waveFreq=style==='briar'?18.0:style==='solar'?13.0:style==='cleave'?11.0:15.0;
+    const tag=`arcane-skillshot-trail-${style}-v2-${teamIndex}`;
+    mat.customProgramCacheKey=()=>tag;
+    mat.userData['skillTimeUniform']=skillTimeUniform;
+    mat.onBeforeCompile=(shader)=>{
+      shader.uniforms['uTrailHot']={value:hotCol};
+      shader.uniforms['uSkillTime']=skillTimeUniform;
+      shader.vertexShader=shader.vertexShader
+        .replace('#include <common>','#include <common>\nvarying vec2 vTrailLocal;')
+        .replace('#include <begin_vertex>','#include <begin_vertex>\nvTrailLocal = vec2(position.x, position.z);');
+      shader.fragmentShader=shader.fragmentShader
+        .replace('#include <common>','#include <common>\nuniform vec3 uTrailHot;\nuniform float uSkillTime;\nvarying vec2 vTrailLocal;')
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+          {
+            float trHead = clamp(1.0 + vTrailLocal.y, 0.0, 1.0);
+            float trSpread = 0.14 + 0.42 * (1.0 - trHead);
+            float trW = max(fwidth(vTrailLocal.x), 0.015);
+            float trCore = 1.0 - smoothstep(0.04 - trW, trSpread + trW, abs(vTrailLocal.x));
+            float trRipple = 0.65 + 0.35 * sin(vTrailLocal.y * ${waveFreq.toFixed(1)} - uSkillTime * 22.0 + abs(vTrailLocal.x) * 8.0);
+            float trRibbon = trCore * pow(trHead, 1.15) * trRipple;
+            diffuseColor.rgb = mix(diffuseColor.rgb, uTrailHot * 1.24, clamp(trRibbon * 0.85, 0.0, 0.94));
+            diffuseColor.a = clamp(diffuseColor.a * (0.78 + 0.38 * trRipple) + trRibbon * 0.16, 0.0, 0.92);
           }`,
         );
     };
@@ -255,7 +296,7 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
   const lancetBodyMask=lancetMask('body'),lancetTrailMask=lancetMask('trail');
   const lancetMaterials=[0x74e3dc,0xf37e88].map((color,teamIndex)=>({
     body:patchSkillshotShader(new THREE.MeshBasicMaterial({color,map:lancetBodyMask,transparent:true,opacity:1,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),'lancet',teamIndex),
-    trail:new THREE.MeshBasicMaterial({color,map:lancetTrailMask,transparent:true,opacity:.7,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),
+    trail:patchSkillshotTrailShader(new THREE.MeshBasicMaterial({color,map:lancetTrailMask,transparent:true,opacity:.74,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),'lancet',teamIndex),
     core:new THREE.MeshBasicMaterial({color:color===0x74e3dc?0xd9fff0:0xffe0c9,transparent:true,opacity:.92,depthWrite:false,toneMapped:false}),
   }));
 
@@ -265,12 +306,12 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
     {
       body:patchSkillshotShader(new THREE.MeshBasicMaterial({color:0x5fd372,side:THREE.DoubleSide,toneMapped:false}),'briar',0),
       crown:patchSkillshotShader(new THREE.MeshBasicMaterial({color:0xc9f59b,transparent:true,opacity:.88,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),'briar',0),
-      trail:new THREE.MeshBasicMaterial({color:0x6ce37e,map:lancetTrailMask,transparent:true,opacity:.68,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),
+      trail:patchSkillshotTrailShader(new THREE.MeshBasicMaterial({color:0x6ce37e,map:lancetTrailMask,transparent:true,opacity:.72,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),'briar',0),
     },
     {
       body:patchSkillshotShader(new THREE.MeshBasicMaterial({color:0xe38c3d,side:THREE.DoubleSide,toneMapped:false}),'briar',1),
       crown:patchSkillshotShader(new THREE.MeshBasicMaterial({color:0xffd28a,transparent:true,opacity:.88,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),'briar',1),
-      trail:new THREE.MeshBasicMaterial({color:0xea9644,map:lancetTrailMask,transparent:true,opacity:.68,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),
+      trail:patchSkillshotTrailShader(new THREE.MeshBasicMaterial({color:0xea9644,map:lancetTrailMask,transparent:true,opacity:.72,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),'briar',1),
     },
   ];
 
@@ -280,12 +321,12 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
     {
       body:patchSkillshotShader(new THREE.MeshBasicMaterial({color:0xf6c95d,side:THREE.DoubleSide,toneMapped:false}),'solar',0),
       halo:patchSkillshotShader(new THREE.MeshBasicMaterial({color:0xfff1a8,transparent:true,opacity:.72,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),'solar',0),
-      trail:new THREE.MeshBasicMaterial({color:0xffd56b,map:lancetTrailMask,transparent:true,opacity:.72,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),
+      trail:patchSkillshotTrailShader(new THREE.MeshBasicMaterial({color:0xffd56b,map:lancetTrailMask,transparent:true,opacity:.76,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),'solar',0),
     },
     {
       body:patchSkillshotShader(new THREE.MeshBasicMaterial({color:0xff6b3d,side:THREE.DoubleSide,toneMapped:false}),'solar',1),
       halo:patchSkillshotShader(new THREE.MeshBasicMaterial({color:0xffba82,transparent:true,opacity:.72,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),'solar',1),
-      trail:new THREE.MeshBasicMaterial({color:0xff7847,map:lancetTrailMask,transparent:true,opacity:.72,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),
+      trail:patchSkillshotTrailShader(new THREE.MeshBasicMaterial({color:0xff7847,map:lancetTrailMask,transparent:true,opacity:.76,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),'solar',1),
     },
   ];
 
@@ -295,12 +336,12 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
     {
       body:patchSkillshotShader(new THREE.MeshBasicMaterial({color:0xd9a45b,side:THREE.DoubleSide,toneMapped:false}),'cleave',0),
       crest:patchSkillshotShader(new THREE.MeshBasicMaterial({color:0xffe4a8,transparent:true,opacity:.9,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),'cleave',0),
-      trail:new THREE.MeshBasicMaterial({color:0xf0be6e,map:lancetTrailMask,transparent:true,opacity:.72,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),
+      trail:patchSkillshotTrailShader(new THREE.MeshBasicMaterial({color:0xf0be6e,map:lancetTrailMask,transparent:true,opacity:.76,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),'cleave',0),
     },
     {
       body:patchSkillshotShader(new THREE.MeshBasicMaterial({color:0xc95238,side:THREE.DoubleSide,toneMapped:false}),'cleave',1),
       crest:patchSkillshotShader(new THREE.MeshBasicMaterial({color:0xffb088,transparent:true,opacity:.9,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),'cleave',1),
-      trail:new THREE.MeshBasicMaterial({color:0xe86a48,map:lancetTrailMask,transparent:true,opacity:.72,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),
+      trail:patchSkillshotTrailShader(new THREE.MeshBasicMaterial({color:0xe86a48,map:lancetTrailMask,transparent:true,opacity:.76,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,toneMapped:false}),'cleave',1),
     },
   ];
 

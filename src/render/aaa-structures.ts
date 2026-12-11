@@ -3,7 +3,7 @@ import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { applyEnvironmentIblToRoot } from './aaa-atmosphere.js';
 import { createAaaSharedTextureManager } from './aaa-champions.js';
-import { ensureUv1Attribute } from './nano-banana-pbr.js';
+import { ensureUv1Attribute, ensureVertexTangents } from './nano-banana-pbr.js';
 import { CRYSTAL_BLOOM_LAYER } from './selective-bloom.js';
 
 export type AaaStructureKey =
@@ -69,6 +69,7 @@ function prepareStructureModel(model: GLTF, team: 0 | 1, envTexture?: THREE.Text
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     ensureUv1Attribute(mesh.geometry);
+    ensureVertexTangents(mesh.geometry);
     const idx = mesh.geometry.index;
     const pos = mesh.geometry.getAttribute('position');
     tris += idx ? Math.floor(idx.count / 3) : pos ? Math.floor(pos.count / 3) : 0;

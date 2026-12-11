@@ -3,7 +3,7 @@ import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { applyEnvironmentIblToRoot, applyHeroRimLight } from './aaa-atmosphere.js';
 import { createAaaSharedTextureManager } from './aaa-champions.js';
-import { ensureUv1Attribute } from './nano-banana-pbr.js';
+import { ensureUv1Attribute, ensureVertexTangents } from './nano-banana-pbr.js';
 
 export type AaaMinionKey =
   | 'melee-teal'
@@ -66,6 +66,7 @@ function prepareMinionModel(model: GLTF, team: 0 | 1, envTexture?: THREE.Texture
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     ensureUv1Attribute(mesh.geometry);
+    ensureVertexTangents(mesh.geometry);
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const mat of mats) {
       if (mat instanceof THREE.MeshStandardMaterial) {

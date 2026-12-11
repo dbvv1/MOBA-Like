@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { applyEnvironmentIblToRoot, applyHeroRimLight } from './aaa-atmosphere.js';
-import { ensureUv1Attribute } from './nano-banana-pbr.js';
+import { ensureUv1Attribute, ensureVertexTangents } from './nano-banana-pbr.js';
 
 export interface AaaChampionPair {
   readonly blue: GLTF;
@@ -94,6 +94,7 @@ function prepareChampionModel(model: GLTF, team: 0 | 1, envTexture?: THREE.Textu
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     ensureUv1Attribute(mesh.geometry);
+    ensureVertexTangents(mesh.geometry);
     const idx = mesh.geometry.index;
     const pos = mesh.geometry.getAttribute('position');
     tris += idx ? Math.floor(idx.count / 3) : pos ? Math.floor(pos.count / 3) : 0;
