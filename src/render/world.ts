@@ -6,7 +6,7 @@ import {applyQuietBuildings} from './quiet-buildings.js';
 import {loadQuietFamily,inspectMaterialFamily,type QuietTextures,type MaterialFamily} from './quiet-family.js';
 import {createLightingPost} from './lighting-post.js';
 import {createCrystalBloomPost} from './selective-bloom.js';
-import {applyEnvironmentIblToRoot,applyHeroRimLight,createForestEnvironmentIbl} from './aaa-atmosphere.js';
+import {applyEnvironmentIblToRoot,applyHeroRimLight,createForestEnvironmentIbl,createTwilightCanyonMist} from './aaa-atmosphere.js';
 import {preloadCc0NatureMeshes} from './cc0-nature-meshes.js';
 import {applyNanoBananaSurfacePbr,loadNanoBananaEnvironmentPack,type NanoBananaEnvironmentPack} from './nano-banana-pbr.js';
 import {type SceneDressing} from './scene-dressing.js';
@@ -70,7 +70,7 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=lightingState(lighting,false,forestLane).exposure;
   if(lighting==='forest-light-v1')renderer.shadowMap.type=THREE.PCFShadowMap;
   const scene=new THREE.Scene();scene.userData['renderRole']='cue';
-  if(forestLane){scene.background=new THREE.Color('#19332b');scene.fog=new THREE.Fog('#193832',35.5,66);}
+  if(forestLane){scene.background=new THREE.Color('#1c3f46');scene.fog=new THREE.Fog('#3b7b86',32,75);}
   else{scene.background=new THREE.Color('#304c49');scene.fog=new THREE.Fog('#304c49',75,160);}
   const camera=new THREE.PerspectiveCamera(45,1,.1,200);
   const focus=new THREE.Vector3(0,0,0),lookTarget=new THREE.Vector3(0,0,0);
@@ -115,15 +115,15 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
   statusTexture=own(await new THREE.TextureLoader().loadAsync(new URL('../../asset-pipeline/icons/exported/bright/control.svg',import.meta.url).href));alive();
   statusTexture.colorSpace=THREE.SRGBColorSpace;
   if(forestLane){
-    if(assets.models['hero-teal']?.scene)applyHeroRimLight(assets.models['hero-teal'].scene,0x7ef6ff,0.96);
-    if(assets.models['veyra-teal']?.scene)applyHeroRimLight(assets.models['veyra-teal'].scene,0x7ef6ff,0.96);
-    if(assets.models['hero-rust']?.scene)applyHeroRimLight(assets.models['hero-rust'].scene,0xffa66e,0.96);
-    if(assets.models['veyra-rust']?.scene)applyHeroRimLight(assets.models['veyra-rust'].scene,0xffa66e,0.96);
+    if(assets.models['hero-teal']?.scene)applyHeroRimLight(assets.models['hero-teal'].scene,0x7efaff,1.85);
+    if(assets.models['veyra-teal']?.scene)applyHeroRimLight(assets.models['veyra-teal'].scene,0x7efaff,1.85);
+    if(assets.models['hero-rust']?.scene)applyHeroRimLight(assets.models['hero-rust'].scene,0xffad66,1.85);
+    if(assets.models['veyra-rust']?.scene)applyHeroRimLight(assets.models['veyra-rust'].scene,0xffad66,1.85);
     for(const key of ['melee-teal','ranged-teal','siege-teal'] as const){
-      if(assets.models[key]?.scene)applyHeroRimLight(assets.models[key].scene,0x72f0ff,0.62);
+      if(assets.models[key]?.scene)applyHeroRimLight(assets.models[key].scene,0x72f0ff,1.05);
     }
     for(const key of ['melee-rust','ranged-rust','siege-rust'] as const){
-      if(assets.models[key]?.scene)applyHeroRimLight(assets.models[key].scene,0xff9e66,0.62);
+      if(assets.models[key]?.scene)applyHeroRimLight(assets.models[key].scene,0xff9e66,1.05);
     }
     if(nbPack){
       for(const key of ['tower-teal','tower-rust','barracks-teal','barracks-rust','base-teal','base-rust'] as const){
@@ -142,6 +142,7 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
   view=own(createPresentation({catalog,assets:{blue:assets.models['hero-teal']!,amber:assets.models['hero-rust']!,byDefinition:{veyra:{blue:assets.models['veyra-teal']!,amber:assets.models['veyra-rust']!,motionOptions:{recoilLayer:'torso-additive',firstDrawRelease:.1}}}},heroesOnly:true}));
   const loadedAssets=assets, presentation=view;
   const battlefield=own(createBattlefield(catalog,loadedAssets,lighting,terrainTextures,quiet,forestLane,nbPack));const actors=new THREE.Group();actors.userData['renderRole']='world';actors.add(presentation.root,battlefield.root);
+  const mist=forestLane?own(createTwilightCanyonMist()):null;if(mist)actors.add(mist.root);
   presentation.root.traverse(object=>{if((object as THREE.Mesh).isMesh){object.castShadow=true;object.receiveShadow=true;}});
   scene.add(actors);const controls=own(createControlMarkers(scene,statusTexture!));const reach=own(createTowerReach(scene,catalog));const health=own(createHealthBars(scene,catalog));const effects=own(createEffects(scene,forestLane?6.25:4.3));const impacts=own(createImpacts(scene,combatTextures,forestLane?6.25:4.3));const targeting=own(createTargeting(scene));let targetingSlot:AbilitySlot|null=null;if(!capture)host.replaceChildren(renderer.domElement);renderer.domElement.tabIndex=0;
   const ray=new THREE.Raycaster(),plane=new THREE.Plane(new THREE.Vector3(0,1,0),0),hit=new THREE.Vector3();
@@ -259,6 +260,7 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
     else if(pointerInside){const speed=24*seconds;if(cursor.x>.88)focus.x+=speed;if(cursor.x<-.88)focus.x-=speed;if(cursor.y>.88)focus.z-=speed;if(cursor.y<-.88)focus.z+=speed;}
     focus.x=THREE.MathUtils.clamp(focus.x,catalog.map.world.minX,catalog.map.world.maxX);
     focus.z=THREE.MathUtils.clamp(focus.z,catalog.map.world.minZ,catalog.map.world.maxZ);
+    mist?.update(focus.x,seconds);
     if(trauma)trauma.sample(seconds,traumaOffset,captureView!==null||standards!==null||reducedMotion());else{traumaOffset.x=0;traumaOffset.z=0;}
     positionCamera();
     if(player?.alive){

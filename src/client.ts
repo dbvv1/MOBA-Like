@@ -27,12 +27,34 @@ import {controlsHelp,createKeyboardSettings} from './ui/keyboard-settings.js';
 function element<T extends HTMLElement>(id:string):T {const result=document.getElementById(id);if(!result)throw new Error(`Missing ${id}`);return result as T;}
 const stage=element<HTMLElement>('stage'),notice=element<HTMLElement>('notice'),hudRoot=element<HTMLElement>('hud'),restart=element<HTMLButtonElement>('restart');
 const setupDrawer=document.getElementById('match-setup-drawer') as HTMLDetailsElement|null;
+const helpDetails=(typeof document.querySelector==='function'?document.querySelector('footer details'):null) as HTMLDetailsElement|null;
+let activeScoreboardClose:(()=>void)|null=null;
+const syncDrawerLayout=()=>{
+  const ds=document.documentElement?.dataset;
+  if(!ds)return;
+  ds['setupDrawerOpen']=String(Boolean(setupDrawer?.open));
+  ds['helpOpen']=String(Boolean(helpDetails?.open));
+};
 if(setupDrawer){
+  setupDrawer.addEventListener('toggle',()=>{
+    if(setupDrawer.open){
+      if(helpDetails?.open)helpDetails.open=false;
+      activeScoreboardClose?.();
+    }
+    syncDrawerLayout();
+  });
   setupDrawer.addEventListener('keydown',event=>{
     if(event.key==='Escape'){setupDrawer.open=false;event.stopPropagation();return;}
     event.stopPropagation();
   });
 }
+if(helpDetails){
+  helpDetails.addEventListener('toggle',()=>{
+    if(helpDetails.open&&setupDrawer?.open)setupDrawer.open=false;
+    syncDrawerLayout();
+  });
+}
+syncDrawerLayout();
 const diagnostic=document.getElementById('debug-state');
 const showDiagnostic=(value:unknown)=>{if(diagnostic)diagnostic.textContent=JSON.stringify(value,null,2);};
 const contentVersion=new URLSearchParams(location.search).get('commands')==='buffer-v1'?12:11;
@@ -98,7 +120,10 @@ async function boot(mode:'prompt'|'new'='prompt'){
     const scoreboard=typeof createScoreboard==='function'&&stage.parentElement
       ?createScoreboard(stage.parentElement,sim.catalog,{onRestart:()=>void boot('new'),captureMode:new URLSearchParams(location.search).has('capture')})
       :null;
-    if(scoreboard)lifetime.defer(()=>scoreboard.dispose());
+    if(scoreboard){
+      activeScoreboardClose=()=>{if(scoreboard.isOpen())scoreboard.setOpen(false);};
+      lifetime.defer(()=>{activeScoreboardClose=null;scoreboard.dispose();});
+    }
     const searchParams=new URLSearchParams(location.search);
     const combatPopups=typeof createCombatPopups==='function'&&stage.parentElement
       ?createCombatPopups(stage.parentElement,(wx,wy,wz,out)=>'projectToScreen' in world&&typeof world.projectToScreen==='function'?world.projectToScreen(wx,wy,wz,out):false,{captureMode:searchParams.has('capture'),forceEnable:searchParams.get('popups')==='1'})

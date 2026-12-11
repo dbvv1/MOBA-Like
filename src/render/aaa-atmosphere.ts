@@ -203,8 +203,10 @@ export function applyEnvironmentIblToRoot(root:THREE.Object3D,envTexture:THREE.T
 }
 
 /**
- * Injects subtle view-dependent Fresnel Rim Lighting onto hero MeshStandardMaterials
- * for crisp League/Arcane-style figure-ground separation over the forest lane.
+ * Injects directional twilight Fresnel rim lighting onto hero/minion MeshStandardMaterials
+ * for crisp League/Arcane-style figure-ground separation over the forest lane. The rim is
+ * strongest on silhouettes that face the low sun or the sky and stays saturated so it reads
+ * as painted light instead of a grey halo.
  */
 export function applyHeroRimLight(root:THREE.Object3D,rimColorHex:number,rimStrength=0.34):number{
   let patched=0;
@@ -231,8 +233,19 @@ export function applyHeroRimLight(root:THREE.Object3D,rimColorHex:number,rimStre
         );
         shader.fragmentShader=shader.fragmentShader.replace(
           '#include <dithering_fragment>',
-          'float heroRimFresnel = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 2.8);\n'
-          +'gl_FragColor.rgb += uHeroRimColor * heroRimFresnel * uHeroRimStrength;\n'
+          'vec3 heroRimN = normalize(normal);\n'
+          +'vec3 heroRimV = normalize(vViewPosition);\n'
+          +'float heroRimFresnel = pow(1.0 - clamp(dot(heroRimN, heroRimV), 0.0, 1.0), 2.1);\n'
+          +'float heroRimSky = clamp(dot(heroRimN, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)) * 0.5 + 0.5, 0.0, 1.0);\n'
+          +'float heroRimDirectional = 0.55 + 0.45 * heroRimSky;\n'
+          +'#if NUM_DIR_LIGHTS > 0\n'
+          +'vec3 heroRimSun = normalize(directionalLights[0].direction);\n'
+          +'float heroRimBacklit = 1.0 - smoothstep(-0.55, 0.35, dot(heroRimSun, heroRimV));\n'
+          +'heroRimDirectional *= 0.62 + 0.55 * smoothstep(-0.25, 0.65, dot(heroRimN, heroRimSun)) * (0.45 + 0.55 * heroRimBacklit);\n'
+          +'#endif\n'
+          +'float heroRimLuma = dot(uHeroRimColor, vec3(0.299, 0.587, 0.114));\n'
+          +'vec3 heroRimTint = clamp(mix(vec3(heroRimLuma), uHeroRimColor, 1.3), 0.0, 1.0);\n'
+          +'gl_FragColor.rgb += heroRimTint * heroRimFresnel * heroRimDirectional * uHeroRimStrength;\n'
           +'#include <dithering_fragment>',
         );
       };
@@ -241,6 +254,75 @@ export function applyHeroRimLight(root:THREE.Object3D,rimColorHex:number,rimStre
     }
   });
   return patched;
+}
+
+export interface TwilightCanyonMist{
+  readonly root:THREE.Group;
+  /** Keeps the periodic mist tile centred on the camera focus and drifts it slowly. */
+  update(focusX:number,seconds:number):void;
+  dispose():void;
+}
+
+/**
+ * Soft painted twilight mist ribbons drifting along the distant outer gorge/treeline
+ * (|z| = 15..28 m, y = 0.8..2.9 m). Alpha is baked per vertex from a periodic low-frequency
+ * noise, so the material needs no texture sampler and the single draw call is cheap.
+ */
+export function createTwilightCanyonMist():TwilightCanyonMist{
+  const PERIOD=36,HALF_SPAN=108,STEP=3;
+  const bands:Array<{z:number;y:number;height:number;alpha:number;phase:number}>=[
+    {z:15.6,y:.8,height:1.1,alpha:.30,phase:.4},
+    {z:20.4,y:1.35,height:1.5,alpha:.34,phase:2.1},
+    {z:27.0,y:1.9,height:1.0,alpha:.28,phase:4.3},
+  ];
+  const noise=(x:number,phase:number)=>{
+    const u=x/PERIOD*Math.PI*2;
+    const n=.5+.5*(.55*Math.sin(u+phase)+.3*Math.sin(u*3+phase*1.7)+.15*Math.sin(u*7+phase*.6));
+    return Math.pow(Math.min(1,Math.max(0,n)),1.5);
+  };
+  const rows=[0,.3,.7,1],envelope=[0,.85,1,0];
+  const positions:number[]=[],colors:number[]=[],indices:number[]=[];
+  const tint=new THREE.Color('#8fd8da');
+  for(const side of [-1,1] as const){
+    for(const band of bands){
+      const zPlane=side*band.z;
+      const base=positions.length/3;
+      const columns=Math.round(HALF_SPAN*2/STEP);
+      for(let column=0;column<=columns;column++){
+        const x=-HALF_SPAN+column*STEP;
+        const edge=Math.min(1,Math.min(column,columns-column)/6);
+        const density=noise(x,band.phase+(side<0?1.3:0))*edge;
+        for(let row=0;row<rows.length;row++){
+          positions.push(x,band.y+band.height*rows[row]!+.12*Math.sin(x*.21+band.phase),zPlane);
+          colors.push(tint.r,tint.g,tint.b,band.alpha*envelope[row]!*density);
+        }
+      }
+      for(let column=0;column<columns;column++)for(let row=0;row<rows.length-1;row++){
+        const a=base+column*rows.length+row,b=a+rows.length;
+        indices.push(a,b,a+1,a+1,b,b+1);
+      }
+    }
+  }
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,4));
+  geometry.setIndex(indices);
+  geometry.computeBoundingSphere();
+  const material=new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,side:THREE.DoubleSide,fog:false});
+  const mesh=new THREE.Mesh(geometry,material);
+  mesh.name='TwilightCanyonMistRibbons';mesh.frustumCulled=false;mesh.castShadow=false;mesh.receiveShadow=false;mesh.raycast=()=>{};
+  const root=new THREE.Group();root.name='TwilightCanyonMist';root.userData['renderRole']='world';root.add(mesh);
+  let clock=0,disposed=false;
+  const place=(focusX:number)=>{
+    const drift=(clock*.35)%PERIOD;
+    root.position.x=Math.round((focusX-drift)/PERIOD)*PERIOD+drift;
+  };
+  place(0);
+  return {
+    root,
+    update(focusX,seconds){clock+=Math.max(0,seconds);place(focusX);},
+    dispose(){if(disposed)return;disposed=true;geometry.dispose();material.dispose();root.clear();},
+  };
 }
 
 /**

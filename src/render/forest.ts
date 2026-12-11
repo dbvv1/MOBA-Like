@@ -1,11 +1,13 @@
 import * as THREE from 'three';
-import { groundHeightAt, roadDistance, roadShoulderWidth } from './quiet-family.js';
-import { roadCrossSection } from './terrain-composition.js';
+import { roadDistance, roadShoulderWidth } from './quiet-family.js';
+import { canyonTerrainHeightAt, roadCrossSection } from './terrain-composition.js';
 import { surfaceMaterial, type LightingStyle } from './lighting-style.js';
 import type { BattleAssets } from './battle-assets.js';
 import { acquireCc0NatureMeshes } from './cc0-nature-meshes.js';
 import type { NanoBananaEnvironmentPack } from './nano-banana-pbr.js';
 import layout from '../../asset-pipeline/terrain-composition/source/layout.json';
+
+const CANYON_PLANT_MIN_Z = 11.6;
 
 interface TreePlacement {
   x: number;
@@ -69,8 +71,10 @@ export function createForest(
     layout.clearings.every(
       (clearing) => Math.hypot(x - clearing.x, z) >= clearing.radius + radius + extra,
     );
+  // Nothing roots inside the carved aqueduct canal or its retaining wall (|z| < CANYON_PLANT_MIN_Z).
   const clearOfRoad = (x: number, z: number, radius: number) =>
-    Math.abs(z) > walkableHalfDepth + radius + 0.15 && roadDistance(x, z) < -(radius + 0.5);
+    Math.abs(z) > Math.max(walkableHalfDepth + radius + 0.15, CANYON_PLANT_MIN_Z + radius * 0.35) &&
+    roadDistance(x, z) < -(radius + 0.5);
 
   const trees: TreePlacement[] = [];
   const shrubs: ShrubPlacement[] = [];
@@ -280,7 +284,7 @@ export function createForest(
   let shrubIdxA = 0;
   let shrubIdxB = 0;
   for (const shrub of shrubs) {
-    const baseY = groundHeightAt(shrub.x, shrub.z);
+    const baseY = canyonTerrainHeightAt(shrub.x, shrub.z);
     transform(
       shrubMeshA,
       shrubIdxA++,
@@ -312,7 +316,7 @@ export function createForest(
 
   let pineNearIdx = 0;
   for (const tree of nearTrees) {
-    const baseY = groundHeightAt(tree.x, tree.z);
+    const baseY = canyonTerrainHeightAt(tree.x, tree.z);
     const canopy = Math.max(0.5, Math.min(tree.height * 0.46, (Math.abs(tree.z) - walkableHalfDepth - 0.22) / 1.38));
     const shade = tree.band === 'mid' ? 0.35 + tree.shade * 0.65 : 0.22 + tree.shade * 0.58;
     transform(
@@ -332,7 +336,7 @@ export function createForest(
 
   let pineFarIdx = 0;
   for (const tree of farTrees) {
-    const baseY = groundHeightAt(tree.x, tree.z);
+    const baseY = canyonTerrainHeightAt(tree.x, tree.z);
     const canopy = Math.max(0.5, Math.min(tree.height * 0.48, (Math.abs(tree.z) - walkableHalfDepth - 0.22) / 1.38));
     const shade = 0.28 + tree.shade * 0.65;
     transform(
@@ -377,7 +381,7 @@ export function createForest(
     const rocksB = rocks.filter((_, idx) => idx % 2 === 1);
     const meshA = new THREE.InstancedMesh(nature.set.rockA, boulderMat, Math.max(1, rocksA.length));
     rocksA.forEach((value, index) => {
-      const baseY = groundHeightAt(value.x, value.z);
+      const baseY = canyonTerrainHeightAt(value.x, value.z);
       transform(
         meshA,
         index,
@@ -397,7 +401,7 @@ export function createForest(
     if (rocksB.length > 0) {
       const meshB = new THREE.InstancedMesh(nature.set.rockB, boulderMat, rocksB.length);
       rocksB.forEach((value, index) => {
-        const baseY = groundHeightAt(value.x, value.z);
+        const baseY = canyonTerrainHeightAt(value.x, value.z);
         transform(
           meshB,
           index,
@@ -420,7 +424,7 @@ export function createForest(
   if (accents.length > 0) {
     const mesh = new THREE.InstancedMesh(nature.set.pineTree, pineMaterial, accents.length);
     accents.forEach((value, index) => {
-      const baseY = groundHeightAt(value.x, value.z);
+      const baseY = canyonTerrainHeightAt(value.x, value.z);
       const h = 6.2 + value.scale * 1.8;
       const w = Math.max(0.5, Math.min(h * 0.46, (Math.abs(value.z) - walkableHalfDepth - 0.22) / 1.38));
       transform(

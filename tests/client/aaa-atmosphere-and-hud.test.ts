@@ -89,6 +89,9 @@ describe('AAA Rebuild Phase 1 — Stylized Arcane Target Look, Nano Banana VP8L 
       expect(drawerInner).toContain('id="mode-select"');
       expect(drawerInner).toContain('id="hero-choice-details"');
       expect(html).toContain('.match-setup-drawer:not([open]) .match-setup-body{display:none}');
+      expect(html).toContain('.scoreboard-pill{position:fixed;top:12px;right:218px;');
+      const panelCss = readFileSync(resolve(process.cwd(), 'src/save/panel.css'), 'utf8');
+      expect(panelCss).toContain('.runtime-status{position:absolute;z-index:12;right:18px;left:auto;');
     },
   );
 
@@ -255,7 +258,7 @@ describe('AAA Rebuild Phase 1 — Stylized Arcane Target Look, Nano Banana VP8L 
     expect(halo).toBeDefined();
     expect(veins).toBeDefined();
     expect(crystalGlow?.isPointLight).toBe(true);
-    expect(halo!.position.y).toBeCloseTo(5.376, 2);
+    expect(halo!.position.y).toBeCloseTo(6.72 * 1.12, 2);
     ruins.dispose();
   });
 });

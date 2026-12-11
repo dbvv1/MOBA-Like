@@ -129,17 +129,25 @@ function compose(x:number,y:number,z:number,rotation=0){
   );
 }
 
+/** Heroic Arcane landmark proportions per structure kind (silhouette must read from the 45-degree MOBA camera). */
+const KIND_TUNING:Record<StructureKind,{buttresses:number;rScale:number;hScale:number;cScale:number;obelisks:boolean}>={
+  tower:{buttresses:4,rScale:1.14,hScale:1.12,cScale:1.36,obelisks:false},
+  barracks:{buttresses:4,rScale:1.26,hScale:.98,cScale:1.30,obelisks:true},
+  base:{buttresses:6,rScale:1.46,hScale:1.22,cScale:1.52,obelisks:true},
+};
+const KINDS=Object.keys(KIND_TUNING) as StructureKind[];
+
 function buildSanctumStoneGeometry(buttressCount:number,radiusScale:number,heightScale:number,addObelisks:boolean){
   const parts:THREE.BufferGeometry[]=[];
   const color=(value:string)=>new THREE.Color(value);
   const stepAngle=(Math.PI*2)/buttressCount;
 
-  // Stepped carved Arcane foundation plinth & central fluted masonry drum (completely replaces legacy toy castle)
-  const outerPlinth=new THREE.CylinderGeometry(2.68*radiusScale,2.96*radiusScale,.36,12);
-  parts.push(transformed(outerPlinth,compose(0,.18,0,Math.PI/12),color(STONE.base)));outerPlinth.dispose();
+  // Stepped carved octagonal foundation plinth (vertices aligned with the octagonal moat) & central fluted masonry drum
+  const outerPlinth=new THREE.CylinderGeometry(2.68*radiusScale,2.96*radiusScale,.36,8);
+  parts.push(transformed(outerPlinth,compose(0,.18,0,Math.PI/8),color(STONE.base)));outerPlinth.dispose();
 
-  const stepPlinth=new THREE.CylinderGeometry(2.26*radiusScale,2.52*radiusScale,.28,12);
-  parts.push(transformed(stepPlinth,compose(0,.46,0,0),color(STONE.recess)));stepPlinth.dispose();
+  const stepPlinth=new THREE.CylinderGeometry(2.26*radiusScale,2.52*radiusScale,.28,8);
+  parts.push(transformed(stepPlinth,compose(0,.46,0,Math.PI/8),color(STONE.recess)));stepPlinth.dispose();
 
   const innerCore=new THREE.CylinderGeometry(1.56*radiusScale,1.90*radiusScale,4.35*heightScale,12);
   parts.push(transformed(innerCore,compose(0,2.42*heightScale,0,Math.PI/12),color(STONE.shaft)));innerCore.dispose();
@@ -166,6 +174,21 @@ function buildSanctumStoneGeometry(buttressCount:number,radiusScale:number,heigh
     const cap=new THREE.BoxGeometry(.96,.30,.88);
     const capMatrix=compose(0,4.62*heightScale,0,angle).multiply(new THREE.Matrix4().makeTranslation(1.86*radiusScale,0,0));
     parts.push(transformed(cap,capMatrix,color(STONE.coping)));cap.dispose();
+
+    // Flying buttress arch rising from the cap to the crown drum, topped by a chiseled finial spire
+    const archPoints:Array<[number,number]>=[];
+    for(let step=0;step<=5;step++){
+      const t=step/5;
+      archPoints.push([(2.28-.38*t+.26*Math.sin(Math.PI*t))*radiusScale,(4.78+.95*t)*heightScale]);
+    }
+    for(let step=0;step<5;step++){
+      const [x0,y0]=archPoints[step]!,[x1,y1]=archPoints[step+1]!;
+      const segment=new THREE.BoxGeometry(Math.hypot(x1-x0,y1-y0)+.05,.20,.24);
+      segment.rotateZ(Math.atan2(y1-y0,x1-x0));segment.translate((x0+x1)/2,(y0+y1)/2,0);
+      parts.push(transformed(segment,compose(0,0,0,angle),color(step%2===0?STONE.coping:STONE.shaftLight)));segment.dispose();
+    }
+    const finial=new THREE.ConeGeometry(.15,.86,6);
+    parts.push(transformed(finial,compose(0,4.77*heightScale+.58,0,angle).multiply(new THREE.Matrix4().makeTranslation(2.28*radiusScale,0,0)),color(STONE.coping)));finial.dispose();
 
     if(addObelisks&&index%2===0){
       const obelisk=wedge(.18,.62,.30,.06,.28,.14,1.72*heightScale);
@@ -261,16 +284,13 @@ export type TowerRuins={attach(root:THREE.Object3D,team:0|1,kind?:StructureKind)
  * channels, and slender counter-rotating Arcane Gyroscope Halo Rings.
  */
 export function createTowerRuins(lighting:LightingStyle,nbPack?:NanoBananaEnvironmentPack):TowerRuins{
-  const stoneByKind:Record<StructureKind,THREE.BufferGeometry>={
-    tower:buildSanctumStoneGeometry(3,1.0,0.80,false),
-    barracks:buildSanctumStoneGeometry(4,1.16,0.72,true),
-    base:buildSanctumStoneGeometry(6,1.36,0.86,true),
-  };
-  const veinsByKind:Record<StructureKind,THREE.BufferGeometry>={
-    tower:buildRuneVeinsGeometry(3,1.0,0.80),
-    barracks:buildRuneVeinsGeometry(4,1.16,0.72),
-    base:buildRuneVeinsGeometry(6,1.36,0.86),
-  };
+  const stoneByKind={} as Record<StructureKind,THREE.BufferGeometry>;
+  const veinsByKind={} as Record<StructureKind,THREE.BufferGeometry>;
+  for(const kind of KINDS){
+    const {buttresses,rScale,hScale,obelisks}=KIND_TUNING[kind];
+    stoneByKind[kind]=buildSanctumStoneGeometry(buttresses,rScale,hScale,obelisks);
+    veinsByKind[kind]=buildRuneVeinsGeometry(buttresses,rScale,hScale);
+  }
   const crystalGeoByTeam:[THREE.BufferGeometry,THREE.BufferGeometry]=[
     crystalClusterGeometry(0),
     crystalClusterGeometry(1),
@@ -340,8 +360,8 @@ export function createTowerRuins(lighting:LightingStyle,nbPack?:NanoBananaEnviro
   });
 
   // Sculpted glowing Arcane rune gyroscope rings encircling the crystal apex (boldly legible at MOBA camera altitude)
-  const haloGeometry=new THREE.TorusGeometry(1.16,.068,10,40);ensureUv1Attribute(haloGeometry);
-  const innerHaloGeometry=new THREE.TorusGeometry(.84,.052,10,36);ensureUv1Attribute(innerHaloGeometry);
+  const haloGeometry=new THREE.TorusGeometry(1.32,.095,12,44);ensureUv1Attribute(haloGeometry);
+  const innerHaloGeometry=new THREE.TorusGeometry(.96,.072,12,38);ensureUv1Attribute(innerHaloGeometry);
   const halos=[0,1].map(team=>{
     const tint=team===0?{color:'#78f6ff',glow:'#32e4ff'}:{color:'#ffc27a',glow:'#ff7c36'};
     const material=surfaceMaterial(lighting,{color:tint.color});
@@ -358,9 +378,7 @@ export function createTowerRuins(lighting:LightingStyle,nbPack?:NanoBananaEnviro
         const m=node as THREE.Mesh;
         if(m.isMesh)m.visible=false;
       });
-      const rScale=kind==='base'?1.36:kind==='barracks'?1.16:1.0;
-      const hScale=kind==='base'?0.86:kind==='barracks'?0.72:0.80;
-      const cScale=kind==='base'?1.28:kind==='barracks'?1.08:1.0;
+      const {rScale,hScale,cScale}=KIND_TUNING[kind];
 
       const group=new THREE.Group();group.name='tower-ruin-architecture';
       const stone=new THREE.Mesh(stoneByKind[kind],stoneMaterial);stone.name='tower-buttresses-and-cornices';

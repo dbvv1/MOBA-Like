@@ -1,13 +1,15 @@
-.local-save{position:absolute;z-index:12;left:18px;top:105px;max-width:260px;padding:8px 10px;border:1px solid #536a61;border-radius:6px;background:#142c2ee8;color:#dbe6d8;font-size:11px;line-height:1.4}
+.local-save{position:absolute;z-index:12;right:18px;left:auto;top:106px;max-width:248px;padding:8px 10px;border:1px solid #536a61;border-radius:6px;background:#142c2ee8;color:#dbe6d8;font-size:11px;line-height:1.4}
 .local-save button{font-size:11px;min-height:36px}.local-save p{margin:5px 0 0}
 .local-save-choice{width:min(460px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:24px;background:#142c2e;color:#edf4e9;border:1px solid #c6ad74;border-radius:12px;box-shadow:0 20px 80px #0008}
 .local-save-choice::backdrop{background:#081416d9}.local-save-choice h2{margin-top:0;font:700 24px Georgia,serif}.local-save-choice p{font-size:14px;line-height:1.6}
 .local-save-actions{display:flex;flex-direction:column;gap:10px}.local-save-actions button{min-height:44px;text-align:left;white-space:normal}
-@media(max-width:750px){.local-save{left:10px;top:120px;max-width:200px;font-size:10px;padding:6px}}
+@media(max-width:750px){.local-save{right:10px;left:auto;top:120px;max-width:200px;font-size:10px;padding:6px}}
 
-/* Recovery and save messages share flow; long status text cannot cover its sibling. */
-.runtime-status{position:absolute;z-index:12;left:18px;top:105px;width:min(260px,calc(100vw - 36px));display:flex;flex-direction:column;gap:8px;max-height:min(240px,35dvh);overflow:auto;pointer-events:auto}
+/* Recovery and save messages share flow on the right tactical rail, zero overlap with left Warband drawer. */
+.runtime-status{position:absolute;z-index:12;right:18px;left:auto;top:106px;width:min(248px,calc(100vw - 36px));display:flex;flex-direction:column;gap:8px;max-height:min(240px,35dvh);overflow:auto;pointer-events:auto}
+html[data-help-open=true] .runtime-status{top:292px}
+@media(max-width:1220px){.runtime-status{top:286px}}
 .runtime-status .local-save{flex-shrink:0;position:static;max-width:100%;width:100%;overflow-wrap:anywhere;pointer-events:auto}
 .runtime-status #notice{position:fixed}
 .runtime-status #notice[data-recovery=true]{flex-shrink:0;position:static;transform:none;width:100%;max-width:100%;margin:0;overflow-wrap:anywhere}
-@media(max-width:750px){.runtime-status{left:10px;top:120px;width:min(200px,calc(100vw - 20px))}}
+@media(max-width:750px){.runtime-status{right:10px;left:auto;top:120px;width:min(200px,calc(100vw - 20px))}}

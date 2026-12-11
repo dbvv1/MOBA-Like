@@ -224,6 +224,22 @@ float nbClearingBasaltApron(vec2 p) {
   return clamp(apron, 0.0, 1.0);
 }
 
+// Dark basalt shoulder + occluded margin hugging the 3D carved canal banks (|z| 9.15..11.4),
+// each octagonal foundation moat and its radial feeder channel.
+float nbLeylineMargin(vec2 p) {
+  float az = abs(p.y);
+  float margin = smoothstep(8.7, 9.35, az) * (1.0 - smoothstep(11.15, 11.95, az));
+  ${layout.clearings
+    .map((c) => {
+      const moatR = c.kind === 'base' ? 4.85 : c.kind === 'barracks' ? 4.15 : 3.55;
+      return `{ float dist = length(p - vec2(${f(c.x)}, 0.0)); float ring = (dist - ${f(moatR)}) / 0.95; margin = max(margin, exp(-ring * ring)); float feeder = (1.0 - smoothstep(0.45, 1.05, abs(p.x - (${f(
+        c.x,
+      )})))) * smoothstep(${f(moatR)}, ${f(moatR + 0.6)}, az) * (1.0 - smoothstep(9.2, 9.9, az)); margin = max(margin, feeder); }`;
+    })
+    .join('\n  ')}
+  return clamp(margin, 0.0, 1.0);
+}
+
 float nbHash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
 }
@@ -356,10 +372,11 @@ ${GLSL_ROAD_SDF}
       float curbMask = exp(-pow((nbDist + 0.12 + edgeWarp * 0.30) / 0.78, 2.0));
       float plinthApron = nbClearingBasaltApron(nbP);
       float plinthGroove = nbClearingPlinthGroove(nbP);
+      float leyMargin = nbLeylineMargin(nbP);
 
-      float hStone = roadMask * (0.72 + stoneOrm.r * 0.58) - plinthApron * 0.18;
-      float hBasalt = (curbMask * 0.82 + plinthApron * 0.74 + (1.0 - roadMask) * smoothstep(0.55, 0.85, nbMacro) * 0.52) * (0.56 + basaltOrm.r * 0.48);
-      float hMoss = ((1.0 - roadMask) * 0.96 + smoothstep(1.65, -0.25, nbDist) * smoothstep(0.42, 0.76, nbDetail) * 0.54) * (0.58 + mossOrm.r * 0.46);
+      float hStone = roadMask * (0.72 + stoneOrm.r * 0.58) - plinthApron * 0.18 - leyMargin * 0.22;
+      float hBasalt = (curbMask * 0.82 + plinthApron * 0.74 + leyMargin * 1.30 + (1.0 - roadMask) * smoothstep(0.55, 0.85, nbMacro) * 0.52) * (0.56 + basaltOrm.r * 0.48);
+      float hMoss = ((1.0 - roadMask) * 0.96 + smoothstep(1.65, -0.25, nbDist) * smoothstep(0.42, 0.76, nbDetail) * 0.54) * (0.58 + mossOrm.r * 0.46) * (1.0 - leyMargin * 0.72);
 
       float maxH = max(hStone, max(hBasalt, hMoss));
       float sharpness = 0.085;
@@ -382,12 +399,13 @@ ${GLSL_ROAD_SDF}
       vec3 blendedBase = (stoneCol * vec3(1.03, 0.99, 0.92) * wStone)
                        + (mossCol * vec3(0.92, 1.05, 0.92) * deepForestShade * wMoss)
                        + (basaltCol * vec3(0.88, 0.90, 0.96) * wBasalt);
-      blendedBase *= (1.0 - plinthGroove * 0.25);
+      blendedBase *= (1.0 - plinthGroove * 0.25) * (1.0 - leyMargin * 0.22);
       blendedBase = mix(blendedBase, waterCol * vec3(0.74, 1.08, 1.16), wLeyline * 0.62);
       diffuseColor.rgb *= blendedBase;
 
       vec3 nbBlendedOrm = stoneOrm * wStone + mossOrm * wMoss + basaltOrm * wBasalt;
       nbBlendedOrm = mix(nbBlendedOrm, waterOrm, wLeyline * 0.68);
+      nbBlendedOrm.r *= (1.0 - leyMargin * 0.42);
       `,
     );
 
