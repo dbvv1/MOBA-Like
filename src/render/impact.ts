@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type {CombatTextures} from './combat-textures.js';
 import type {EntitySnapshot,PresentationEvent,Snapshot} from '../sim/types.js';
 
-type BurstKind='hit'|'heavyHit'|'shield'|'windup'|'takedown'|'hexAugment'|'streak'|'line'|'orderRipple';
+type BurstKind='hit'|'heavyHit'|'shield'|'windup'|'takedown'|'hexAugment'|'streak'|'line'|'orderRipple'|'scorchDecal';
 
 interface Burst {
   kind:BurstKind;
@@ -42,7 +42,45 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
   const orderBackdropGeometry=new THREE.RingGeometry(.08,1.16,32);
   const hexRuneGeometry=new THREE.RingGeometry(.74,1.06,6);
   const hexBackingGeometry=new THREE.RingGeometry(.62,1.18,6);
+  const scorchGeometry=new THREE.CircleGeometry(1,32);
   const swingGeometry=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(0,0,1)]);
+  function createScorchSigilMaterial(teamIndex:number):THREE.MeshBasicMaterial{
+    const charColor=new THREE.Color(teamIndex===0?0x061920:0x220806);
+    const emberColor=new THREE.Color(teamIndex===0?0x6ef6ff:0xff8f4d);
+    const fadeUniform={value:1};
+    const mat=new THREE.MeshBasicMaterial({
+      color:0xffffff,transparent:true,opacity:.88,side:THREE.DoubleSide,
+      depthTest:true,depthWrite:false,toneMapped:false,
+      polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3,
+    });
+    mat.userData['scorchFadeUniform']=fadeUniform;
+    const tag=`arcane-scorch-decal-v1-${teamIndex}`;
+    mat.customProgramCacheKey=()=>tag;
+    mat.onBeforeCompile=(shader)=>{
+      shader.uniforms['uScorchChar']={value:charColor};
+      shader.uniforms['uScorchEmber']={value:emberColor};
+      shader.uniforms['uScorchFade']=fadeUniform;
+      shader.vertexShader=shader.vertexShader
+        .replace('#include <common>','#include <common>\nvarying vec2 vScorchPos;')
+        .replace('#include <begin_vertex>','#include <begin_vertex>\nvScorchPos=position.xy;');
+      shader.fragmentShader=shader.fragmentShader
+        .replace('#include <common>','#include <common>\nuniform vec3 uScorchChar;\nuniform vec3 uScorchEmber;\nuniform float uScorchFade;\nvarying vec2 vScorchPos;')
+        .replace(
+          'vec4 diffuseColor = vec4( diffuse, opacity );',
+          `float scR = length(vScorchPos);
+          float scW = max(fwidth(scR), 0.01);
+          float scAng = atan(vScorchPos.y, vScorchPos.x);
+          float scStar = 0.72 + 0.16 * cos(scAng * 6.0);
+          float scCore = 1.0 - smoothstep(0.18, scStar, scR);
+          float scRim = smoothstep(scStar - 0.10 - scW, scStar - 0.03 + scW, scR) * (1.0 - smoothstep(scStar - scW, scStar + 0.05 + scW, scR));
+          vec3 scRgb = mix(uScorchChar, uScorchEmber, clamp(scRim * 1.15 + (1.0 - smoothstep(0.0, 0.28, scR)) * 0.55, 0.0, 1.0));
+          float scAlpha = clamp((scCore * 0.68 + scRim * 0.85) * uScorchFade, 0.0, 0.90) * (1.0 - smoothstep(1.0 - scW, 1.0, scR));
+          vec4 diffuseColor = vec4(scRgb, scAlpha);`,
+        );
+    };
+    return mat;
+  }
+  const scorchMaterials=[createScorchSigilMaterial(0),createScorchSigilMaterial(1)];
 
   // Legacy instant attacks keep their whole release streak. v11 uses only a
   // short source cue here; the authoritative travelling projectile is in effects.
@@ -104,6 +142,7 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
 
   function releaseBurst(burst:Burst){
     root.remove(burst.object);
+    if(burst.kind==='scorchDecal')return;
     if(burst.backdropMaterial){
       burst.backdropMaterial.map=null;
       burst.backdropMaterial.depthTest=true;
@@ -228,6 +267,25 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
         mesh.scale.setScalar(baseScale*.65);
         root.add(mesh);
         pushBurst({kind:shield?'shield':heavy?'heavyHit':'hit',object:mesh,material,isLineMaterial:false,age:0,drawn:false,duration:shield?.28:heavy?.25:.2,maxOpacity,baseScale});
+        if(heavy){
+          // Ground-plane-isolated scorch sigil (y=0.022m <= 0.05m depth guard per a1dbv 09 §9: never climbs hero/minion legs)
+          const scorchTeam=target.team===0?1:0;
+          const scorchMat=scorchMaterials[scorchTeam]!;
+          const scorch=new THREE.Mesh(scorchGeometry,scorchMat);
+          scorch.name='scorch-decal';
+          scorch.rotation.x=-Math.PI/2;
+          scorch.position.set(target.position.x,.022,target.position.z);
+          scorch.scale.setScalar(baseScale*.92);
+          scorch.renderOrder=4;
+          scorch.userData['scorchFade']=1;
+          scorch.userData['groundIsolated']=true;
+          scorch.onBeforeRender=()=>{
+            const u=scorchMat.userData['scorchFadeUniform'] as {value:number}|undefined;
+            if(u)u.value=Number(scorch.userData['scorchFade']??1);
+          };
+          root.add(scorch);
+          pushBurst({kind:'scorchDecal',object:scorch,material:scorchMat,isLineMaterial:false,age:0,drawn:false,duration:.38,maxOpacity:.88,baseScale:baseScale*.92});
+        }
       }else if(event.type==='augmentChosen'){
         const material=acquireMeshMaterial(0x6ef8ff,.98);
         const backingMaterial=acquireMeshMaterial(0x04151e,.88);
@@ -337,6 +395,8 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
           b.backdrop?.scale.setScalar(b.baseScale*(1.24-.58*progress));
           b.outer?.scale.setScalar(b.baseScale*(1.18-.58*progress));
           b.inner?.scale.setScalar(b.baseScale*(.24+.58*progress));
+        }else if(b.kind==='scorchDecal'){
+          b.object.userData['scorchFade']=Math.max(0,1-progress*progress);
         }else if(b.kind==='hit'||b.kind==='heavyHit'||b.kind==='shield'){
           const endGrow=b.kind==='heavyHit'?.76:b.kind==='shield'?.62:.58;
           b.object.scale.setScalar(b.baseScale*(.65+endGrow*progress));
@@ -353,10 +413,12 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
     dispose(){
       for(let i=0;i<bursts.length;i++){
         root.remove(bursts[i]!.object);
+        if(bursts[i]!.kind==='scorchDecal')continue;
         bursts[i]!.backdropMaterial?.dispose();
         bursts[i]!.material.dispose();
       }
       bursts.length=0;
+      for(const sm of scorchMaterials)sm.dispose();
       for(let i=0;i<meshPool.length;i++)meshPool[i]!.dispose();
       meshPool.length=0;
       for(let i=0;i<linePool.length;i++)linePool[i]!.dispose();
@@ -369,6 +431,7 @@ export function createImpacts(scene:THREE.Scene,textures?:CombatTextures,towerLa
       orderBackdropGeometry.dispose();
       hexRuneGeometry.dispose();
       hexBackingGeometry.dispose();
+      scorchGeometry.dispose();
       swingGeometry.dispose();
       texturedStreak.dispose();
       for(const s of heroStreaks)s.dispose();

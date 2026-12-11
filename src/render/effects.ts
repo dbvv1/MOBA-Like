@@ -8,6 +8,7 @@ type Visual={
   trail?:THREE.Mesh;
   travelled?:number;
   progress?:THREE.Mesh;
+  sweep?:THREE.Mesh;
   rune?:THREE.Mesh;
   spinFrom?:number;
   spinTo?:number;
@@ -254,6 +255,7 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
   }
   warningGeometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
   const warningProgressGeometry=new THREE.RingGeometry(.90,.98,40);
+  const warningSweepGeometry=new THREE.CircleGeometry(1,48);
   const zoneGeometry=new THREE.CircleGeometry(1,48);
   const zoneBackdropGeometry=new THREE.RingGeometry(.90,1.035,48);
   const outlineGeometry=new THREE.RingGeometry(.938,1,48);
@@ -290,6 +292,44 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
     };
     return mat;
   }
+  function patchWindupSweepShader(mat:THREE.MeshBasicMaterial,teamIndex:number):THREE.MeshBasicMaterial{
+    const darkHex=teamIndex===0?0x051820:0x22070c;
+    const brightHex=teamIndex===0?0xdcfcff:0xffe4d8;
+    const darkCol=new THREE.Color(darkHex);
+    const brightCol=new THREE.Color(brightHex);
+    const progressUniform={value:0};
+    mat.userData['windupProgressUniform']=progressUniform;
+    const tag=`arcane-windup-sweep-v1-${teamIndex}`;
+    mat.customProgramCacheKey=()=>tag;
+    mat.onBeforeCompile=(shader)=>{
+      shader.uniforms['uWindupDark']={value:darkCol};
+      shader.uniforms['uWindupBright']={value:brightCol};
+      shader.uniforms['uWindupProgress']=progressUniform;
+      shader.vertexShader=shader.vertexShader
+        .replace('#include <common>','#include <common>\nvarying vec2 vWindupPos;')
+        .replace('#include <begin_vertex>','#include <begin_vertex>\nvWindupPos=position.xy;');
+      shader.fragmentShader=shader.fragmentShader
+        .replace('#include <common>','#include <common>\nuniform vec3 uWindupDark;\nuniform vec3 uWindupBright;\nuniform float uWindupProgress;\nvarying vec2 vWindupPos;')
+        .replace(
+          'vec4 diffuseColor = vec4( diffuse, opacity );',
+          `float wsR = length(vWindupPos);
+          float wsW = max(fwidth(wsR), 0.007);
+          float wsP = clamp(uWindupProgress, 0.0, 1.0);
+          float wsFill = wsP * wsP * (3.0 - 2.0 * wsP);
+          float wsAng = atan(vWindupPos.y, vWindupPos.x);
+          float outerDark = smoothstep(0.92 - wsW, 0.95 + wsW, wsR) * (1.0 - smoothstep(0.985 - wsW, 1.0 + wsW, wsR));
+          float innerLock = smoothstep(0.88 - wsW, 0.91 + wsW, wsR) * (1.0 - smoothstep(0.94 - wsW, 0.96 + wsW, wsR));
+          float waveFront = smoothstep(max(0.0, wsFill - 0.045) - wsW, wsFill + wsW, wsR) * (1.0 - smoothstep(wsFill - wsW, wsFill + 0.02 + wsW, wsR));
+          float fillMask = (1.0 - smoothstep(wsFill - wsW, wsFill + wsW, wsR)) * (0.14 + 0.24 * wsP);
+          float spokes = step(0.82, cos(wsAng * 8.0)) * smoothstep(0.28, 0.86, wsR) * (1.0 - smoothstep(0.88, 0.92, wsR)) * 0.22;
+          vec3 wsRgb = mix(diffuse, uWindupDark, outerDark * 0.85);
+          wsRgb = mix(wsRgb, uWindupBright, clamp(innerLock * 0.72 + waveFront * 0.92 + spokes, 0.0, 1.0));
+          float wsAlpha = clamp(fillMask + outerDark * 0.62 + innerLock * 0.56 + waveFront * 0.78 + spokes * 0.45, 0.0, 0.94) * (1.0 - smoothstep(1.0 - wsW, 1.0, wsR));
+          vec4 diffuseColor = vec4(wsRgb, wsAlpha);`,
+        );
+    };
+    return mat;
+  }
   const materials=[0x70d9ff,0xf45b67].map((color,teamIndex)=>({
     projectile:new THREE.MeshBasicMaterial({color,toneMapped:false}),
     backdrop:new THREE.MeshBasicMaterial({color:teamIndex===0?0x071b22:0x24090e,transparent:true,opacity:.56,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),
@@ -297,6 +337,7 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
     outline:new THREE.MeshBasicMaterial({color,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),
     rune:new THREE.MeshBasicMaterial({color:teamIndex===0?0xc4f6ff:0xffb5a8,transparent:true,opacity:.62,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),
     progress:new THREE.MeshBasicMaterial({color,transparent:true,opacity:.58,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),
+    sweep:patchWindupSweepShader(new THREE.MeshBasicMaterial({color,transparent:true,opacity:.86,side:THREE.DoubleSide,depthWrite:false,toneMapped:false}),teamIndex),
   }));
 
   const projectiles=new Map<number,Visual>(),zones=new Map<number,Visual>(),warnings=new Map<number,Visual>();
@@ -436,9 +477,21 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
         progress.name=`warning-progress-${entity.id}`;progress.rotation.x=-Math.PI/2;
         const totalTicks=Math.max(1,remainingTicks);
         const frac=THREE.MathUtils.clamp(remainingTicks/totalTicks,0,1);
-        visual={root:mesh,progress,from:nextPos.clone(),to:nextPos.clone(),radius:entity.radius,totalTicks,fracFrom:frac,fracTo:frac};
+        if(modernZoneRune){
+          const sweepMat=materials[entity.team]!.sweep;
+          const sweep=new THREE.Mesh(warningSweepGeometry,sweepMat);
+          sweep.name=`warning-sweep-${entity.id}`;sweep.rotation.x=-Math.PI/2;sweep.renderOrder=5;
+          sweep.onBeforeRender=()=>{
+            const u=sweepMat.userData['windupProgressUniform'] as {value:number}|undefined;
+            if(u)u.value=Number(sweep.userData['windupProgress']??0);
+          };
+          visual={root:mesh,progress,sweep,from:nextPos.clone(),to:nextPos.clone(),radius:entity.radius,totalTicks,fracFrom:frac,fracTo:frac};
+          root.add(sweep,mesh,progress);
+        }else{
+          visual={root:mesh,progress,from:nextPos.clone(),to:nextPos.clone(),radius:entity.radius,totalTicks,fracFrom:frac,fracTo:frac};
+          root.add(mesh,progress);
+        }
         warnings.set(entity.id,visual);
-        root.add(mesh,progress);
       }else{
         const totalTicks=Math.max(visual.totalTicks??1,remainingTicks,1);
         visual.totalTicks=totalTicks;
@@ -448,9 +501,16 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
       }
       visual.root.position.copy(nextPos);visual.root.scale.setScalar(entity.radius);
       visual.root.userData['abilityId']=entity.abilityId;visual.root.userData['triggerTick']=entity.triggerTick;
+      const currentFrac=visual.fracTo??1;
+      if(visual.sweep){
+        const p=1-currentFrac;
+        visual.sweep.position.set(entity.position.x,.062,entity.position.z);
+        visual.sweep.scale.setScalar(entity.radius);
+        visual.sweep.userData['windupProgress']=p;
+        visual.sweep.userData['easedFillRadius']=p*p*(3-2*p);
+      }
       if(visual.progress){
         visual.progress.position.set(entity.position.x,.068,entity.position.z);
-        const currentFrac=visual.fracTo??1;
         visual.progress.scale.setScalar(entity.radius*(.14+.78*currentFrac));
         visual.progress.userData['abilityId']=entity.abilityId;
         visual.progress.userData['triggerTick']=entity.triggerTick;
@@ -462,6 +522,7 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
       if(!seenWarnings.has(id)){
         root.remove(visual.root);
         if(visual.progress)root.remove(visual.progress);
+        if(visual.sweep)root.remove(visual.sweep);
         warnings.delete(id);
       }
     }
@@ -494,6 +555,11 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
         const frac=f0+(f1-f0)*alpha;
         visual.progress.scale.setScalar(visual.radius*(.14+.78*frac));
         visual.progress.userData['progressRatio']=frac;
+        if(visual.sweep){
+          const p=1-frac;
+          visual.sweep.userData['windupProgress']=p;
+          visual.sweep.userData['easedFillRadius']=p*p*(3-2*p);
+        }
       }
     }
   }
@@ -510,7 +576,7 @@ export function createEffects(scene:THREE.Scene,towerLaunchY=4.3){
       if(disposed)return;
       reset();scene.remove(root);
       projectileGeometry.dispose();headingGeometry.dispose();
-      warningGeometry.dispose();warningProgressGeometry.dispose();
+      warningGeometry.dispose();warningProgressGeometry.dispose();warningSweepGeometry.dispose();
       zoneGeometry.dispose();zoneBackdropGeometry.dispose();outlineGeometry.dispose();zoneRuneGeometry.dispose();
       lancetBodyGeometry.dispose();lancetTrailGeometry.dispose();lancetBodyMask.dispose();lancetTrailMask.dispose();
       morrowBodyGeometry.dispose();morrowCrownGeometry.dispose();

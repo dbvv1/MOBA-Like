@@ -42,15 +42,23 @@ export function createLightingPost(renderer:THREE.WebGLRenderer,scene:THREE.Scen
   ao.noiseTexture.wrapS=ao.noiseTexture.wrapT=THREE.RepeatWrapping;ao.noiseTexture.needsUpdate=true;
   ao.ssaoMaterial.uniforms['tNoise']!.value=ao.noiseTexture;
   ao.kernelRadius=1.4;ao.minDistance=.001;ao.maxDistance=.015;
+  const gradeTexel=new THREE.Vector2(1/1280,1/900);
   const grade=new ShaderPass({
-    uniforms:{tDiffuse:{value:null}},
+    uniforms:{tDiffuse:{value:null},uTexel:{value:gradeTexel}},
     vertexShader:'varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-    fragmentShader:`uniform sampler2D tDiffuse; varying vec2 vUv;
+    fragmentShader:`uniform sampler2D tDiffuse; uniform vec2 uTexel; varying vec2 vUv;
+      vec3 hdrPeak(vec2 uvOff){
+        vec3 s=texture2D(tDiffuse,vUv+uvOff).rgb;
+        float ls=dot(s,vec3(.2126,.7152,.0722));
+        return s*smoothstep(1.18,2.45,ls);
+      }
       void main(){vec4 source=texture2D(tDiffuse,vUv);vec3 c=source.rgb;
         float l=dot(c,vec3(.2126,.7152,.0722));
         vec3 balance=mix(vec3(.93,1.02,1.06),vec3(1.04,1.01,.94),smoothstep(.04,.65,l));
         vec3 twilightLift=vec3(0.0025,0.0048,0.0052)*(1.0-smoothstep(0.0,0.08,l));
-        gl_FragColor=vec4(max(c*balance+twilightLift,vec3(0.0)),source.a);}`
+        vec2 hStep=uTexel*2.25;
+        vec3 hiHalo=(hdrPeak(vec2(hStep.x,hStep.y))+hdrPeak(vec2(-hStep.x,hStep.y))+hdrPeak(vec2(hStep.x,-hStep.y))+hdrPeak(vec2(-hStep.x,-hStep.y)))*0.055;
+        gl_FragColor=vec4(max(c*balance+twilightLift+hiHalo,vec3(0.0)),source.a);}`
   });
   const bloom=withBloom?createSelectiveBloom(renderer,scene,camera,.34):null;
   const bloomCombine=new ShaderPass({
@@ -101,7 +109,7 @@ export function createLightingPost(renderer:THREE.WebGLRenderer,scene:THREE.Scen
     }
   }
   return {
-    resize(width:number,height:number,pixelRatio:number){composer.setPixelRatio(pixelRatio);composer.setSize(width,height);bloom?.setSize(Math.max(1,Math.floor(width*pixelRatio*.5)),Math.max(1,Math.floor(height*pixelRatio*.5)));},
+    resize(width:number,height:number,pixelRatio:number){composer.setPixelRatio(pixelRatio);composer.setSize(width,height);gradeTexel.set(1/Math.max(1,width*pixelRatio),1/Math.max(1,height*pixelRatio));bloom?.setSize(Math.max(1,Math.floor(width*pixelRatio*.5)),Math.max(1,Math.floor(height*pixelRatio*.5)));},
     render(){
       ao.ssaoMaterial.uniforms['cameraProjectionMatrix']!.value.copy(camera.projectionMatrix);
       ao.ssaoMaterial.uniforms['cameraInverseProjectionMatrix']!.value.copy(camera.projectionMatrixInverse);

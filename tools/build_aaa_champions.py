@@ -67,13 +67,81 @@ BAND_WOOD = 4
 BAND_CRYSTAL = 5
 
 
+def prune_and_dedup_animations(
+    ref_gltf: dict[str, Any],
+    ref_bin: bytes,
+    copy_ref_acc_fn: Any,
+) -> list[dict[str, Any]]:
+    """Strips redundant constant rest-pose channels (e.g. identity scale=[1,1,1]) & deduplicates shared samplers."""
+    accs_ref = ref_gltf.get("accessors", [])
+    bvs_ref = ref_gltf.get("bufferViews", [])
+    nodes_ref = ref_gltf.get("nodes", [])
+
+    def _read_f32_tuples(ai: int) -> list[tuple[float, ...]]:
+        ac = accs_ref[ai]
+        if ac["componentType"] != 5126:
+            return []
+        arity = gate.TYPE_ARITY[ac["type"]]
+        esz = 4 * arity
+        bv = bvs_ref[ac["bufferView"]]
+        stride = bv.get("byteStride", esz)
+        off0 = bv.get("byteOffset", 0) + ac.get("byteOffset", 0)
+        fmt = f"<{arity}f"
+        return [struct.unpack_from(fmt, ref_bin, off0 + k * stride) for k in range(ac["count"])]
+
+    out_anims: list[dict[str, Any]] = []
+    for anim in ref_gltf.get("animations", []):
+        samplers_in = anim.get("samplers", [])
+        channels_in = anim.get("channels", [])
+        kept_channels: list[dict[str, Any]] = []
+        for ch in channels_in:
+            tgt = ch.get("target", {})
+            ni = tgt.get("node")
+            path = tgt.get("path")
+            si = ch.get("sampler")
+            if ni is None or si is None or path not in ("translation", "rotation", "scale"):
+                kept_channels.append(json.loads(json.dumps(ch)))
+                continue
+            nd = nodes_ref[ni] if 0 <= ni < len(nodes_ref) else {}
+            vals = _read_f32_tuples(samplers_in[si]["output"])
+            is_rest_const = False
+            if vals:
+                if path == "scale":
+                    rest = tuple(float(x) for x in nd.get("scale", [1.0, 1.0, 1.0]))
+                    is_rest_const = all(max(abs(v[d] - rest[d]) for d in range(3)) <= 1e-5 for v in vals)
+                elif path == "translation":
+                    rest = tuple(float(x) for x in nd.get("translation", [0.0, 0.0, 0.0]))
+                    is_rest_const = all(max(abs(v[d] - rest[d]) for d in range(3)) <= 1e-5 for v in vals)
+                elif path == "rotation":
+                    rest = tuple(float(x) for x in nd.get("rotation", [0.0, 0.0, 0.0, 1.0]))
+                    is_rest_const = all(abs(sum(v[d] * rest[d] for d in range(4))) >= 1.0 - 1e-6 for v in vals)
+            if not is_rest_const:
+                kept_channels.append(json.loads(json.dumps(ch)))
+        if not kept_channels and channels_in:
+            kept_channels.append(json.loads(json.dumps(channels_in[0])))
+
+        remap_s: dict[int, int] = {}
+        new_samplers: list[dict[str, Any]] = []
+        for ch in kept_channels:
+            old_si = ch["sampler"]
+            if old_si not in remap_s:
+                smp = json.loads(json.dumps(samplers_in[old_si]))
+                smp["input"] = copy_ref_acc_fn(smp["input"])
+                smp["output"] = copy_ref_acc_fn(smp["output"])
+                remap_s[old_si] = len(new_samplers)
+                new_samplers.append(smp)
+            ch["sampler"] = remap_s[old_si]
+        out_anims.append({"name": anim.get("name", "clip"), "samplers": new_samplers, "channels": kept_channels})
+    return out_anims
+
+
 def _clamp_u8(v: float) -> int:
     return max(0, min(255, int(round(v))))
 
 
 def _build_team_trim_atlas(team: str) -> tuple[bytes, bytes, bytes, bytes]:
-    """Builds 128x128 entropy-friendly lossless (baseColor_png, normal_png, orm_png, emissive_png) from Nano Banana PBR maps."""
-    size = 128
+    """Builds 96x96 entropy-friendly lossless (baseColor_png, normal_png, orm_png, emissive_png) from Nano Banana PBR maps."""
+    size = 96
     stone_bc = Image.open(PBR_DIR / "stone_slabs_basecolor.webp").convert("RGB").resize((size, size), Image.Resampling.BILINEAR)
     stone_nm = Image.open(PBR_DIR / "stone_slabs_normal.webp").convert("RGB").resize((size, size), Image.Resampling.BILINEAR)
     basalt_bc = Image.open(PBR_DIR / "cracked_basalt_basecolor.webp").convert("RGB").resize((size, size), Image.Resampling.BILINEAR)
@@ -184,10 +252,10 @@ def _build_team_trim_atlas(team: str) -> tuple[bytes, bytes, bytes, bytes]:
                 rough = 48
                 metal = 112
 
-            # 2-LSB entropy-friendly quantization + exact unit-normal renormalization (a1dbv Wave AAA-3, bad_unit=0.0000)
-            fnx = (((nx & 0xFC) / 255.0) * 2.0 - 1.0)
-            fny = (((ny & 0xFC) / 255.0) * 2.0 - 1.0)
-            fnz = max(0.25, ((nz & 0xFC) / 255.0) * 2.0 - 1.0)
+            # 3-LSB entropy-friendly quantization + exact unit-normal renormalization (a1dbv Wave AAA-3, bad_unit=0.0000)
+            fnx = (((nx & 0xF8) / 255.0) * 2.0 - 1.0)
+            fny = (((ny & 0xF8) / 255.0) * 2.0 - 1.0)
+            fnz = max(0.25, ((nz & 0xF8) / 255.0) * 2.0 - 1.0)
             inv = 1.0 / math.sqrt(fnx * fnx + fny * fny + fnz * fnz)
             o_nm[x, y] = (
                 _clamp_u8((fnx * inv * 0.5 + 0.5) * 255.0),
@@ -195,7 +263,7 @@ def _build_team_trim_atlas(team: str) -> tuple[bytes, bytes, bytes, bytes]:
                 _clamp_u8((fnz * inv * 0.5 + 0.5) * 255.0),
             )
             o_bc[x, y] = (_clamp_u8(cr), _clamp_u8(cg), _clamp_u8(cb))
-            o_orm[x, y] = (ao & 0xFC, rough & 0xFC, metal & 0xFC)
+            o_orm[x, y] = (ao & 0xF8, rough & 0xF8, metal & 0xF8)
             o_em[x, y] = (em_r, em_g, em_b)
 
     def _to_png(im: Image.Image, *, quantize_colors: int = 0) -> bytes:
@@ -1119,6 +1187,8 @@ def _pack_champion_raw_glb(
         new_bvs.append(bv)
         return len(new_bvs) - 1
 
+    ref_acc_cache: dict[tuple[int, str, bool, bytes], int] = {}
+
     def _copy_ref_acc(old_ai: int) -> int:
         acc = dict(accs_ref[old_ai])
         bv = bvs_ref[acc["bufferView"]]
@@ -1130,22 +1200,22 @@ def _pack_champion_raw_glb(
         raw_s = bytearray()
         for k in range(acc["count"]):
             raw_s.extend(ref_bin[off0 + k * stride : off0 + k * stride + esz])
+        key = (ct, tp, bool(acc.get("normalized")), bytes(raw_s))
+        if key in ref_acc_cache:
+            return ref_acc_cache[key]
         acc.pop("byteOffset", None)
         acc["bufferView"] = _append_bv(bytes(raw_s))
         new_accs.append(acc)
+        ref_acc_cache[key] = len(new_accs) - 1
         return len(new_accs) - 1
 
-    # 1. Copy animation samplers & skin inverseBindMatrices verbatim from verified source rig
+    # 1. Copy skin inverseBindMatrices & deduplicated/pruned animation samplers from verified source rig
     skins = json.loads(json.dumps(ref_gltf["skins"]))
     for sk in skins:
         if "inverseBindMatrices" in sk:
             sk["inverseBindMatrices"] = _copy_ref_acc(sk["inverseBindMatrices"])
 
-    animations = json.loads(json.dumps(ref_gltf["animations"]))
-    for anim in animations:
-        for samp in anim.get("samplers", []):
-            samp["input"] = _copy_ref_acc(samp["input"])
-            samp["output"] = _copy_ref_acc(samp["output"])
+    animations = prune_and_dedup_animations(ref_gltf, ref_bin, _copy_ref_acc)
 
     # 2. Embed 4 PNG textures (BaseColor, Normal, ORM, Emissive)
     images = []

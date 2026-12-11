@@ -200,6 +200,16 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
   }
   function fit(){const width=captureView?.width??Math.max(host.clientWidth,1),height=captureView?.height??Math.max(host.clientHeight,1);renderer.setSize(width,height,false);camera.aspect=width/height;camera.updateProjectionMatrix();post?.resize(width,height,renderer.getPixelRatio());if(pointerInside)updateCursorFromClient();}
   fit();positionCamera();
+  let shadersPrewarmed=false;
+  if(forestLane){
+    const maybeAsync=(renderer as Partial<THREE.WebGLRenderer>).compileAsync;
+    if(typeof maybeAsync==='function'){
+      try{await maybeAsync.call(renderer,scene,camera);shadersPrewarmed=true;}catch{}
+    }else if(typeof (renderer as Partial<THREE.WebGLRenderer>).compile==='function'){
+      try{renderer.compile(scene,camera);shadersPrewarmed=true;}catch{}
+    }
+    alive();
+  }
   const onResize=()=>fit();window.addEventListener('resize',onResize);lifetime.defer(()=>window.removeEventListener('resize',onResize));
   function setPointer(clientX:number,clientY:number){lastClientX=clientX;lastClientY=clientY;pointerInside=true;updateCursorFromClient();}
   const rayHits:THREE.Intersection[]=[];
@@ -243,6 +253,13 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
     if(standards){snapshot=next;playerId=id;return;}
     snapshot=next;playerId=id;
     presentation.sync(next);battlefield.sync(next);effects.sync(next);impacts.sync(next);health.sync(next,actors,id);reach.sync(next,id);controls.sync(next,actors);trauma?.sync(next,id);
+    for(let ei=0;ei<next.events.length;ei++){
+      const ev=next.events[ei]!;
+      if((ev.type==='heroDamaged'||ev.type==='basicAttackHit')&&ev.hpDamage>0){
+        const heroNode=presentation.root.children.find(ch=>ch.name===`hero-${ev.targetId}`);
+        if(heroNode)heroNode.userData['aaaHitImpulse']=1;
+      }
+    }
     const player=findHeroById(next.heroes,id);
     if(player){
       marker.visible=player.alive;
@@ -273,6 +290,17 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
     // While playing, actions share the snapshot interpolation clock. After the
     // terminal snapshot, cosmetic tails may finish without advancing simulation.
     presentation.advance(seconds,snapshot?.status==='running'?alpha:undefined);battlefield.advance(seconds,alpha);effects.draw(alpha);impacts.draw(seconds);reach.draw(seconds);
+    if(seconds>0){
+      const decay=Math.exp(-seconds/.095);
+      for(let hi=0;hi<presentation.root.children.length;hi++){
+        const hNode=presentation.root.children[hi]!;
+        const prevHit=hNode.userData['aaaHitImpulse'];
+        if(typeof prevHit==='number'&&prevHit>0){
+          const nextHit=prevHit*decay;
+          hNode.userData['aaaHitImpulse']=nextHit>.003?nextHit:0;
+        }
+      }
+    }
     const playerRoot=resolvePlayerRoot(player?player.id:null);
     if(captureView?.pose)focus.set(captureView.pose.target.x,captureView.pose.target.y,captureView.pose.target.z);
     else if(cameraMode.following && playerRoot)focus.set(playerRoot.position.x,0,playerRoot.position.z);
@@ -328,6 +356,8 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
         hdrIblLoaded:Boolean(nbPack?.pmremTexture),
         pbrSplatActive:Boolean(nbPack),
         aaaChampionsLoaded:Boolean(aaaChampions),
+        aaaMinionsLoaded:Boolean(aaaMinions),
+        shadersPrewarmed,
         aaaChampionTriangles:aaaChampions?.totalTriangles??0,
         arenaSpotlights:arenaSpotlights.length,
         cc0NatureSource:(forestGroup?.userData['cc0NatureSource'] as string|undefined)??null,

@@ -28,8 +28,8 @@
         512,
         256
       ],
-      "bytes": 529457,
-      "sha256": "5eb7bb2dbb2099687d306ac47427a58ca93c3d5de5c88e99c93e2b48cf6c0fb6",
+      "bytes": 390665,
+      "sha256": "7ba14837b7f0a7e8f0d9d2823c0389e84aa4b1c59ae7718b67d9ef6b56ae4191",
       "peak_linear_radiance": 9.4001,
       "recommended_sun_direction": [
         -0.51367,
@@ -83,14 +83,14 @@
         },
         "normal": {
           "path": "runtime/pbr/stone_slabs_normal.webp",
-          "bytes": 392586,
-          "sha256": "a5e51fc80338ccea7acc10fbee92eb84e9c0e9a9a76d618fe94b424f3850742c",
+          "bytes": 152874,
+          "sha256": "403f964f0e54fc7f921e222e838407553534308687ceb9f80229ef368e85f35e",
           "chunk": "VP8L"
         },
         "orm": {
           "path": "runtime/pbr/stone_slabs_orm.webp",
-          "bytes": 260240,
-          "sha256": "3393cfc6b651f14673460ee21b11312f840743f9163c884b3b18eab195524ba8",
+          "bytes": 114462,
+          "sha256": "db96a07d7cc5a616e730acc78de21cf531c88f8dc351bcb08331e2447ce66fc0",
           "chunk": "VP8L"
         }
       },
@@ -126,14 +126,14 @@
         },
         "normal": {
           "path": "runtime/pbr/emerald_moss_normal.webp",
-          "bytes": 273760,
-          "sha256": "486a0ee2990643be41c3d8c9b38b67580a2ffd50f9b4f9c4e750005567bb8698",
+          "bytes": 80668,
+          "sha256": "5fa0ceeadc9ddd1479fcc7ea73d545c58bf485f65aa74b04d955f369b45da043",
           "chunk": "VP8L"
         },
         "orm": {
           "path": "runtime/pbr/emerald_moss_orm.webp",
-          "bytes": 118070,
-          "sha256": "83145548a70079d58f1fb82a08d67127bad8a725d180463f7038a88bc019390f",
+          "bytes": 49482,
+          "sha256": "2d4a0b6cc1c5fd739d30055cda0e135b403b6e95fe09684fbee013509d981ff3",
           "chunk": "VP8L"
         }
       },
@@ -169,14 +169,14 @@
         },
         "normal": {
           "path": "runtime/pbr/cracked_basalt_normal.webp",
-          "bytes": 252662,
-          "sha256": "dded920003daeb352114ef8271073345daa8178fb2aeea3c2671aa3f5429a1c9",
+          "bytes": 74268,
+          "sha256": "a5d6a9bb851a0c6a1f0db9dfbeff15b6106d0ef373b43d8003164f19523afd3b",
           "chunk": "VP8L"
         },
         "orm": {
           "path": "runtime/pbr/cracked_basalt_orm.webp",
-          "bytes": 109188,
-          "sha256": "f60ae432ae11d8e1acb0f703dec572019003a9d6f6b79784a2ecae86747a3206",
+          "bytes": 42724,
+          "sha256": "cb9bd11d497ea229bc4b240a6695261883a3dae3b382d6ebcf1f86f5c38dfce9",
           "chunk": "VP8L"
         }
       },
@@ -212,14 +212,14 @@
         },
         "normal": {
           "path": "runtime/pbr/arcane_water_normal.webp",
-          "bytes": 225680,
-          "sha256": "387ecc243b311f3e9afff67087bfaf68533fc91f6861c329fcdb75a828dabecf",
+          "bytes": 64550,
+          "sha256": "137f26aa6b66e859f409f263b6b320c3eab60d720eb2fe9af8a301bba9ecb09c",
           "chunk": "VP8L"
         },
         "orm": {
           "path": "runtime/pbr/arcane_water_orm.webp",
-          "bytes": 202536,
-          "sha256": "179aff3a75c4ec398d1bf4fc64c5de829534ef9629f1cca8ad7ef18c86f76d1a",
+          "bytes": 81478,
+          "sha256": "beca1f5f76bf4150e0de9aca66b7231cb0625406881e911c3c618bf8b14b2fe9",
           "chunk": "VP8L"
         }
       },
@@ -255,14 +255,14 @@
         },
         "normal": {
           "path": "runtime/pbr/pine_canopy_normal.webp",
-          "bytes": 351228,
-          "sha256": "50707556acbd5868cb3504bcf69c0b73644d780ab8b498b5da10ddb7225b61fd",
+          "bytes": 163338,
+          "sha256": "9e8d9a3f1ab7e4bd664ed94bd5f6ac77d33f071db422934ea1af79baf2537304",
           "chunk": "VP8L"
         },
         "orm": {
           "path": "runtime/pbr/pine_canopy_orm.webp",
-          "bytes": 143600,
-          "sha256": "9f2f703a09854dc9eb9ef2c4298b5ea14791693afd96dfea44e5906618b16363",
+          "bytes": 63176,
+          "sha256": "c591145788e538311d7af166957ca207219f8968f8a9f7d06d674b93ee741cfe",
           "chunk": "VP8L"
         }
       },

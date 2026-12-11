@@ -1926,6 +1926,8 @@ def quantize_pack_glb(
         new_bvs.append(bv_obj)
         return len(new_bvs) - 1
 
+    raw_acc_cache: dict[tuple[int, str, bool, int | None, bool, bytes], int] = {}
+
     def _copy_raw_acc(ai: int, *, target: int | None = None, compress_triangles: bool = False) -> int:
         ac = copy.deepcopy(accs_in[ai])
         bv = bvs_in[ac["bufferView"]]
@@ -1936,6 +1938,9 @@ def quantize_pack_glb(
         chunks = bytearray()
         for k in range(cnt):
             chunks.extend(bv_bytes[abo + k * step : abo + k * step + esz])
+        cache_key = (ct, atp, bool(ac.get("normalized")), target, compress_triangles, bytes(chunks))
+        if cache_key in raw_acc_cache:
+            return raw_acc_cache[cache_key]
         if target == 34963 and atp == "SCALAR" and ct in (5121, 5123, 5125) and (cnt % 3) == 0:
             ifmt_in = "<" + COMP_FMT[ct]
             idxs = [struct.unpack_from(ifmt_in, chunks, k * COMP_BYTES[ct])[0] for k in range(cnt)]
@@ -1956,6 +1961,7 @@ def quantize_pack_glb(
             ac["bufferView"] = bvi
             ac["byteOffset"] = 0
             new_accs.append(ac)
+            raw_acc_cache[cache_key] = len(new_accs) - 1
             return len(new_accs) - 1
         use_attr_mopt = target == 34962 and (esz % 4) == 0 and esz <= 256
         bvi = _append_bv(
@@ -1969,6 +1975,7 @@ def quantize_pack_glb(
         ac["bufferView"] = bvi
         ac["byteOffset"] = 0
         new_accs.append(ac)
+        raw_acc_cache[cache_key] = len(new_accs) - 1
         return len(new_accs) - 1
 
     # Preserve embedded bufferView images

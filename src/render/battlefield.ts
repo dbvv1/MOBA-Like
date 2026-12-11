@@ -86,11 +86,17 @@ export function createBattlefield(catalog:ContentCatalog,assets:BattleAssets,lig
     const elapsedLogic=Math.max(1/catalog.rules.tickRate,snapshot.timeSeconds-logicTime);
     tick=snapshot.tick;terminal=snapshot.status!=='running';logicTime=snapshot.timeSeconds;
     for(const event of snapshot.events){
+      if(event.type==='basicAttackHit'&&event.hpDamage>0){
+        const hitActor=actors.get(event.targetId);
+        if(hitActor&&!hitActor.death)hitActor.root.userData['aaaHitImpulse']=1;
+      }
       if(event.type!=='minionDied')continue;
       const actor=actors.get(event.entityId);if(!actor||actor.kind!=='minion'||actor.death)continue;
       const action=actor.actions.get('death');if(!action){remove(event.entityId);continue;}
       actor.from.set(event.position.x,0,event.position.z);actor.to.copy(actor.from);actor.root.position.copy(actor.to);
       delete actor.root.userData['simEntityId'];
+      actor.root.userData['aaaHitImpulse']=0;
+      actor.root.userData['aaaDissolve']=0;
       for(const other of actor.actions.values())other.stop();
       action.reset().setEffectiveTimeScale(1).setLoop(THREE.LoopOnce,1);action.clampWhenFinished=true;action.play();
       actor.action='death';actor.activeClip='death';actor.death={elapsed:0,duration:action.getClip().duration};actor.mixer.update(0);
@@ -152,8 +158,16 @@ export function createBattlefield(catalog:ContentCatalog,assets:BattleAssets,lig
       // match state may finish the tail without advancing gameplay.
       actor.death.elapsed+=Math.max(0,seconds);
       if(actor.death.elapsed>=actor.death.duration+.15){remove(id);continue;}
+      const dissolveStart=actor.death.duration*.22;
+      const dissolveSpan=Math.max(.12,actor.death.duration*.78+.12);
+      actor.root.userData['aaaDissolve']=THREE.MathUtils.clamp((actor.death.elapsed-dissolveStart)/dissolveSpan,0,.96);
       actor.mixer.update(Math.max(0,seconds));
     }else{
+      const prevHit=actor.root.userData['aaaHitImpulse'];
+      if(typeof prevHit==='number'&&prevHit>0){
+        const nextHit=prevHit*Math.exp(-Math.max(0,seconds)/.095);
+        actor.root.userData['aaaHitImpulse']=nextHit>.003?nextHit:0;
+      }
       actor.root.position.lerpVectors(actor.from,actor.to,terminal?1:alpha);
       actor.visualTime=Math.max(actor.visualTime,logicTime-(terminal?0:(1-alpha)/catalog.rules.tickRate));
       const cycle=actor.events.inspect().attack,strike=actor.actions.get('attack');

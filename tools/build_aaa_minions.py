@@ -401,6 +401,8 @@ def _pack_minion_raw_glb(
         new_bvs.append(bv)
         return len(new_bvs) - 1
 
+    ref_acc_cache: dict[tuple[int, str, bool, bytes], int] = {}
+
     def _copy_ref_acc(acc_idx: int) -> int:
         acc = json.loads(json.dumps(ref_gltf["accessors"][acc_idx]))
         bv = ref_gltf["bufferViews"][acc["bufferView"]]
@@ -413,9 +415,13 @@ def _pack_minion_raw_glb(
         raw_s = bytearray()
         for k in range(acc["count"]):
             raw_s.extend(ref_bin[off0 + k * stride : off0 + k * stride + esz])
+        key = (acc["componentType"], acc["type"], bool(acc.get("normalized")), bytes(raw_s))
+        if key in ref_acc_cache:
+            return ref_acc_cache[key]
         acc.pop("byteOffset", None)
         acc["bufferView"] = _append_bv(bytes(raw_s))
         new_accs.append(acc)
+        ref_acc_cache[key] = len(new_accs) - 1
         return len(new_accs) - 1
 
     skins = json.loads(json.dumps(ref_gltf["skins"]))
@@ -423,11 +429,7 @@ def _pack_minion_raw_glb(
         if "inverseBindMatrices" in sk:
             sk["inverseBindMatrices"] = _copy_ref_acc(sk["inverseBindMatrices"])
 
-    animations = json.loads(json.dumps(ref_gltf["animations"]))
-    for anim in animations:
-        for samp in anim.get("samplers", []):
-            samp["input"] = _copy_ref_acc(samp["input"])
-            samp["output"] = _copy_ref_acc(samp["output"])
+    animations = champs.prune_and_dedup_animations(ref_gltf, ref_bin, _copy_ref_acc)
 
     images = []
     textures = []

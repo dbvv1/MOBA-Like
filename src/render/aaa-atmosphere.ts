@@ -208,10 +208,23 @@ export function applyEnvironmentIblToRoot(root:THREE.Object3D,envTexture:THREE.T
  * strongest on silhouettes that face the low sun or the sky and stays saturated so it reads
  * as painted light instead of a grey halo.
  */
+function readAncestorCombatState(node:THREE.Object3D):{hit:number;dissolve:number}{
+  let cur:THREE.Object3D|null=node;
+  let hit=0,dissolve=0;
+  for(let depth=0;depth<5&&cur;depth++,cur=cur.parent){
+    const ud=cur.userData;
+    if(ud){
+      if(typeof ud['aaaHitImpulse']==='number'&&ud['aaaHitImpulse']>hit)hit=ud['aaaHitImpulse'];
+      if(typeof ud['aaaDissolve']==='number'&&ud['aaaDissolve']>dissolve)dissolve=ud['aaaDissolve'];
+    }
+  }
+  return {hit,dissolve};
+}
+
 export function applyHeroRimLight(root:THREE.Object3D,rimColorHex:number,rimStrength=0.34):number{
   let patched=0;
   const rim=new THREE.Color(rimColorHex);
-  const tag=`hero-rim-${rimColorHex.toString(16)}-${Math.round(rimStrength*100)}`;
+  const tag=`hero-rim-v2-${rimColorHex.toString(16)}-${Math.round(rimStrength*100)}`;
   root.traverse(node=>{
     const mesh=node as THREE.Mesh;
     if(!mesh.isMesh||!mesh.material)return;
@@ -220,6 +233,10 @@ export function applyHeroRimLight(root:THREE.Object3D,rimColorHex:number,rimStre
       if(!(mat instanceof THREE.MeshStandardMaterial))continue;
       if(mat.userData['heroRimTag']===tag)continue;
       mat.userData['heroRimTag']=tag;
+      const hitUniform={value:0};
+      const dissolveUniform={value:0};
+      mat.userData['aaaHitUniform']=hitUniform;
+      mat.userData['aaaDissolveUniform']=dissolveUniform;
       const prevCompile=mat.onBeforeCompile;
       const prevKey=mat.customProgramCacheKey?.bind(mat);
       mat.customProgramCacheKey=()=>`${prevKey?prevKey():''}|${tag}`;
@@ -227,15 +244,31 @@ export function applyHeroRimLight(root:THREE.Object3D,rimColorHex:number,rimStre
         prevCompile?.call(mat,shader,renderer);
         shader.uniforms['uHeroRimColor']={value:rim};
         shader.uniforms['uHeroRimStrength']={value:rimStrength};
+        shader.uniforms['uAaaHitImpulse']=hitUniform;
+        shader.uniforms['uAaaDissolve']=dissolveUniform;
+        const hasVert=typeof shader.vertexShader==='string';
+        if(hasVert){
+          shader.vertexShader=shader.vertexShader
+            .replace('#include <common>','#include <common>\nvarying vec3 vAaaLocalPos;')
+            .replace('#include <begin_vertex>','#include <begin_vertex>\nvAaaLocalPos = transformed;');
+        }
+        const posExpr=hasVert?'vAaaLocalPos':'vViewPosition';
         shader.fragmentShader=shader.fragmentShader.replace(
           '#include <common>',
-          '#include <common>\nuniform vec3 uHeroRimColor;\nuniform float uHeroRimStrength;',
+          `#include <common>\nuniform vec3 uHeroRimColor;\nuniform float uHeroRimStrength;\nuniform float uAaaHitImpulse;\nuniform float uAaaDissolve;${hasVert?'\nvarying vec3 vAaaLocalPos;':''}`,
         );
         shader.fragmentShader=shader.fragmentShader.replace(
           '#include <dithering_fragment>',
-          'vec3 heroRimN = normalize(normal);\n'
+          'if (uAaaDissolve > 0.001) {\n'
+          +`  float aaaNoise = fract(sin(dot(${posExpr} * 6.4, vec3(12.9898, 78.233, 37.719))) * 43758.5453);\n`
+          +'  if (aaaNoise < uAaaDissolve) discard;\n'
+          +'  float aaaBurn = 1.0 - smoothstep(uAaaDissolve, uAaaDissolve + 0.085, aaaNoise);\n'
+          +'  gl_FragColor.rgb += (uHeroRimColor * 2.3 + vec3(0.62, 0.26, 0.07)) * aaaBurn;\n'
+          +'}\n'
+          +'vec3 heroRimN = normalize(normal);\n'
           +'vec3 heroRimV = normalize(vViewPosition);\n'
-          +'float heroRimFresnel = pow(1.0 - clamp(dot(heroRimN, heroRimV), 0.0, 1.0), 2.1);\n'
+          +'float heroRimDot = clamp(dot(heroRimN, heroRimV), 0.0, 1.0);\n'
+          +'float heroRimFresnel = pow(1.0 - heroRimDot, 2.1);\n'
           +'float heroRimSky = clamp(dot(heroRimN, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)) * 0.5 + 0.5, 0.0, 1.0);\n'
           +'float heroRimDirectional = 0.55 + 0.45 * heroRimSky;\n'
           +'#if NUM_DIR_LIGHTS > 0\n'
@@ -246,11 +279,27 @@ export function applyHeroRimLight(root:THREE.Object3D,rimColorHex:number,rimStre
           +'float heroRimLuma = dot(uHeroRimColor, vec3(0.299, 0.587, 0.114));\n'
           +'vec3 heroRimTint = clamp(mix(vec3(heroRimLuma), uHeroRimColor, 1.3), 0.0, 1.0);\n'
           +'gl_FragColor.rgb += heroRimTint * heroRimFresnel * heroRimDirectional * uHeroRimStrength;\n'
+          +'if (uAaaHitImpulse > 0.001) {\n'
+          +'  float aaaHitFresnel = pow(1.0 - heroRimDot, 2.8);\n'
+          +'  gl_FragColor.rgb += vec3(1.0, 0.96, 0.89) * (0.35 + 0.85 * aaaHitFresnel) * uAaaHitImpulse * 1.35;\n'
+          +'}\n'
           +'#include <dithering_fragment>',
         );
       };
       mat.needsUpdate=true;
       patched++;
+    }
+    if(mesh.userData['aaaCombatHooked']!==true){
+      mesh.userData['aaaCombatHooked']=true;
+      const prevBefore=mesh.onBeforeRender;
+      mesh.onBeforeRender=function(renderer,scene,camera,geometry,material,group){
+        prevBefore?.call(this,renderer,scene,camera,geometry,material,group);
+        const state=readAncestorCombatState(this);
+        const hu=material.userData?.['aaaHitUniform'] as {value:number}|undefined;
+        const du=material.userData?.['aaaDissolveUniform'] as {value:number}|undefined;
+        if(hu)hu.value=state.hit;
+        if(du)du.value=state.dissolve;
+      };
     }
   });
   return patched;
