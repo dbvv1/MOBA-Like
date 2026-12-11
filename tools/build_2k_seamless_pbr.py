@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 
 import numpy as np
@@ -25,9 +26,7 @@ from PIL import Image, ImageFilter
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PBR_DIR = REPO_ROOT / "asset-pipeline" / "nano-banana" / "runtime" / "pbr"
 EARTH_ALBEDO = REPO_ROOT / "asset-pipeline" / "terrain-composition" / "exported" / "earth-albedo.webp"
-NB_EXTERNAL_MASTERS = (
-    REPO_ROOT.parent / ".autopilot-state" / "artifacts" / "MOBA-Like" / "round16" / "pbr_tmp"
-)
+NB_EXTERNAL_MASTERS = Path(os.environ["NB_MASTERS_DIR"]) if os.environ.get("NB_MASTERS_DIR") else None
 
 
 def _periodic_value_noise(res: int, freq: int, seed: int) -> np.ndarray:
@@ -61,12 +60,14 @@ def _periodic_fbm(res: int, base_freq: int, octaves: int, seed: int, gain: float
 
 
 def _resolve_master_path(name: str) -> Path:
-    candidates = [
-        NB_EXTERNAL_MASTERS / f"{name}_v2" / f"{name}_healed_basecolor.png",
-        NB_EXTERNAL_MASTERS / name / f"{name}_in_basecolor.png",
-        NB_EXTERNAL_MASTERS / f"{name}_in.png",
-        PBR_DIR / f"{name}_basecolor.webp",
-    ]
+    candidates: list[Path] = []
+    if NB_EXTERNAL_MASTERS is not None:
+        candidates.extend([
+            NB_EXTERNAL_MASTERS / f"{name}_v2" / f"{name}_healed_basecolor.png",
+            NB_EXTERNAL_MASTERS / name / f"{name}_in_basecolor.png",
+            NB_EXTERNAL_MASTERS / f"{name}_in.png",
+        ])
+    candidates.append(PBR_DIR / f"{name}_basecolor.webp")
     for p in candidates:
         if p.is_file():
             return p
