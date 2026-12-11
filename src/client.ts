@@ -101,7 +101,7 @@ async function boot(mode:'prompt'|'new'='prompt'){
       await new Promise<void>(resolve=>setTimeout(resolve,0));current();
     }):new LocalMatch({seed:1,contentVersion,heroIdsByTeam,maxMatchSeconds:getContent(contentVersion).rules.maxMatchSeconds,botSeed:1002,botDifficulty:'normal'},navigation,SAVE_COMPATIBILITY_ID);
     current();const sim=match.simulation;
-    const audioPolicy=audioPolicyFromSearch(location.search);
+    const audioPolicy=audioPolicyFromSearch(location.search,document.documentElement.dataset['defaultAudio']);
     const sound=createBattleAudio(soundEnabled,audioPolicy);lifetime.defer(()=>sound.dispose());
     const uiCues=typeof createUiCues==='function'?createUiCues(soundEnabled):null;
     if(uiCues)lifetime.defer(()=>uiCues.dispose());

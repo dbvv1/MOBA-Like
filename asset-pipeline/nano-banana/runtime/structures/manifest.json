@@ -1,0 +1,48 @@
+{
+  "schema": "moba-like-blender45-structures/v1",
+  "generator": "Blender 4.5.16 LTS headless (--background --factory-startup)",
+  "structures": [
+    {
+      "id": "tower-teal",
+      "file": "runtime/structures/tower-teal.glb",
+      "triangles": 43704,
+      "bytes": 847376,
+      "sha256": "767ec426cfc40f6bbdfb7aac5544d0a9a761da4f0178eabd11d5e9b608f86e9d"
+    },
+    {
+      "id": "tower-rust",
+      "file": "runtime/structures/tower-rust.glb",
+      "triangles": 43704,
+      "bytes": 847376,
+      "sha256": "825c8a5826312d544f169da240aabefdc12dd648f160b4f0fb191f89759375d1"
+    },
+    {
+      "id": "barracks-teal",
+      "file": "runtime/structures/barracks-teal.glb",
+      "triangles": 52872,
+      "bytes": 1042760,
+      "sha256": "beff306b567d7bbf9d5ed0b271ba642bc6bf133694992b93af28a7dc1f5a0d1b"
+    },
+    {
+      "id": "barracks-rust",
+      "file": "runtime/structures/barracks-rust.glb",
+      "triangles": 52872,
+      "bytes": 1042760,
+      "sha256": "b2b675fd5d06cb2f70b0d933442196a2d2512cfca72b13bb097a56e5ea6df55b"
+    },
+    {
+      "id": "base-teal",
+      "file": "runtime/structures/base-teal.glb",
+      "triangles": 67072,
+      "bytes": 1328428,
+      "sha256": "cd064c4ab7eba2b0e090e6ad84fc11fe8e2040e3fa6f88227a49adda39c82db4"
+    },
+    {
+      "id": "base-rust",
+      "file": "runtime/structures/base-rust.glb",
+      "triangles": 67072,
+      "bytes": 1328428,
+      "sha256": "4a437c2d46a790730252999dfb9d7750b59314b23a8756b0beaefcf3b603b699"
+    }
+  ]
+}

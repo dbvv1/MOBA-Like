@@ -1,5 +1,5 @@
 import {AUGMENTS,isAugmentId} from '../content/augments.js';
-import {augmentIconUrl} from './augment-icons.js';
+import {augmentBadgeUrl,augmentIconUrl} from './augment-icons.js';
 import {equipmentIconUrl} from './equipment-icons.js';
 import {matchResult} from './battle-state.js';
 import type {ContentCatalog,TeamId} from '../content/types.js';
@@ -447,7 +447,7 @@ export function createScoreboard(
           augRef.lastAugmentId=augId;
           if(augId&&isAugmentId(augId)){
             const augDef=AUGMENTS[augId];
-            augRef.img.src=augmentIconUrl(augId)??'';
+            augRef.img.src=augmentBadgeUrl(augId)??augmentIconUrl(augId)??'';
             augRef.img.title=`${augDef.name} — ${augDef.summary}`;
             augRef.img.hidden=false;
           }else{

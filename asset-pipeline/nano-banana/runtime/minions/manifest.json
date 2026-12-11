@@ -8,72 +8,72 @@
       "minionKind": "melee",
       "team": "teal",
       "file": "runtime/minions/melee-teal.glb",
-      "bytes": 103556,
-      "sha256": "b5432157366577b6010ec98314f375072d905a2c74cf41621138bd8f570be46e",
+      "bytes": 72824,
+      "sha256": "9b6fa2db80517d6d1bba5bc80c91e63ba69bc9ec17310e00698492c12a9f481d",
       "triangles": 4234,
       "images": 4,
       "quantized": true,
-      "compressionRatio": 0.4574
-    },
-    {
-      "id": "melee-rust",
-      "minionKind": "melee",
-      "team": "rust",
-      "file": "runtime/minions/melee-rust.glb",
-      "bytes": 103324,
-      "sha256": "787b4e3f5fafa8d11d8f70bb76f2223dfff690b149f6869b7c4ae5828c8150e2",
-      "triangles": 4234,
-      "images": 4,
-      "quantized": true,
-      "compressionRatio": 0.4568
+      "compressionRatio": 0.5917
     },
     {
       "id": "ranged-teal",
       "minionKind": "ranged",
       "team": "teal",
       "file": "runtime/minions/ranged-teal.glb",
-      "bytes": 105456,
-      "sha256": "d603ec0f15f953c926df229e1ac13dda643383aec96f2d5fe4ab23fa1ca819de",
+      "bytes": 74384,
+      "sha256": "247ff117f64ad1de04430ea32a1f1f2b0dbaf121a29535f0665b51ddc9d74af0",
       "triangles": 4620,
       "images": 4,
       "quantized": true,
-      "compressionRatio": 0.4398
-    },
-    {
-      "id": "ranged-rust",
-      "minionKind": "ranged",
-      "team": "rust",
-      "file": "runtime/minions/ranged-rust.glb",
-      "bytes": 105232,
-      "sha256": "192d92a58ccf9cb851b1c8d7e2a6f6499e24aab1ac165644b0722443450dc06f",
-      "triangles": 4620,
-      "images": 4,
-      "quantized": true,
-      "compressionRatio": 0.4393
+      "compressionRatio": 0.5721
     },
     {
       "id": "siege-teal",
       "minionKind": "siege",
       "team": "teal",
       "file": "runtime/minions/siege-teal.glb",
-      "bytes": 117008,
-      "sha256": "33c341e5df8d7d8769b8b5cea91408c7cab9807582bc4a5e22e73c96f1bf17e1",
+      "bytes": 85904,
+      "sha256": "111a861b938e759f23f6d02e0aec4c2afab7390a75ea739cc1442c97a0bdc46f",
       "triangles": 7120,
       "images": 4,
       "quantized": true,
-      "compressionRatio": 0.3481
+      "compressionRatio": 0.4658
+    },
+    {
+      "id": "melee-rust",
+      "minionKind": "melee",
+      "team": "rust",
+      "file": "runtime/minions/melee-rust.glb",
+      "bytes": 72824,
+      "sha256": "0839fff50b8e8aca8e071bf212ae244e1f7bf7cfca78330f1990c574928610bd",
+      "triangles": 4234,
+      "images": 4,
+      "quantized": true,
+      "compressionRatio": 0.5919
+    },
+    {
+      "id": "ranged-rust",
+      "minionKind": "ranged",
+      "team": "rust",
+      "file": "runtime/minions/ranged-rust.glb",
+      "bytes": 74384,
+      "sha256": "d7c53cb1ac551b8170273852b0bb91d73445319680644ba889eba429c34fa3b5",
+      "triangles": 4620,
+      "images": 4,
+      "quantized": true,
+      "compressionRatio": 0.5723
     },
     {
       "id": "siege-rust",
       "minionKind": "siege",
       "team": "rust",
       "file": "runtime/minions/siege-rust.glb",
-      "bytes": 117012,
-      "sha256": "c1601f755c9dce1bd735e79f6cb25bf47a3f84a226e7940e5b54b2127befc2dc",
+      "bytes": 85904,
+      "sha256": "a00bce1577b10319b2013779e659e796e915dd7a5d9e64945a7f13d0a0d4e1ee",
       "triangles": 7120,
       "images": 4,
       "quantized": true,
-      "compressionRatio": 0.3481
+      "compressionRatio": 0.466
     }
   ]
 }

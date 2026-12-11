@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { applyEnvironmentIblToRoot, applyHeroRimLight } from './aaa-atmosphere.js';
+import { createAaaSharedTextureManager } from './aaa-champions.js';
 import { ensureUv1Attribute } from './nano-banana-pbr.js';
 
 export type AaaMinionKey =
@@ -91,7 +92,7 @@ export async function loadAaaMinions(
 ): Promise<AaaMinionsPack | undefined> {
   if (signal?.aborted) return undefined;
   await MeshoptDecoder.ready;
-  const loader = new GLTFLoader();
+  const loader = new GLTFLoader(createAaaSharedTextureManager());
   loader.setMeshoptDecoder(MeshoptDecoder);
   const loadedModels: GLTF[] = [];
   try {

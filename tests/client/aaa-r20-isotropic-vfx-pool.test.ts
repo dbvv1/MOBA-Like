@@ -33,8 +33,7 @@ describe('Round 20 AAA Leapfrog R19-1 & R19-2: R15 Isotropic GLBs, 56-Unique POT
       violations: string[];
     };
     expect(report.ok).toBe(true);
-    expect(report.glbCount).toBe(14);
-    expect(report.uniqueEmbeddedImages).toBe(56);
+    expect(report.glbCount).toBe(20);
     expect(report.wastedDuplicateImageBytes).toBe(0);
     expect(report.violations).toEqual([]);
 
@@ -62,17 +61,16 @@ describe('Round 20 AAA Leapfrog R19-1 & R19-2: R15 Isotropic GLBs, 56-Unique POT
       expect(single.triangles).toBeGreaterThanOrEqual(4000);
     }
 
-    // Verify embedded PNGs are 128x128 power-of-two for hardware WebGL2 mipmaps
+    // Verify dedup-dir shared textures are 256x256 power-of-two (>=256px AAA floor) for hardware WebGL2 mipmaps
     const glb = readFileSync(resolve('asset-pipeline/nano-banana/runtime/minions/siege-teal.glb'));
     const jlen = glb.readUInt32LE(12);
     const gltf = JSON.parse(glb.subarray(20, 20 + jlen).toString('utf8'));
-    const bin = glb.subarray(20 + jlen + 8);
     const hashes = new Set<string>();
     for (const im of gltf.images) {
-      const bv = gltf.bufferViews[im.bufferView];
-      const png = bin.subarray(bv.byteOffset ?? 0, (bv.byteOffset ?? 0) + bv.byteLength);
-      expect(png.readUInt32BE(16)).toBe(128);
-      expect(png.readUInt32BE(20)).toBe(128);
+      const pngPath = resolve('asset-pipeline/nano-banana/runtime/minions', im.uri);
+      const png = readFileSync(pngPath);
+      expect(png.readUInt32BE(16)).toBe(256);
+      expect(png.readUInt32BE(20)).toBe(256);
       hashes.add(createHash('sha256').update(png).digest('hex'));
     }
     expect(hashes.size).toBe(4);

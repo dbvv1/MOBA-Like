@@ -19,6 +19,28 @@ export interface AaaChampionsPack {
   readonly dispose: () => void;
 }
 
+const SHARED_TEXTURE_GLOB = import.meta.glob(
+  '../../asset-pipeline/nano-banana/runtime/shared_textures/*.png',
+  { query: '?url', import: 'default', eager: true },
+) as Record<string, string>;
+
+const SHARED_TEXTURE_BY_NAME = new Map<string, string>(
+  Object.entries(SHARED_TEXTURE_GLOB).map(([relPath, assetUrl]) => [
+    relPath.slice(relPath.lastIndexOf('/') + 1),
+    assetUrl,
+  ]),
+);
+
+export function createAaaSharedTextureManager(): THREE.LoadingManager {
+  const manager = new THREE.LoadingManager();
+  manager.setURLModifier((url) => {
+    const clean = url.split('?')[0]!.split('#')[0]!;
+    const base = clean.slice(clean.lastIndexOf('/') + 1);
+    return SHARED_TEXTURE_BY_NAME.get(base) ?? url;
+  });
+  return manager;
+}
+
 const CHAMPION_URLS = {
   veyra: {
     blue: new URL('../../asset-pipeline/nano-banana/runtime/champions/veyra-teal.glb', import.meta.url).href,
@@ -102,7 +124,7 @@ export async function loadAaaChampions(
 ): Promise<AaaChampionsPack | undefined> {
   if (signal?.aborted) return undefined;
   await MeshoptDecoder.ready;
-  const loader = new GLTFLoader();
+  const loader = new GLTFLoader(createAaaSharedTextureManager());
   loader.setMeshoptDecoder(MeshoptDecoder);
   const loadedModels: GLTF[] = [];
   try {

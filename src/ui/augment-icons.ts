@@ -13,6 +13,18 @@ const ICONS:Readonly<Record<AugmentId,string>>={
   titan_sunder:hexSvg('#c9a0ff','<path d="M13 15 H27 L24 23 H16 Z M20 23 V30" fill="#c9a0ff" stroke="#efe2ff" stroke-width="1.4" stroke-linejoin="round"/>'),
 };
 
+const BADGE_URLS:Readonly<Record<AugmentId,string>>={
+  spellblade_resonance:new URL('../../asset-pipeline/nano-banana/runtime/ui/augments/spellblade_resonance.webp',import.meta.url).href,
+  stormstride_surge:new URL('../../asset-pipeline/nano-banana/runtime/ui/augments/stormstride_surge.webp',import.meta.url).href,
+  bastion_aegis:new URL('../../asset-pipeline/nano-banana/runtime/ui/augments/bastion_aegis.webp',import.meta.url).href,
+  executioners_brand:new URL('../../asset-pipeline/nano-banana/runtime/ui/augments/executioners_brand.webp',import.meta.url).href,
+  titan_sunder:new URL('../../asset-pipeline/nano-banana/runtime/ui/augments/titan_sunder.webp',import.meta.url).href,
+};
+
 export function augmentIconUrl(id:string):string|null{
   return Object.hasOwn(ICONS,id)?ICONS[id as AugmentId]:null;
+}
+
+export function augmentBadgeUrl(id:string):string|null{
+  return Object.hasOwn(BADGE_URLS,id)?BADGE_URLS[id as AugmentId]:null;
 }

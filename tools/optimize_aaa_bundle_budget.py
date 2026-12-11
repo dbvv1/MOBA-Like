@@ -175,8 +175,6 @@ def main() -> int:
         "asset-pipeline/quiet-family/exported/earth.webp",
         "asset-pipeline/quiet-family/exported/forest.webp",
         "asset-pipeline/quiet-family/exported/wall.webp",
-        "asset-pipeline/terrain-composition/exported/earth-albedo.webp",
-        "asset-pipeline/terrain-composition/exported/forest-albedo.webp",
     ):
         p = REPO_ROOT / rel
         if p.exists():
@@ -184,8 +182,72 @@ def main() -> int:
             webp_before += b
             webp_after += a
 
+    for rel in (
+        "asset-pipeline/terrain-composition/exported/earth-albedo.webp",
+        "asset-pipeline/terrain-composition/exported/forest-albedo.webp",
+    ):
+        p = REPO_ROOT / rel
+        if p.exists():
+            b = p.stat().st_size
+            im_tc = Image.open(p).convert("RGB")
+            buf_tc = io.BytesIO()
+            im_tc.save(buf_tc, format="WEBP", quality=88, method=6)
+            if len(buf_tc.getvalue()) < b:
+                p.write_bytes(buf_tc.getvalue())
+            a = p.stat().st_size
+            webp_before += b
+            webp_after += a
+
     subprocess.check_call([sys.executable, str(REPO_ROOT / "tools" / "build_aaa_champions.py")], cwd=str(REPO_ROOT))
     subprocess.check_call([sys.executable, str(REPO_ROOT / "tools" / "build_aaa_minions.py")], cwd=str(REPO_ROOT))
+
+    rt_dir = REPO_ROOT / "asset-pipeline" / "nano-banana" / "runtime"
+    # Quantize-pack any Blender 4.5 exported structures in runtime/structures/ and remove raw temp PNGs
+    struct_dir = rt_dir / "structures"
+    if struct_dir.exists():
+        sys.path.insert(0, str(REPO_ROOT / "tools"))
+        import audit_aaa_dynamic_glb_gate as gate_mod
+        for s_glb in sorted(struct_dir.glob("*.glb")):
+            tmp_glb = s_glb.with_suffix(".qtmp.glb")
+            gate_mod.quantize_pack_glb(s_glb, tmp_glb, meshopt_compress=True)
+            tmp_glb.replace(s_glb)
+        struct_tex_tmp = struct_dir / "textures"
+        if struct_tex_tmp.exists():
+            for tp in struct_tex_tmp.glob("*"):
+                tp.unlink()
+            struct_tex_tmp.rmdir()
+
+    shared_dir = rt_dir / "shared_textures"
+    if shared_dir.exists():
+        for old_tex in shared_dir.glob("*"):
+            old_tex.unlink()
+    subprocess.check_call(
+        [
+            sys.executable,
+            str(REPO_ROOT / "tools" / "audit_aaa_dynamic_glb_gate.py"),
+            "dedup-dir",
+            str(rt_dir),
+            str(rt_dir),
+            "--tex-subdir",
+            "shared_textures",
+            "--min-refs",
+            "2",
+        ],
+        cwd=str(REPO_ROOT),
+    )
+
+    # Refresh champions, minions & structures manifest sizes/sha256 after dedup-dir externalization
+    for sub, key_name in (("champions", "champions"), ("minions", "minions"), ("structures", "structures")):
+        sm_path = rt_dir / sub / "manifest.json"
+        if sm_path.exists():
+            sm = json.loads(sm_path.read_text(encoding="utf-8"))
+            for rec in sm.get(key_name, []):
+                gp = REPO_ROOT / "asset-pipeline" / "nano-banana" / rec["file"]
+                if gp.is_file():
+                    gb = gp.read_bytes()
+                    rec["bytes"] = len(gb)
+                    rec["sha256"] = hashlib.sha256(gb).hexdigest()
+            sm_path.write_text(json.dumps(sm, indent=2) + "\n", encoding="utf-8", newline="\n")
 
     nb_dir = REPO_ROOT / "asset-pipeline" / "nano-banana"
     mf_path = nb_dir / "manifest.json"

@@ -59,12 +59,12 @@
       "metrics": {
         "asset_stem": "stone_slabs_healed",
         "resolution": [
-          512,
-          512
+          2048,
+          2048
         ],
         "normal_convention": "OpenGL_+Y",
         "raw_boundary_seam_rmse_u8": 27.4784,
-        "post_boundary_seam_rmse_u8": 0.24,
+        "post_boundary_seam_rmse_u8": 0.0,
         "clamped_dark_texels": 260,
         "clamped_bright_texels": 0,
         "toktx_commands": [
@@ -78,19 +78,19 @@
       "files": {
         "basecolor": {
           "path": "runtime/pbr/stone_slabs_basecolor.webp",
-          "bytes": 39270,
-          "sha256": "143599ed2d294cf61a03c3fb9336053110d4099eab17bfc634aa8c109c4ebc1f"
+          "bytes": 174426,
+          "sha256": "a81bf203c796328c34deaeb585810eed62ea3aa3b5684d512b2054973c8e958d"
         },
         "normal": {
           "path": "runtime/pbr/stone_slabs_normal.webp",
-          "bytes": 152874,
-          "sha256": "403f964f0e54fc7f921e222e838407553534308687ceb9f80229ef368e85f35e",
+          "bytes": 287724,
+          "sha256": "98adfa5025ca4a8bc181212906201a63ead119cd5c7443c3b2ea2ed68695ac8d",
           "chunk": "VP8L"
         },
         "orm": {
           "path": "runtime/pbr/stone_slabs_orm.webp",
-          "bytes": 114462,
-          "sha256": "db96a07d7cc5a616e730acc78de21cf531c88f8dc351bcb08331e2447ce66fc0",
+          "bytes": 139680,
+          "sha256": "dc33c996ffd70ed9651023783e48bbc8d726990ec828b871d1eb0b0d524acf49",
           "chunk": "VP8L"
         }
       },
@@ -102,12 +102,12 @@
       "metrics": {
         "asset_stem": "emerald_moss_healed",
         "resolution": [
-          512,
-          512
+          2048,
+          2048
         ],
         "normal_convention": "OpenGL_+Y",
         "raw_boundary_seam_rmse_u8": 22.8712,
-        "post_boundary_seam_rmse_u8": 0.3608,
+        "post_boundary_seam_rmse_u8": 0.0,
         "clamped_dark_texels": 0,
         "clamped_bright_texels": 0,
         "toktx_commands": [
@@ -121,19 +121,19 @@
       "files": {
         "basecolor": {
           "path": "runtime/pbr/emerald_moss_basecolor.webp",
-          "bytes": 53298,
-          "sha256": "ce9bc282f2bd168b922b2d65db2f664db2e2aca3c707e94c6b7fc6a3ec5828f8"
+          "bytes": 166746,
+          "sha256": "5edaeef5f340302e1483e0ce3c7ec6f16d8a6b6e43ee7889346c85ab875a06b9"
         },
         "normal": {
           "path": "runtime/pbr/emerald_moss_normal.webp",
-          "bytes": 80668,
-          "sha256": "5fa0ceeadc9ddd1479fcc7ea73d545c58bf485f65aa74b04d955f369b45da043",
+          "bytes": 375830,
+          "sha256": "5464ffaf4d6ad661bc9f26f876565485fee5d99f8a2ffb67b7a2f231b971cdb0",
           "chunk": "VP8L"
         },
         "orm": {
           "path": "runtime/pbr/emerald_moss_orm.webp",
-          "bytes": 49482,
-          "sha256": "2d4a0b6cc1c5fd739d30055cda0e135b403b6e95fe09684fbee013509d981ff3",
+          "bytes": 137798,
+          "sha256": "56d70568efcf2d8e9d6169642a518e26e2210483a82854586a3da576a71ad417",
           "chunk": "VP8L"
         }
       },
@@ -145,12 +145,12 @@
       "metrics": {
         "asset_stem": "cracked_basalt_healed",
         "resolution": [
-          512,
-          512
+          2048,
+          2048
         ],
         "normal_convention": "OpenGL_+Y",
         "raw_boundary_seam_rmse_u8": 29.5256,
-        "post_boundary_seam_rmse_u8": 0.3069,
+        "post_boundary_seam_rmse_u8": 0.0,
         "clamped_dark_texels": 0,
         "clamped_bright_texels": 0,
         "toktx_commands": [
@@ -164,19 +164,19 @@
       "files": {
         "basecolor": {
           "path": "runtime/pbr/cracked_basalt_basecolor.webp",
-          "bytes": 41264,
-          "sha256": "4d8f900bcaa6d53bdc1ca915a14d538ffd9b9984987156830228b567bd24f6ad"
+          "bytes": 69944,
+          "sha256": "7f18dea1680820e93663c0350e505fa7308097a9384a69064d0f27034d5d9c98"
         },
         "normal": {
           "path": "runtime/pbr/cracked_basalt_normal.webp",
-          "bytes": 74268,
-          "sha256": "a5d6a9bb851a0c6a1f0db9dfbeff15b6106d0ef373b43d8003164f19523afd3b",
+          "bytes": 259962,
+          "sha256": "c88d258febe4008a45e15eafd40e6893e8aca381ac4d5655db821f85c3281847",
           "chunk": "VP8L"
         },
         "orm": {
           "path": "runtime/pbr/cracked_basalt_orm.webp",
-          "bytes": 42724,
-          "sha256": "cb9bd11d497ea229bc4b240a6695261883a3dae3b382d6ebcf1f86f5c38dfce9",
+          "bytes": 105776,
+          "sha256": "1f9d9875307680628e55800560f2353a0216e6cf2d4451974412051242154151",
           "chunk": "VP8L"
         }
       },
@@ -188,12 +188,12 @@
       "metrics": {
         "asset_stem": "arcane_water_healed",
         "resolution": [
-          512,
-          512
+          2048,
+          2048
         ],
         "normal_convention": "OpenGL_+Y",
         "raw_boundary_seam_rmse_u8": 47.3209,
-        "post_boundary_seam_rmse_u8": 0.4239,
+        "post_boundary_seam_rmse_u8": 0.0,
         "clamped_dark_texels": 1720,
         "clamped_bright_texels": 0,
         "toktx_commands": [
@@ -207,19 +207,19 @@
       "files": {
         "basecolor": {
           "path": "runtime/pbr/arcane_water_basecolor.webp",
-          "bytes": 33710,
-          "sha256": "9ba6bfafe573efe790b5e6fd4fb786e376ca9a97e28d4fc3885c5cdb1d1b22e5"
+          "bytes": 133816,
+          "sha256": "bd8914613f1fd7794183125c61f5c6bad7cf45dbf51a05382c5e0cd7acc8a779"
         },
         "normal": {
           "path": "runtime/pbr/arcane_water_normal.webp",
-          "bytes": 64550,
-          "sha256": "137f26aa6b66e859f409f263b6b320c3eab60d720eb2fe9af8a301bba9ecb09c",
+          "bytes": 298310,
+          "sha256": "99e68c990dc862b43c707d3df4f602f0fc591b614fe972162c34aed7ebb1b855",
           "chunk": "VP8L"
         },
         "orm": {
           "path": "runtime/pbr/arcane_water_orm.webp",
-          "bytes": 81478,
-          "sha256": "beca1f5f76bf4150e0de9aca66b7231cb0625406881e911c3c618bf8b14b2fe9",
+          "bytes": 95482,
+          "sha256": "4ffc031f45b2a756b0dd056ab27a7c57227ef42baa266165549f74ebc36d8629",
           "chunk": "VP8L"
         }
       },

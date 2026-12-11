@@ -160,9 +160,14 @@ export function createBattlefield(catalog:ContentCatalog,assets:BattleAssets,lig
           const siegeEntry=siegeAssetManifest.assets.find(item=>item.id===id);
           // GLB is already final metres. The 1.85m bar clears its sampled 1.77m arm envelope.
           object.scale.setScalar(1);object.userData['visualHeight']=siege?1.85:entry!.nominalHeight;object.userData['simEntityId']=entity.id;object.name=`entity-${entity.id}`;
-          if(towerRuins&&entity.kind==='structure'){
-            towerRuins.attach(object,entity.team,entity.structureKind);
-            object.userData['visualHeight']=entity.structureKind==='base'?8.85:entity.structureKind==='barracks'?7.05:8.05;
+          if(entity.kind==='structure'){
+            if(model.scene.userData['aaaBlenderStructure']){
+              object.userData['aaaBlenderStructure']=true;
+              object.userData['visualHeight']=entity.structureKind==='base'?8.85:entity.structureKind==='barracks'?7.05:8.05;
+            }else if(towerRuins){
+              towerRuins.attach(object,entity.team,entity.structureKind);
+              object.userData['visualHeight']=entity.structureKind==='base'?8.85:entity.structureKind==='barracks'?7.05:8.05;
+            }
           }
           if(forestLane&&entity.kind==='structure'&&lighting!=='stylized-diffuse')object.add(contactShadow(id));
           const mixer=new THREE.AnimationMixer(object),actions=new Map(model.animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
@@ -244,6 +249,12 @@ export function createBattlefield(catalog:ContentCatalog,assets:BattleAssets,lig
       }
       if(actor.kind==='structure'){
         const dt=terminal?0:Math.max(0,seconds);
+        const crystalCore=actor.root.getObjectByName('CrystalCore');
+        if(crystalCore){
+          const baseY=(crystalCore.userData['baseCrystalY'] as number|undefined)??(crystalCore.userData['baseCrystalY']=crystalCore.position.y);
+          crystalCore.rotation.y+=dt*0.58;
+          crystalCore.position.y=baseY+Math.sin(actor.visualTime*1.65+id)*0.14;
+        }
         const halo=actor.root.getObjectByName('tower-arcane-halo');
         if(halo){
           const baseY=(halo.userData['baseY'] as number|undefined)??(halo.userData['baseY']=halo.position.y);

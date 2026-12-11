@@ -5,7 +5,7 @@ import {
   type AugmentId,
 } from '../content/augments.js';
 import type {Snapshot} from '../sim/types.js';
-import {augmentIconUrl} from './augment-icons.js';
+import {augmentBadgeUrl,augmentIconUrl} from './augment-icons.js';
 
 export interface AugmentDraftOptions {
   readonly seed:number;
@@ -82,8 +82,8 @@ export function createAugmentDraft(
     top.className='hex-card-top';
     const icon=document.createElement('img');
     icon.alt='';
-    icon.width=26;
-    icon.height=26;
+    icon.width=42;
+    icon.height=42;
     const titleWrap=document.createElement('div');
     titleWrap.className='hex-card-titles';
     const name=document.createElement('strong');
@@ -154,7 +154,7 @@ export function createAugmentDraft(
       const def=AUGMENTS[id];
       ref.button.hidden=false;
       ref.button.style.borderTopColor=def.accent;
-      ref.icon.src=augmentIconUrl(id)??'';
+      ref.icon.src=augmentBadgeUrl(id)??augmentIconUrl(id)??'';
       ref.name.textContent=def.name;
       ref.tag.textContent=def.tag;
       ref.summary.textContent=def.summary;

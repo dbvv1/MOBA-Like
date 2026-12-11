@@ -1448,12 +1448,12 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory() as td:
         tmp_dir = Path(td)
-        for hero_id, sculpt_fn in SCULPTORS.items():
-            sb = SculptBuilder()
-            sculpt_fn(sb)
-            for team in ("teal", "rust"):
-                unit_atlas = build_unit_trim_atlas(hero_id, team, size=128)
-                raw_bytes = _pack_champion_raw_glb(hero_id, team, sb, unit_atlas)
+        for team in ("teal", "rust"):
+            team_atlas = build_unit_trim_atlas("champion_shared", team, size=512)
+            for hero_id, sculpt_fn in SCULPTORS.items():
+                sb = SculptBuilder()
+                sculpt_fn(sb)
+                raw_bytes = _pack_champion_raw_glb(hero_id, team, sb, team_atlas)
                 raw_path = tmp_dir / f"{hero_id}-{team}-raw.glb"
                 out_path = OUT_DIR / f"{hero_id}-{team}.glb"
                 raw_path.write_bytes(raw_bytes)

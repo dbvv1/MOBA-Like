@@ -340,19 +340,20 @@ ${GLSL_ROAD_SDF}
       float nbMacro2 = nbNoise(nbP * 0.047 + vec2(19.4, 3.6));
       float nbDetail = nbNoise(nbP * 0.24 + vec2(13.7, 2.8));
 
-      // Single-layer domain-warped UVs for carved stone slabs (ZERO 50/50 double-grid ghosting!)
-      // Every flagstone pixel stays 100% opaque and 1-to-1 locked to its tangent-space normal & mortar AO.
-      vec2 stoneWarp = (vec2(nbMacro, nbMacro2) - 0.5) * 0.16;
-      vec2 uvStoneA = nbP / 9.2 + stoneWarp;
-      vec2 uvMossA = nbP / 7.6 + stoneWarp * 0.8;
+      // Dual-scale rotated stochastic macro-breakup on 2K periodic flagstones (ZERO repeating grid or watermark seam!)
+      vec2 stoneWarp = (vec2(nbMacro, nbMacro2) - 0.5) * 0.14;
+      vec2 uvStoneA = nbP / 9.4 + stoneWarp;
+      vec2 uvStoneB = nbRotUv(nbP + vec2(17.3, 29.1), 1.0 / 13.8, 0.58) + stoneWarp * 0.6;
+      float stonePatch = smoothstep(0.46, 0.56, nbMacro2 * 0.72 + nbDetail * 0.28);
+      vec2 uvMossA = nbP / 7.8 + stoneWarp * 0.8;
       vec2 uvMossB = nbRotUv(nbP + vec2(5.1, 21.7), 1.0 / 16.5, -0.68);
       vec2 uvBasalt = nbRotUv(nbP + vec2(3.7, 11.2), 1.0 / 7.4, 0.27) + stoneWarp * 0.5;
       vec2 uvWater = nbRotUv(nbP, 1.0 / 6.2, -0.35);
 
       float mossVar = smoothstep(0.28, 0.72, nbMacro2);
-      vec3 stoneRaw = texture2D(map, uvStoneA).rgb;
-      vec3 stoneMacroTint = mix(vec3(0.90, 0.93, 0.98), vec3(1.09, 1.02, 0.91), nbMacro);
-      vec3 stoneOrm = texture2D(roughnessMap, uvStoneA).rgb;
+      vec3 stoneRaw = mix(texture2D(map, uvStoneA).rgb, texture2D(map, uvStoneB).rgb, stonePatch);
+      vec3 stoneMacroTint = mix(vec3(0.91, 0.94, 0.98), vec3(1.08, 1.02, 0.92), nbMacro);
+      vec3 stoneOrm = mix(texture2D(roughnessMap, uvStoneA).rgb, texture2D(roughnessMap, uvStoneB).rgb, stonePatch);
       // Deepen carved flagstone mortar crevices so every hand-painted slab pops in crisp 3D relief
       float slabRelief = mix(0.62, 1.08, smoothstep(0.28, 0.84, stoneOrm.r));
       vec3 stoneCol = stoneRaw * stoneMacroTint * slabRelief;
@@ -426,7 +427,7 @@ ${GLSL_ROAD_SDF}
       '#include <normal_fragment_maps>',
       `
       #ifdef USE_NORMALMAP_TANGENTSPACE
-      vec3 nbNStone = texture2D(normalMap, uvStoneA).xyz * 2.0 - 1.0;
+      vec3 nbNStone = mix(texture2D(normalMap, uvStoneA).xyz, texture2D(normalMap, uvStoneB).xyz, stonePatch) * 2.0 - 1.0;
       vec3 nbNMoss = texture2D(uNbMossNorm, uvMossA).xyz * 2.0 - 1.0;
       vec3 nbNBasalt = texture2D(uNbBasaltNorm, uvBasalt).xyz * 2.0 - 1.0;
       vec3 nbTangentN = normalize(nbNStone * wStone + nbNMoss * wMoss + nbNBasalt * wBasalt);

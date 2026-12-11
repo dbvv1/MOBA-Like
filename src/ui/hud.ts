@@ -200,6 +200,7 @@ export function createHud(
         :1;
       const cooldownRatio=model.cooldownTicks>0?clamp01(model.cooldownTicks/initialCooldownTicks):0;
       button.style.setProperty('--cd-angle',`${Math.round(cooldownRatio*360)}deg`);
+      button.dataset['cdText']=model.cooldownSeconds>0?`${model.cooldownSeconds.toFixed(1)}`:'';
 
       const prevCd=prevCooldownTicks.get(model.slot)??0;
       if(prevCd>0&&model.cooldownTicks===0&&hero.alive&&snapshot.status==='running'){

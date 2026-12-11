@@ -9,6 +9,7 @@ import {createCrystalBloomPost} from './selective-bloom.js';
 import {applyEnvironmentIblToRoot,applyHeroRimLight,createArcaneShieldWards,createForestEnvironmentIbl,createTwilightCanyonMist} from './aaa-atmosphere.js';
 import {loadAaaChampions,type AaaChampionsPack} from './aaa-champions.js';
 import {loadAaaMinions,type AaaMinionsPack} from './aaa-minions.js';
+import {loadAaaStructures,type AaaStructuresPack} from './aaa-structures.js';
 import {preloadCc0NatureMeshes} from './cc0-nature-meshes.js';
 import {applyNanoBananaSurfacePbr,loadNanoBananaEnvironmentPack,type NanoBananaEnvironmentPack} from './nano-banana-pbr.js';
 import {type SceneDressing} from './scene-dressing.js';
@@ -118,15 +119,18 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
   statusTexture.colorSpace=THREE.SRGBColorSpace;
   let aaaChampions:AaaChampionsPack|undefined;
   let aaaMinions:AaaMinionsPack|undefined;
+  let aaaStructures:AaaStructuresPack|undefined;
   const arenaSpotlights:THREE.PointLight[]=[];
   if(forestLane){
     const activeEnvTex=nbPack?.pmremTexture??envIbl?.texture;
-    const [loadedChamps,loadedMinions]=await Promise.all([
+    const [loadedChamps,loadedMinions,loadedStructures]=await Promise.all([
       typeof loadAaaChampions==='function'?loadAaaChampions(signal,activeEnvTex):Promise.resolve(undefined),
       typeof loadAaaMinions==='function'?loadAaaMinions(signal,activeEnvTex):Promise.resolve(undefined),
+      typeof loadAaaStructures==='function'?loadAaaStructures(signal,activeEnvTex):Promise.resolve(undefined),
     ]);
     if(loadedChamps)aaaChampions=own(loadedChamps);
     if(loadedMinions)aaaMinions=own(loadedMinions);
+    if(loadedStructures)aaaStructures=own(loadedStructures);
     alive();
     if(assets.models['hero-teal']?.scene)applyHeroRimLight(assets.models['hero-teal'].scene,0x7efaff,1.85);
     if(assets.models['veyra-teal']?.scene)applyHeroRimLight(assets.models['veyra-teal'].scene,0x7efaff,1.85);
@@ -159,12 +163,12 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
   }
   const byDefinition=aaaChampions?.byDefinition??{veyra:{blue:assets.models['veyra-teal']!,amber:assets.models['veyra-rust']!,motionOptions:{recoilLayer:'torso-additive' as const,firstDrawRelease:.1}}};
   view=own(createPresentation({catalog,assets:{blue:assets.models['hero-teal']!,amber:assets.models['hero-rust']!,byDefinition},heroesOnly:true}));
-  const loadedAssets=aaaMinions?{models:{...assets.models,...aaaMinions.models},dispose:assets.dispose}:assets, presentation=view;
+  const loadedAssets=(aaaMinions||aaaStructures)?{models:{...assets.models,...(aaaMinions?.models??{}),...(aaaStructures?.models??{})},dispose:assets.dispose}:assets, presentation=view;
   const battlefield=own(createBattlefield(catalog,loadedAssets,lighting,terrainTextures,quiet,forestLane,nbPack));const actors=new THREE.Group();actors.userData['renderRole']='world';actors.add(presentation.root,battlefield.root);
   const mist=forestLane?own(createTwilightCanyonMist()):null;if(mist)actors.add(mist.root);
   const shieldWards=forestLane?own(createArcaneShieldWards(actors)):null;
   presentation.root.traverse(object=>{if((object as THREE.Mesh).isMesh){object.castShadow=true;object.receiveShadow=true;}});
-  scene.add(actors);const controls=own(createControlMarkers(scene,statusTexture!));const reach=own(createTowerReach(scene,catalog));const health=own(createHealthBars(scene,catalog));const effects=own(createEffects(scene,forestLane?6.25:4.3));const impacts=own(createImpacts(scene,combatTextures,forestLane?6.25:4.3));const targeting=own(createTargeting(scene));let targetingSlot:AbilitySlot|null=null;if(!capture)host.replaceChildren(renderer.domElement);renderer.domElement.tabIndex=0;
+  scene.add(actors);const controls=own(createControlMarkers(scene,statusTexture!));const reach=own(createTowerReach(scene,catalog,forestLane));const health=own(createHealthBars(scene,catalog));const effects=own(createEffects(scene,forestLane?6.25:4.3));const impacts=own(createImpacts(scene,combatTextures,forestLane?6.25:4.3));const targeting=own(createTargeting(scene));let targetingSlot:AbilitySlot|null=null;if(!capture)host.replaceChildren(renderer.domElement);renderer.domElement.tabIndex=0;
   const ray=new THREE.Raycaster(),plane=new THREE.Plane(new THREE.Vector3(0,1,0),0),hit=new THREE.Vector3();
   const cursor=new THREE.Vector2(0,0);let pointerInside=false;const cameraMode=createCameraFollow(cameraFollow);let snapshot:Snapshot|null=null;let playerId:number|null=null;
   const marker=new THREE.Mesh(own(new THREE.RingGeometry(.65,.8,32)),own(new THREE.MeshBasicMaterial({color:'#d8fbff',transparent:true,opacity:1,side:THREE.DoubleSide,depthWrite:false})));

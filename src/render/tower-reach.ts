@@ -16,7 +16,7 @@ export function towerReach(snapshot:Snapshot,playerId:number,catalog:ContentCata
     return [{id:entity.id,position:{...entity.position},radius:reach,inside:distance<=reach,firedAtPlayer:snapshot.events.some(event=>event.type==='basicAttack'&&event.sourceId===entity.id&&event.targetId===playerId)}];
   });
 }
-export function createTowerReach(scene:THREE.Scene,catalog:ContentCatalog){
+export function createTowerReach(scene:THREE.Scene,catalog:ContentCatalog,forestLane=false){
   const root=new THREE.Group();root.name='tower-reach-boundaries';scene.add(root);
   const geometry=new THREE.BufferGeometry();const vertices:number[]=[];const backingVertices:number[]=[];
   for(let i=0;i<64;i++){
@@ -41,5 +41,5 @@ export function createTowerReach(scene:THREE.Scene,catalog:ContentCatalog){
     }
     for(const[id,ring]of rings)if(!seen.has(id)){root.remove(ring.line);ring.material.dispose();rings.delete(id);}
   }
-  return{root,sync,draw(seconds:number){for(const ring of rings.values()){ring.flash=Math.max(0,ring.flash-Math.max(0,Math.min(seconds,.1)));ring.material.color.setHex(ring.flash>0?0xff654f:0xffe2a6);ring.material.opacity=ring.flash>0?1:ring.inside?1:.85;}},dispose(){for(const ring of rings.values())ring.material.dispose();rings.clear();root.clear();scene.remove(root);geometry.dispose();backingGeometry.dispose();backingMaterial.dispose();}};
+  return{root,sync,draw(seconds:number){for(const ring of rings.values()){ring.flash=Math.max(0,ring.flash-Math.max(0,Math.min(seconds,.1)));ring.material.color.setHex(ring.flash>0?0xff654f:0xffe2a6);if(forestLane){const show=ring.flash>0||ring.inside;ring.line.visible=show;ring.material.opacity=ring.flash>0?.62:ring.inside?.32:0;}else{ring.material.opacity=ring.flash>0?1:ring.inside?1:.85;}}},dispose(){for(const ring of rings.values())ring.material.dispose();rings.clear();root.clear();scene.remove(root);geometry.dispose();backingGeometry.dispose();backingMaterial.dispose();}};
 }

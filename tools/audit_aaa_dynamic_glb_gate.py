@@ -7,12 +7,14 @@ import copy
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import re
 import struct
 import sys
 import tempfile
 from typing import Any
+import zlib
 
 MAX_GLB_BYTES = 64 << 20
 EU_27_CODES = {
@@ -30,8 +32,18 @@ UE5_CORE = {"pelvis", "spine_01", "head", "thigh_l", "thigh_r", "upperarm_l", "u
 WEAPON_SOCKETS = ("Muzzle_Socket", "Sight_Aim_Socket", "Grip_R_Socket", "Mag_Grab_Socket")
 ROLE_MIN_TRIS = {"character": 4000, "fp_weapon": 4000, "vehicle": 8000, "horde_unit": 800, "landmark": 2000, "static": 12}
 ROLE_MAX_PRIMS = {"character": 8, "fp_weapon": 8, "vehicle": 12, "horde_unit": 2, "landmark": 8, "static": 24}
+ROLE_MIN_TEX_DIM = {"character": 256, "fp_weapon": 256, "vehicle": 256, "horde_unit": 192, "landmark": 256, "static": 64}
 CLOSEUP_PROFILES = {"character", "fp_weapon", "vehicle", "horde_unit", "landmark"}
 TEXTURE_REQUIRED_PROFILES = {"character", "fp_weapon", "vehicle", "horde_unit"}
+EXT_MAT_TEX_SLOTS: dict[str, tuple[str, ...]] = {
+    "KHR_materials_clearcoat": ("clearcoatTexture", "clearcoatRoughnessTexture", "clearcoatNormalTexture"),
+    "KHR_materials_specular": ("specularTexture", "specularColorTexture"),
+    "KHR_materials_sheen": ("sheenColorTexture", "sheenRoughnessTexture"),
+    "KHR_materials_transmission": ("transmissionTexture",),
+    "KHR_materials_volume": ("thicknessTexture",),
+    "KHR_materials_iridescence": ("iridescenceTexture", "iridescenceThicknessTexture"),
+    "KHR_materials_anisotropy": ("anisotropyTexture",),
+}
 COMP_BYTES = {5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4}
 COMP_FMT = {5120: "b", 5121: "B", 5122: "h", 5123: "H", 5125: "I", 5126: "f"}
 TYPE_ARITY = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT2": 4, "MAT3": 9, "MAT4": 16}
@@ -100,6 +112,78 @@ def _dequant(raw: float, ct: int, norm: bool) -> float:
 
 def _round_half_away(v: float) -> int:
     return int(math.floor(v + 0.5)) if v >= 0.0 else -int(math.floor(-v + 0.5))
+
+
+def _iter_all_mat_tex_infos(mat_obj: dict[str, Any]) -> list[dict[str, Any]]:
+    pbr_m = mat_obj.get("pbrMetallicRoughness") if isinstance(mat_obj.get("pbrMetallicRoughness"), dict) else {}
+    out_t: list[dict[str, Any]] = []
+    for tinfo in (
+        pbr_m.get("baseColorTexture"),
+        pbr_m.get("metallicRoughnessTexture"),
+        mat_obj.get("normalTexture"),
+        mat_obj.get("occlusionTexture"),
+        mat_obj.get("emissiveTexture"),
+    ):
+        if isinstance(tinfo, dict):
+            out_t.append(tinfo)
+    exts_m = mat_obj.get("extensions") if isinstance(mat_obj.get("extensions"), dict) else {}
+    for ext_nm, slot_names in EXT_MAT_TEX_SLOTS.items():
+        ext_d = exts_m.get(ext_nm)
+        if isinstance(ext_d, dict):
+            for s_nm in slot_names:
+                tinfo_e = ext_d.get(s_nm)
+                if isinstance(tinfo_e, dict):
+                    out_t.append(tinfo_e)
+    return out_t
+
+
+def _sniff_image_dims(blob: bytes) -> tuple[str, int, int, str] | None:
+    if len(blob) >= 24 and blob[:8] == b"\x89PNG\r\n\x1a\n" and blob[12:16] == b"IHDR":
+        w, h = struct.unpack_from(">II", blob, 16)
+        return ("image/png", w, h, ".png") if w > 0 and h > 0 else None
+    if len(blob) >= 25 and blob[:4] == b"RIFF" and blob[8:12] == b"WEBP":
+        ck = blob[12:16]
+        if ck == b"VP8 " and len(blob) >= 30 and blob[23:26] == b"\x9d\x01\x2a":
+            w = struct.unpack_from("<H", blob, 26)[0] & 0x3FFF
+            h = struct.unpack_from("<H", blob, 28)[0] & 0x3FFF
+            return ("image/webp", w, h, ".webp") if w > 0 and h > 0 else None
+        if ck == b"VP8L" and blob[20] == 0x2F:
+            bits = struct.unpack_from("<I", blob, 21)[0]
+            w, h = (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+            return ("image/webp", w, h, ".webp") if w > 0 and h > 0 else None
+        if ck == b"VP8X" and len(blob) >= 30:
+            w = int.from_bytes(blob[24:27], "little") + 1
+            h = int.from_bytes(blob[27:30], "little") + 1
+            return ("image/webp", w, h, ".webp") if w > 0 and h > 0 else None
+        return None
+    if len(blob) >= 4 and blob[:2] == b"\xff\xd8":
+        pos = 2
+        sof_set = {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}
+        while pos + 1 < len(blob):
+            if blob[pos] != 0xFF:
+                return None
+            while pos < len(blob) and blob[pos] == 0xFF:
+                pos += 1
+            if pos >= len(blob):
+                break
+            mk = blob[pos]
+            pos += 1
+            if mk in (0xD8, 0xD9, 0x01) or 0xD0 <= mk <= 0xD7:
+                continue
+            if pos + 2 > len(blob):
+                return None
+            seg_len = struct.unpack_from(">H", blob, pos)[0]
+            if seg_len < 2 or pos + seg_len > len(blob):
+                return None
+            if mk in sof_set and seg_len >= 7:
+                h, w = struct.unpack_from(">HH", blob, pos + 3)
+                return ("image/jpeg", w, h, ".jpg") if w > 0 and h > 0 else None
+            pos += seg_len
+        return None
+    if len(blob) >= 28 and blob[:12] == b"\xabKTX 20\xbb\r\n\x1a\n":
+        w, h = struct.unpack_from("<II", blob, 20)
+        return ("image/ktx2", w, h, ".ktx2") if w > 0 and h > 0 else None
+    return None
 
 
 def decode_meshopt_buffer(src: bytes, count: int, stride: int, mode: str, flt: str = "NONE") -> bytes:
@@ -937,6 +1021,7 @@ def audit_dynamic_glb(
     manifest_path: Path | None = None,
     max_mib: float = 10.0,
     min_triangles: int | None = None,
+    min_tex_dim: int | None = None,
     allow_custom_rig: bool = False,
 ) -> dict[str, Any]:
     if profile not in ROLE_MIN_TRIS:
@@ -945,6 +1030,8 @@ def audit_dynamic_glb(
         raise SchemaInputError("INVALID_MAX_MIB")
     if min_triangles is not None and (not _is_int(min_triangles) or min_triangles < 1):
         raise SchemaInputError("INVALID_MIN_TRIANGLES")
+    if min_tex_dim is not None and (not _is_int(min_tex_dim) or min_tex_dim < 0):
+        raise SchemaInputError("INVALID_MIN_TEX_DIM")
 
     raw = _read_bounded_file(glb_path)
     viols: list[str] = []
@@ -1140,7 +1227,8 @@ def audit_dynamic_glb(
             if isinstance(nm, str) and TRADEMARK_RE.search(nm):
                 viols.append(f"TRADEMARK_NODE_UNSTRIPPED:{kind}:{nm}")
 
-    # 2. Indirect texture -> image chain & embedded duplicate SHA-256 gate
+    # 2. Indirect texture -> image chain, embedded resolution floor & duplicate SHA-256 gate
+    req_tex_dim = min_tex_dim if min_tex_dim is not None else (ROLE_MIN_TEX_DIM[profile] if profile in TEXTURE_REQUIRED_PROFILES else 0)
     seen_img_sha_bv: dict[str, int] = {}
     dup_embedded_bytes = 0
     for ii, im in enumerate(images):
@@ -1153,15 +1241,37 @@ def audit_dynamic_glb(
             elif isinstance(bvs[ibv], dict) and bvs[ibv].get("buffer") == 0 and bufs and isinstance(bufs[0], dict) and "uri" not in bufs[0]:
                 ibo, ibl = bvs[ibv].get("byteOffset", 0), bvs[ibv].get("byteLength", 0)
                 if _is_int(ibo) and _is_int(ibl) and 0 <= ibo and ibl > 0 and ibo + ibl <= len(bin_blob):
-                    isha = hashlib.sha256(bin_blob[ibo : ibo + ibl]).hexdigest()
+                    img_sl = bin_blob[ibo : ibo + ibl]
+                    isha = hashlib.sha256(img_sl).hexdigest()
                     prev_bv = seen_img_sha_bv.get(isha)
                     if prev_bv is None:
                         seen_img_sha_bv[isha] = ibv
                     elif prev_bv != ibv:
                         dup_embedded_bytes += ibl
                         viols.append(f"DUPLICATE_EMBEDDED_IMAGE_BYTES:{ii}:bv={ibv}=={prev_bv}")
+                    sniff = _sniff_image_dims(img_sl)
+                    if sniff is None:
+                        viols.append(f"CORRUPT_EMBEDDED_IMAGE_HEADER:{ii}")
+                    elif req_tex_dim > 0 and min(sniff[1], sniff[2]) < req_tex_dim:
+                        viols.append(f"EMBEDDED_IMAGE_BELOW_AAA_RES_FLOOR:{ii}:{sniff[1]}x{sniff[2]}<{req_tex_dim}")
         elif not (isinstance(im.get("uri"), str) and im["uri"].strip()):
             viols.append(f"IMAGE_MISSING_SOURCE:{ii}")
+        else:
+            uri_s = im["uri"].strip()
+            if not uri_s.startswith("data:"):
+                if "\\" in uri_s or ":" in uri_s or uri_s.startswith("/"):
+                    viols.append(f"UNSAFE_EXTERNAL_IMAGE_URI:{ii}")
+                else:
+                    ext_p = (glb_path.parent / uri_s)
+                    if ext_p.exists():
+                        if not ext_p.is_file() or ext_p.is_symlink():
+                            viols.append(f"UNSAFE_EXTERNAL_IMAGE_URI:{ii}")
+                        else:
+                            sniff_e = _sniff_image_dims(_read_bounded_file(ext_p))
+                            if sniff_e is None:
+                                viols.append(f"CORRUPT_EXTERNAL_IMAGE_HEADER:{ii}")
+                            elif req_tex_dim > 0 and min(sniff_e[1], sniff_e[2]) < req_tex_dim:
+                                viols.append(f"EMBEDDED_IMAGE_BELOW_AAA_RES_FLOOR:{ii}:{sniff_e[1]}x{sniff_e[2]}<{req_tex_dim}")
 
     for ti, tx in enumerate(textures):
         if not isinstance(tx, dict):
@@ -1172,6 +1282,18 @@ def audit_dynamic_glb(
         src_i = basisu.get("source") if "source" in basisu else tx.get("source")
         if not (_is_int(src_i) and 0 <= src_i < len(images)):
             viols.append(f"INVALID_TEXTURE_IMAGE_SOURCE:{ti}")
+
+    missing_xf_decl = False
+    for mi_m, mat_m in enumerate(mats):
+        if isinstance(mat_m, dict):
+            for tinfo_m in _iter_all_mat_tex_infos(mat_m):
+                if not (_is_int(tinfo_m.get("index")) and 0 <= tinfo_m["index"] < len(textures)):
+                    viols.append(f"INVALID_MATERIAL_TEXTURE_INDEX:{mi_m}")
+                exts_tm = tinfo_m.get("extensions")
+                if isinstance(exts_tm, dict) and "KHR_texture_transform" in exts_tm and "KHR_texture_transform" not in used_exts:
+                    missing_xf_decl = True
+    if missing_xf_decl:
+        viols.append("MISSING_KHR_TEXTURE_TRANSFORM_DECLARATION")
 
     if profile in TEXTURE_REQUIRED_PROFILES and len(images) == 0:
         viols.append(f"AT02_ZERO_IMAGE_CLOSEUP_ASSET:{profile}")
@@ -1626,8 +1748,23 @@ def audit_dynamic_glb(
                         w_nm = str(nodes[w_ni].get("name", w_ni))
                         viols.append(f"VEHICLE_PAPER_WHEEL_SQUASH:{w_nm}:{dims[0]/max(dims[2],1e-6):.3f}")
 
-    # 8. glTF 2.0 animations track audit & mid-clip posed LBS AABB stability check
+    # 8. glTF 2.0 all-clip animations audit, anisotropic scale shear & mid-clip posed LBS AABB stability check
     anims = gltf.get("animations") if isinstance(gltf.get("animations"), list) else []
+    dynamic_shear_nodes: set[int] = set()
+    for sk_s in skins:
+        if isinstance(sk_s, dict) and isinstance(sk_s.get("joints"), list):
+            for j_n in sk_s["joints"]:
+                if _is_int(j_n) and 0 <= j_n < len(nodes):
+                    cur_a: int | None = j_n
+                    while cur_a is not None and cur_a not in dynamic_shear_nodes:
+                        dynamic_shear_nodes.add(cur_a)
+                        cur_a = parents.get(cur_a)
+    for inst_list in mesh_instances.values():
+        for inst_n in inst_list:
+            cur_a = inst_n
+            while cur_a is not None and cur_a not in dynamic_shear_nodes:
+                dynamic_shear_nodes.add(cur_a)
+                cur_a = parents.get(cur_a)
     bind_skin_diag = 0.0
     if len(bind_skin_pts) >= 4:
         bx = [p[0] for p in bind_skin_pts]
@@ -1716,7 +1853,15 @@ def audit_dynamic_glb(
                 if t_path == "rotation":
                     if any(not all(math.isfinite(x) for x in q) or abs(math.sqrt(sum(x * x for x in q)) - 1.0) > 2e-2 for q in vals_kf):
                         viols.append(f"NON_UNIT_ANIMATION_QUATERNION:{ani_i},{s_idx}")
-                if ani_i == 0 and vals_kf:
+                elif t_path == "scale":
+                    if any(not all(math.isfinite(x) for x in sv) or min(abs(sv[0]), abs(sv[1]), abs(sv[2])) <= 1e-6 for sv in vals_kf):
+                        viols.append(f"SINGULAR_ANIMATION_SCALE:{ani_i},{s_idx}")
+                    elif t_node in dynamic_shear_nodes and any(
+                        max(abs(sv[0]), abs(sv[1]), abs(sv[2])) / max(min(abs(sv[0]), abs(sv[1]), abs(sv[2])), 1e-12) > 1.08
+                        for sv in vals_kf
+                    ):
+                        viols.append(f"ANISOTROPIC_ANIMATION_SCALE_SHEAR:{ani_i},{s_idx}")
+                if vals_kf:
                     if len(ts) == 1 or t_mid <= ts[0]:
                         samp_v = list(vals_kf[0])
                     elif t_mid >= ts[-1]:
@@ -1739,7 +1884,7 @@ def audit_dynamic_glb(
                             samp_v = [(1.0 - alpha) * v0_k[c] + alpha * v1_k[c] for c in range(3)]
                     posed_overrides.setdefault(t_node, {})[t_path] = samp_v
 
-        if ani_i == 0 and posed_overrides and skinned_lbs_samples and bind_skin_diag > 1e-3:
+        if posed_overrides and skinned_lbs_samples and bind_skin_diag > 1e-3:
             posed_local: list[list[list[float]]] = []
             dummy_v: list[str] = []
             for ni, nd in enumerate(nodes):
@@ -1784,6 +1929,11 @@ def audit_dynamic_glb(
                     else:
                         jmats_p.append(wm_j)
                 posed_skin_mats[si_p] = jmats_p
+                if needs_quant_ext and jmats_p:
+                    max_rp = max((_anisotropy_ratio_3x3(jm)[0] for jm in jmats_p), default=1.0)
+                    max_cp = max((_anisotropy_ratio_3x3(jm)[1] for jm in jmats_p), default=0.0)
+                    if max_rp > 1.08 or max_cp > 0.08:
+                        viols.append(f"ANISOTROPIC_POSED_SKIN_NORMAL_SHEAR:{ani_i}:ratio={max_rp:.3f}")
 
             posed_pts: list[tuple[float, float, float]] = []
             for sk_idx, lp, jv4, wv4 in skinned_lbs_samples:
@@ -2112,12 +2262,7 @@ def quantize_pack_glb(
         return (cx, cy, cz), h_iso
 
     def _mat_tex_infos(mat_obj: dict[str, Any], uv_ch: int) -> list[dict[str, Any]]:
-        pbr_m = mat_obj.get("pbrMetallicRoughness") if isinstance(mat_obj.get("pbrMetallicRoughness"), dict) else {}
-        out_t: list[dict[str, Any]] = []
-        for tinfo in (pbr_m.get("baseColorTexture"), pbr_m.get("metallicRoughnessTexture"), mat_obj.get("normalTexture"), mat_obj.get("occlusionTexture"), mat_obj.get("emissiveTexture")):
-            if isinstance(tinfo, dict) and int(tinfo.get("texCoord", 0)) == uv_ch:
-                out_t.append(tinfo)
-        return out_t
+        return [ti for ti in _iter_all_mat_tex_infos(mat_obj) if int(ti.get("texCoord", 0)) == uv_ch]
 
     # Pre-scan unified UV bounds per (material_idx, uv_channel) so primitives sharing a material never collide on KHR_texture_transform
     mat_uv_union: dict[tuple[int, int], list[float]] = {}
@@ -2412,13 +2557,15 @@ def quantize_pack_glb(
                 if _is_int(smp.get("output")):
                     smp["output"] = _copy_raw_acc(smp["output"])
 
-    ext_add = ["KHR_mesh_quantization"]
-    if used_uv_transform:
-        ext_add.append("KHR_texture_transform")
-    if used_meshopt:
-        ext_add.append("EXT_meshopt_compression")
-    used_l = list(dict.fromkeys([*(gltf.get("extensionsUsed") or []), *ext_add]))
-    req_l = list(dict.fromkeys([*(gltf.get("extensionsRequired") or []), *ext_add]))
+    has_any_uv_xf = used_uv_transform or any(
+        isinstance(m_o, dict)
+        and any(isinstance(ti.get("extensions"), dict) and "KHR_texture_transform" in ti["extensions"] for ti in _iter_all_mat_tex_infos(m_o))
+        for m_o in mats
+    )
+    ext_req_add = ["KHR_mesh_quantization", *(["EXT_meshopt_compression"] if used_meshopt else [])]
+    ext_used_add = [*ext_req_add, *(["KHR_texture_transform"] if has_any_uv_xf else [])]
+    used_l = list(dict.fromkeys([*(gltf.get("extensionsUsed") or []), *ext_used_add]))
+    req_l = list(dict.fromkeys([*(gltf.get("extensionsRequired") or []), *ext_req_add]))
     gltf["extensionsUsed"] = used_l
     gltf["extensionsRequired"] = req_l
     gltf["buffers"] = [{"byteLength": len(new_bin)}]
@@ -2441,9 +2588,11 @@ def quantize_pack_glb(
     }
 
 
-def audit_glb_directory(dir_path: Path, *, max_total_mib: float = 10.0) -> dict[str, Any]:
+def audit_glb_directory(dir_path: Path, *, max_total_mib: float = 10.0, min_tex_dim: int = 192) -> dict[str, Any]:
     if not math.isfinite(max_total_mib) or max_total_mib <= 0.0:
         raise SchemaInputError("INVALID_MAX_TOTAL_MIB")
+    if not _is_int(min_tex_dim) or min_tex_dim < 0:
+        raise SchemaInputError("INVALID_MIN_TEX_DIM")
     if not dir_path.is_dir() or dir_path.is_symlink():
         raise SchemaInputError(f"NOT_A_DIRECTORY: {dir_path.name}")
     glb_files = sorted(p for p in dir_path.rglob("*.glb") if p.is_file() and not p.is_symlink())
@@ -2467,7 +2616,7 @@ def audit_glb_directory(dir_path: Path, *, max_total_mib: float = 10.0) -> dict[
         if not bufs or not isinstance(bufs[0], dict) or "uri" in bufs[0]:
             continue
         file_seen_bvs: set[int] = set()
-        for im in imgs:
+        for ii, im in enumerate(imgs):
             if not isinstance(im, dict) or not _is_int(im.get("bufferView")):
                 continue
             ibv = im["bufferView"]
@@ -2477,7 +2626,13 @@ def audit_glb_directory(dir_path: Path, *, max_total_mib: float = 10.0) -> dict[
             if 0 <= ibv < len(bvs) and isinstance(bvs[ibv], dict) and bvs[ibv].get("buffer") == 0:
                 bo, bl = bvs[ibv].get("byteOffset", 0), bvs[ibv].get("byteLength", 0)
                 if _is_int(bo) and _is_int(bl) and 0 <= bo and bl > 0 and bo + bl <= len(bin_b):
-                    sha = hashlib.sha256(bin_b[bo : bo + bl]).hexdigest()
+                    img_sl = bin_b[bo : bo + bl]
+                    sniff = _sniff_image_dims(img_sl)
+                    if sniff is None:
+                        viols.append(f"CORRUPT_EMBEDDED_IMAGE_HEADER:{rel_nm}:{ii}")
+                    elif min_tex_dim > 0 and min(sniff[1], sniff[2]) < min_tex_dim:
+                        viols.append(f"EMBEDDED_IMAGE_BELOW_AAA_RES_FLOOR:{rel_nm}:{ii}:{sniff[1]}x{sniff[2]}<{min_tex_dim}")
+                    sha = hashlib.sha256(img_sl).hexdigest()
                     if sha not in sha_first_seen:
                         sha_first_seen[sha] = (rel_nm, bl)
                     else:
@@ -2493,6 +2648,182 @@ def audit_glb_directory(dir_path: Path, *, max_total_mib: float = 10.0) -> dict[
         "uniqueEmbeddedImages": len(sha_first_seen),
         "wastedDuplicateImageBytes": wasted_dup_bytes,
         "violations": viols,
+    }
+
+
+def dedup_glb_directory(
+    in_dir: Path,
+    out_dir: Path,
+    *,
+    tex_subdir: str = "shared_textures",
+    min_refs: int = 2,
+) -> dict[str, Any]:
+    """Externalizes embedded images shared across >= min_refs GLBs into content-addressed shared textures & compacts buffer 0 without re-encoding meshopt bitstreams."""
+    if not in_dir.is_dir() or in_dir.is_symlink():
+        raise SchemaInputError(f"NOT_A_DIRECTORY: {in_dir.name}")
+    if not _is_int(min_refs) or min_refs < 1:
+        raise SchemaInputError("INVALID_MIN_REFS")
+    clean_sub = tex_subdir.strip().strip("/")
+    if not clean_sub or "\\" in clean_sub or ":" in clean_sub or ".." in clean_sub.split("/"):
+        raise SchemaInputError("UNSAFE_TEX_SUBDIR")
+    glb_files = sorted(p for p in in_dir.rglob("*.glb") if p.is_file() and not p.is_symlink())
+    if not glb_files:
+        raise SchemaInputError(f"NO_GLB_FILES_IN_DIRECTORY: {in_dir.name}")
+
+    parsed_items: list[tuple[Path, str, dict[str, Any], bytes, int]] = []
+    sha_files: dict[str, set[str]] = {}
+    sha_meta: dict[str, tuple[bytes, str, str]] = {}
+    in_total_bytes = 0
+    for gp in glb_files:
+        raw = _read_bounded_file(gp)
+        in_total_bytes += len(raw)
+        rel_nm = gp.relative_to(in_dir).as_posix()
+        gltf, bin_b, p_viols = _parse_glb(raw)
+        if p_viols or not gltf:
+            raise SchemaInputError(f"INVALID_INPUT_GLB:{rel_nm}:{p_viols}")
+        parsed_items.append((gp, rel_nm, gltf, bin_b, len(raw)))
+        bufs = gltf.get("buffers") if isinstance(gltf.get("buffers"), list) else []
+        bvs = gltf.get("bufferViews") if isinstance(gltf.get("bufferViews"), list) else []
+        imgs = gltf.get("images") if isinstance(gltf.get("images"), list) else []
+        if not bufs or not isinstance(bufs[0], dict) or "uri" in bufs[0]:
+            continue
+        for im in imgs:
+            if not isinstance(im, dict) or not _is_int(im.get("bufferView")):
+                continue
+            ibv = im["bufferView"]
+            if 0 <= ibv < len(bvs) and isinstance(bvs[ibv], dict) and bvs[ibv].get("buffer") == 0:
+                bo, bl = bvs[ibv].get("byteOffset", 0), bvs[ibv].get("byteLength", 0)
+                if _is_int(bo) and _is_int(bl) and 0 <= bo and bl > 0 and bo + bl <= len(bin_b):
+                    img_sl = bin_b[bo : bo + bl]
+                    sha = hashlib.sha256(img_sl).hexdigest()
+                    sha_files.setdefault(sha, set()).add(rel_nm)
+                    if sha not in sha_meta:
+                        sniff = _sniff_image_dims(img_sl)
+                        mime_m = sniff[0] if sniff is not None else str(im.get("mimeType", "image/png"))
+                        ext_m = sniff[3] if sniff is not None else (".webp" if "webp" in mime_m else (".jpg" if "jpeg" in mime_m else (".ktx2" if "ktx" in mime_m else ".png")))
+                        sha_meta[sha] = (img_sl, mime_m, ext_m)
+
+    shared_shas = {sha for sha, fset in sha_files.items() if len(fset) >= min_refs}
+    tex_root = out_dir / clean_sub
+    shared_paths: dict[str, Path] = {}
+    shared_tex_bytes = 0
+    if shared_shas:
+        tex_root.mkdir(parents=True, exist_ok=True)
+        for sha in sorted(shared_shas):
+            payload_b, _mime_m, ext_m = sha_meta[sha]
+            tp = tex_root / f"tex_{sha[:12]}{ext_m}"
+            tp.write_bytes(payload_b)
+            shared_paths[sha] = tp
+            shared_tex_bytes += len(payload_b)
+
+    out_glb_bytes = 0
+    externalized_refs = 0
+    for _gp, rel_nm, gltf_orig, bin_b, _raw_len in parsed_items:
+        gltf = copy.deepcopy(gltf_orig)
+        dst_glb = out_dir / rel_nm
+        dst_glb.parent.mkdir(parents=True, exist_ok=True)
+        bufs = gltf.get("buffers") if isinstance(gltf.get("buffers"), list) else []
+        bvs = gltf.get("bufferViews") if isinstance(gltf.get("bufferViews"), list) else []
+        imgs = gltf.get("images") if isinstance(gltf.get("images"), list) else []
+        accs = gltf.get("accessors") if isinstance(gltf.get("accessors"), list) else []
+        if not bufs or not isinstance(bufs[0], dict) or "uri" in bufs[0]:
+            out_b = _build_glb_bytes(gltf, bin_b)
+            dst_glb.write_bytes(out_b)
+            out_glb_bytes += len(out_b)
+            continue
+
+        orig_img_bvs = {im["bufferView"] for im in imgs if isinstance(im, dict) and _is_int(im.get("bufferView"))}
+        kept_local_sha_bv: dict[str, int] = {}
+        for im in imgs:
+            if not isinstance(im, dict) or not _is_int(im.get("bufferView")):
+                continue
+            ibv = im["bufferView"]
+            if 0 <= ibv < len(bvs) and isinstance(bvs[ibv], dict) and bvs[ibv].get("buffer") == 0:
+                bo, bl = bvs[ibv].get("byteOffset", 0), bvs[ibv].get("byteLength", 0)
+                if _is_int(bo) and _is_int(bl) and 0 <= bo and bl > 0 and bo + bl <= len(bin_b):
+                    sha = hashlib.sha256(bin_b[bo : bo + bl]).hexdigest()
+                    if sha in shared_paths:
+                        rel_u = os.path.relpath(shared_paths[sha], dst_glb.parent).replace("\\", "/")
+                        im.pop("bufferView", None)
+                        im["uri"] = rel_u
+                        im["mimeType"] = sha_meta[sha][1]
+                        externalized_refs += 1
+                    elif sha in kept_local_sha_bv:
+                        im["bufferView"] = kept_local_sha_bv[sha]
+                    else:
+                        kept_local_sha_bv[sha] = ibv
+
+        live_bvs: set[int] = {i for i in range(len(bvs)) if i not in orig_img_bvs}
+        for im in imgs:
+            if isinstance(im, dict) and _is_int(im.get("bufferView")):
+                live_bvs.add(im["bufferView"])
+        for ac in accs:
+            if isinstance(ac, dict):
+                if _is_int(ac.get("bufferView")):
+                    live_bvs.add(ac["bufferView"])
+                sp = ac.get("sparse")
+                if isinstance(sp, dict):
+                    for sk_sp in ("indices", "values"):
+                        sub_sp = sp.get(sk_sp)
+                        if isinstance(sub_sp, dict) and _is_int(sub_sp.get("bufferView")):
+                            live_bvs.add(sub_sp["bufferView"])
+
+        new_bin = bytearray()
+        new_bvs: list[dict[str, Any]] = []
+        bv_remap: dict[int, int] = {}
+        for old_i, bv in enumerate(bvs):
+            if old_i not in live_bvs or not isinstance(bv, dict):
+                continue
+            bv_c = copy.deepcopy(bv)
+            ext_bv = bv_c.get("extensions") if isinstance(bv_c.get("extensions"), dict) else {}
+            mo = ext_bv.get("EXT_meshopt_compression") or ext_bv.get("KHR_meshopt_compression")
+            if isinstance(mo, dict) and mo.get("buffer") == 0:
+                pad = (4 - (len(new_bin) % 4)) % 4
+                if pad:
+                    new_bin.extend(b"\x00" * pad)
+                m_bo, m_bl = int(mo.get("byteOffset", 0)), int(mo["byteLength"])
+                mo["byteOffset"] = len(new_bin)
+                new_bin.extend(bin_b[m_bo : m_bo + m_bl])
+            elif bv_c.get("buffer") == 0:
+                pad = (4 - (len(new_bin) % 4)) % 4
+                if pad:
+                    new_bin.extend(b"\x00" * pad)
+                bo, bl = int(bv_c.get("byteOffset", 0)), int(bv_c["byteLength"])
+                bv_c["byteOffset"] = len(new_bin)
+                new_bin.extend(bin_b[bo : bo + bl])
+            bv_remap[old_i] = len(new_bvs)
+            new_bvs.append(bv_c)
+
+        for im in imgs:
+            if isinstance(im, dict) and _is_int(im.get("bufferView")):
+                im["bufferView"] = bv_remap[im["bufferView"]]
+        for ac in accs:
+            if isinstance(ac, dict):
+                if _is_int(ac.get("bufferView")):
+                    ac["bufferView"] = bv_remap[ac["bufferView"]]
+                sp = ac.get("sparse")
+                if isinstance(sp, dict):
+                    for sk_sp in ("indices", "values"):
+                        sub_sp = sp.get(sk_sp)
+                        if isinstance(sub_sp, dict) and _is_int(sub_sp.get("bufferView")):
+                            sub_sp["bufferView"] = bv_remap[sub_sp["bufferView"]]
+
+        gltf["bufferViews"] = new_bvs
+        gltf["buffers"][0]["byteLength"] = len(new_bin)
+        out_b = _build_glb_bytes(gltf, bytes(new_bin))
+        dst_glb.write_bytes(out_b)
+        out_glb_bytes += len(out_b)
+
+    total_out = out_glb_bytes + shared_tex_bytes
+    return {
+        "ok": True,
+        "glbCount": len(parsed_items),
+        "sharedTexturesExtracted": len(shared_shas),
+        "externalizedImageRefs": externalized_refs,
+        "inBytes": in_total_bytes,
+        "outGlbBytes": out_glb_bytes,
+        "sharedTextureBytes": shared_tex_bytes,
+        "savedBytes": in_total_bytes - total_out,
     }
 
 
@@ -2945,18 +3276,28 @@ def run_selftest() -> dict[str, Any]:
 
         dup_dir = base / "bundle_glbs"
         dup_dir.mkdir()
+
+        def _mk_png(w_p: int, h_p: int, rgb_b: bytes = b"\x76\x7c\x84") -> bytes:
+            def _ck(tag: bytes, body: bytes) -> bytes:
+                return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body) & 0xFFFFFFFF)
+
+            ihdr = struct.pack(">IIBBBBB", w_p, h_p, 8, 2, 0, 0, 0)
+            row_b = b"\x00" + (rgb_b * w_p)
+            idat = zlib.compress(row_b * h_p, level=6)
+            return b"\x89PNG\r\n\x1a\n" + _ck(b"IHDR", ihdr) + _ck(b"IDAT", idat) + _ck(b"IEND", b"")
+
         gltf_emb, bin_emb, _ = _parse_glb(p_m1_raw.read_bytes())
         b_emb = bytearray(bin_emb)
-        fake_png = b"\x89PNG\r\n\x1a\n" + (b"TRIM_ATLAS_PAYLOAD_BYTES" * 16)
+        valid_png_256 = _mk_png(256, 256)
         bo_i0 = len(b_emb)
-        b_emb.extend(fake_png)
+        b_emb.extend(valid_png_256)
         bo_i1 = len(b_emb)
-        b_emb.extend(fake_png)
+        b_emb.extend(valid_png_256)
         gltf_emb["buffers"][0]["byteLength"] = len(b_emb)
         bvi0 = len(gltf_emb["bufferViews"])
-        gltf_emb["bufferViews"].append({"buffer": 0, "byteOffset": bo_i0, "byteLength": len(fake_png)})
+        gltf_emb["bufferViews"].append({"buffer": 0, "byteOffset": bo_i0, "byteLength": len(valid_png_256)})
         bvi1 = len(gltf_emb["bufferViews"])
-        gltf_emb["bufferViews"].append({"buffer": 0, "byteOffset": bo_i1, "byteLength": len(fake_png)})
+        gltf_emb["bufferViews"].append({"buffer": 0, "byteOffset": bo_i1, "byteLength": len(valid_png_256)})
         gltf_emb["images"] = [
             {"mimeType": "image/png", "bufferView": bvi0},
             {"mimeType": "image/png", "bufferView": bvi1},
@@ -2967,16 +3308,30 @@ def run_selftest() -> dict[str, Any]:
         res_dup_single = audit_dynamic_glb(p_dup_a, profile="horde_unit")
         if not any(v.startswith("DUPLICATE_EMBEDDED_IMAGE_BYTES") for v in res_dup_single["violations"]):
             raise AssertionError(f"intra-GLB duplicate embedded image escaped audit: {res_dup_single}")
-        p_dedup_a = dup_dir / "hero_blue_clean.glb"
+        p_dedup_a = dup_dir / "blue" / "hero_blue_clean.glb"
+        p_dedup_a.parent.mkdir()
         qp_dedup = quantize_pack_glb(p_dup_a, p_dedup_a, meshopt_compress=True)
         p_dup_a.unlink()
-        if qp_dedup["dedupedImageBytes"] != len(fake_png) or not audit_dynamic_glb(p_dedup_a, profile="horde_unit")["ok"]:
+        if qp_dedup["dedupedImageBytes"] != len(valid_png_256) or not audit_dynamic_glb(p_dedup_a, profile="horde_unit")["ok"]:
             raise AssertionError(f"quantize_pack_glb failed to deduplicate identical embedded image bufferViews: {qp_dedup}")
-        p_dedup_b = dup_dir / "hero_red_clean.glb"
+        p_dedup_b = dup_dir / "red" / "hero_red_clean.glb"
+        p_dedup_b.parent.mkdir()
         p_dedup_b.write_bytes(p_dedup_a.read_bytes())
         res_dir = audit_glb_directory(dup_dir, max_total_mib=10.0)
-        if res_dir["ok"] or res_dir["wastedDuplicateImageBytes"] != len(fake_png) or not any(v.startswith("CROSS_GLB_DUPLICATE_EMBEDDED_IMAGES") for v in res_dir["violations"]):
+        if res_dir["ok"] or res_dir["wastedDuplicateImageBytes"] != len(valid_png_256) or not any(v.startswith("CROSS_GLB_DUPLICATE_EMBEDDED_IMAGES") for v in res_dir["violations"]):
             raise AssertionError(f"cross-GLB duplicate embedded PNG escaped audit-dir: {res_dir}")
+        dedup_out_dir = base / "bundle_glbs_deduped"
+        dd_res = dedup_glb_directory(dup_dir, dedup_out_dir)
+        res_dir_clean = audit_glb_directory(dedup_out_dir, max_total_mib=10.0)
+        if (
+            dd_res["sharedTexturesExtracted"] != 1
+            or dd_res["externalizedImageRefs"] != 4
+            or dd_res["savedBytes"] <= 0
+            or not res_dir_clean["ok"]
+            or not audit_dynamic_glb(dedup_out_dir / "blue" / "hero_blue_clean.glb", profile="horde_unit")["ok"]
+            or not audit_dynamic_glb(dedup_out_dir / "red" / "hero_red_clean.glb", profile="horde_unit")["ok"]
+        ):
+            raise AssertionError(f"dedup_glb_directory meshopt shared texture extraction failed: {dd_res} / {res_dir_clean}")
 
         # 9. Constant rest-pose animation pruning + shared timeline accessor deduplication + shared-material KHR_texture_transform composition
         gltf_bloat, bin_bloat, _ = _parse_glb(char_raw.read_bytes())
@@ -3040,6 +3395,64 @@ def run_selftest() -> dict[str, Any]:
             if max(abs(ru0 - exp_u0), abs(rv0 - exp_v0), abs(ru1 - exp_u1), abs(rv1 - exp_v1)) > 5e-4:
                 raise AssertionError(f"shared-material KHR_texture_transform UV corruption on mesh {mi_chk}: {(ru0, rv0, ru1, rv1)}")
 
+        # 10. R18 regressions: 96x96 starvation Trim PNG floor, clip #1 crouch scale.y=0.65 shear & Clearcoat extension UV sync + declaration check
+        gltf_96, bin_96, _ = _parse_glb(p_m1_raw.read_bytes())
+        b_96 = bytearray(bin_96)
+        png_96 = _mk_png(96, 96)
+        bo_96 = len(b_96)
+        b_96.extend(png_96)
+        gltf_96["buffers"][0]["byteLength"] = len(b_96)
+        gltf_96["bufferViews"].append({"buffer": 0, "byteOffset": bo_96, "byteLength": len(png_96)})
+        gltf_96["images"][0] = {"mimeType": "image/png", "bufferView": len(gltf_96["bufferViews"]) - 1}
+        gltf_96["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"]["extensions"] = {"KHR_texture_transform": {"scale": [2.0, 2.0]}}
+        p_96 = base / "minion_96px_undeclared_xf.glb"
+        p_96.write_bytes(_build_glb_bytes(gltf_96, bytes(b_96)))
+        res_96 = audit_dynamic_glb(p_96, profile="horde_unit")
+        if "EMBEDDED_IMAGE_BELOW_AAA_RES_FLOOR:0:96x96<192" not in res_96["violations"] or "MISSING_KHR_TEXTURE_TRANSFORM_DECLARATION" not in res_96["violations"]:
+            raise AssertionError(f"96x96 starvation Trim PNG or undeclared KHR_texture_transform escaped audit: {res_96}")
+
+        gltf_c2, bin_c2, _ = _parse_glb(char_q16.read_bytes())
+        b_c2 = bytearray(bin_c2)
+        pad_c2 = (4 - (len(b_c2) % 4)) % 4
+        b_c2.extend(b"\x00" * pad_c2)
+        bo_tc2 = len(b_c2)
+        b_c2.extend(struct.pack("<2f", 0.0, 0.4))
+        gltf_c2["bufferViews"].append({"buffer": 0, "byteOffset": bo_tc2, "byteLength": 8})
+        ti_c2 = len(gltf_c2["accessors"])
+        gltf_c2["accessors"].append({"bufferView": len(gltf_c2["bufferViews"]) - 1, "componentType": 5126, "count": 2, "type": "SCALAR", "min": [0.0], "max": [0.4]})
+        bo_sc2 = len(b_c2)
+        b_c2.extend(struct.pack("<6f", 1.0, 1.0, 1.0, 1.0, 0.65, 1.0))
+        gltf_c2["bufferViews"].append({"buffer": 0, "byteOffset": bo_sc2, "byteLength": 24})
+        si_c2 = len(gltf_c2["accessors"])
+        gltf_c2["accessors"].append({"bufferView": len(gltf_c2["bufferViews"]) - 1, "componentType": 5126, "count": 2, "type": "VEC3"})
+        gltf_c2["buffers"][0]["byteLength"] = len(b_c2)
+        gltf_c2["animations"].append({
+            "name": "Crouch_Squash_Clip1",
+            "samplers": [{"input": ti_c2, "interpolation": "LINEAR", "output": si_c2}],
+            "channels": [{"sampler": 0, "target": {"node": 0, "path": "scale"}}],
+        })
+        p_c2 = base / "char_clip1_squash.glb"
+        p_c2.write_bytes(_build_glb_bytes(gltf_c2, bytes(b_c2)))
+        res_c2 = audit_dynamic_glb(p_c2, profile="character")
+        if not any(v.startswith("ANISOTROPIC_ANIMATION_SCALE_SHEAR:1,") for v in res_c2["violations"]) or not any(v.startswith("ANISOTROPIC_POSED_SKIN_NORMAL_SHEAR:1:") for v in res_c2["violations"]):
+            raise AssertionError(f"clip #1 scale.y=0.65 crouch squash shear escaped all-clip animation audit: {res_c2}")
+
+        gltf_cc, bin_cc, _ = _parse_glb(p_su_in.read_bytes())
+        gltf_cc["extensionsUsed"] = ["KHR_materials_clearcoat", "KHR_texture_transform"]
+        gltf_cc["materials"][0]["extensions"] = {
+            "KHR_materials_clearcoat": {
+                "clearcoatFactor": 1.0,
+                "clearcoatNormalTexture": {"index": 2, "extensions": {"KHR_texture_transform": {"offset": [0.5, -0.25], "scale": [2.0, 3.0]}}},
+            }
+        }
+        p_cc_in, p_cc_out = base / "cc_uv_in.glb", base / "cc_uv_out.glb"
+        p_cc_in.write_bytes(_build_glb_bytes(gltf_cc, bin_cc))
+        quantize_pack_glb(p_cc_in, p_cc_out)
+        gltf_cc_q, _, _ = _parse_glb(p_cc_out.read_bytes())
+        xf_cc_nrm = gltf_cc_q["materials"][0]["extensions"]["KHR_materials_clearcoat"]["clearcoatNormalTexture"]["extensions"]["KHR_texture_transform"]
+        if xf_cc_nrm != xf_bc or "KHR_texture_transform" not in gltf_cc_q["extensionsUsed"] or "KHR_texture_transform" in gltf_cc_q["extensionsRequired"]:
+            raise AssertionError(f"clearcoatNormalTexture KHR_texture_transform desynced or wrongly marked required: {xf_cc_nrm}")
+
     return {"selftest": "AAA_DYNAMIC_GLB_GATE_OK", "eu27Count": len(EU_27_CODES)}
 
 
@@ -3054,6 +3467,7 @@ def main(argv: list[str] | None = None) -> int:
     p_aud.add_argument("--manifest", type=Path, default=None)
     p_aud.add_argument("--max-mib", type=float, default=10.0)
     p_aud.add_argument("--min-triangles", type=int, default=None)
+    p_aud.add_argument("--min-tex-dim", type=int, default=None)
     p_aud.add_argument("--allow-custom-rig", action="store_true")
 
     p_qp = sub.add_parser("quantize-pack", allow_abbrev=False)
@@ -3066,6 +3480,13 @@ def main(argv: list[str] | None = None) -> int:
     p_dir = sub.add_parser("audit-dir", allow_abbrev=False)
     p_dir.add_argument("dir", type=Path)
     p_dir.add_argument("--max-total-mib", type=float, default=10.0)
+    p_dir.add_argument("--min-tex-dim", type=int, default=192)
+
+    p_dd = sub.add_parser("dedup-dir", allow_abbrev=False)
+    p_dd.add_argument("in_dir", type=Path)
+    p_dd.add_argument("out_dir", type=Path)
+    p_dd.add_argument("--tex-subdir", type=str, default="shared_textures")
+    p_dd.add_argument("--min-refs", type=int, default=2)
 
     try:
         args = ap.parse_args(argv)
@@ -3087,6 +3508,7 @@ def main(argv: list[str] | None = None) -> int:
                 manifest_path=args.manifest,
                 max_mib=args.max_mib,
                 min_triangles=args.min_triangles,
+                min_tex_dim=args.min_tex_dim,
                 allow_custom_rig=args.allow_custom_rig,
             )
             print(json.dumps(res, ensure_ascii=False, indent=2))
@@ -3102,9 +3524,13 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(res_q, ensure_ascii=False, indent=2))
             return 0
         if args.cmd == "audit-dir":
-            res_d = audit_glb_directory(args.dir, max_total_mib=args.max_total_mib)
+            res_d = audit_glb_directory(args.dir, max_total_mib=args.max_total_mib, min_tex_dim=args.min_tex_dim)
             print(json.dumps(res_d, ensure_ascii=False, indent=2))
             return 0 if res_d["ok"] else 1
+        if args.cmd == "dedup-dir":
+            res_dd = dedup_glb_directory(args.in_dir, args.out_dir, tex_subdir=args.tex_subdir, min_refs=args.min_refs)
+            print(json.dumps(res_dd, ensure_ascii=False, indent=2))
+            return 0
         ap.print_usage(sys.stderr)
         return 2
     except SchemaInputError as exc:

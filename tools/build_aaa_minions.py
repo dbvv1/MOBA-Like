@@ -736,12 +736,12 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory() as td:
         tmp_dir = Path(td)
-        for kind, sculpt_fn in MINION_SCULPTORS.items():
-            sb = champs.SculptBuilder()
-            sculpt_fn(sb)
-            for team in ("teal", "rust"):
-                unit_atlas = champs.build_unit_trim_atlas(kind, team, size=128)
-                raw_bytes = _pack_minion_raw_glb(kind, team, sb, unit_atlas)
+        for team in ("teal", "rust"):
+            team_atlas = champs.build_unit_trim_atlas("minion_shared", team, size=256)
+            for kind, sculpt_fn in MINION_SCULPTORS.items():
+                sb = champs.SculptBuilder()
+                sculpt_fn(sb)
+                raw_bytes = _pack_minion_raw_glb(kind, team, sb, team_atlas)
                 raw_path = tmp_dir / f"{kind}-{team}-raw.glb"
                 out_path = OUT_DIR / f"{kind}-{team}.glb"
                 raw_path.write_bytes(raw_bytes)
