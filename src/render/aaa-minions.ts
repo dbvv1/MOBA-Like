@@ -69,15 +69,19 @@ function prepareMinionModel(model: GLTF, team: 0 | 1, envTexture?: THREE.Texture
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const mat of mats) {
       if (mat instanceof THREE.MeshStandardMaterial) {
-        mat.emissiveIntensity = 0.82;
-        mat.aoMapIntensity = 0.64;
+        // Stylized Arcane PBR: keep minion diffuse armor/cloth texture readable without overblown cyan glow
+        mat.metalness = 0.16;
+        mat.roughness = 0.78;
+        mat.color.setRGB(1.04, 1.02, 0.98);
+        mat.emissiveIntensity = 0.22;
+        mat.aoMapIntensity = 0.62;
         mat.needsUpdate = true;
       }
     }
   });
-  applyHeroRimLight(model.scene, team === 0 ? 0x72f0ff : 0xffa666, 1.55);
+  applyHeroRimLight(model.scene, team === 0 ? 0x72f0ff : 0xffa666, 0.34);
   if (envTexture) {
-    applyEnvironmentIblToRoot(model.scene, envTexture, 1.05);
+    applyEnvironmentIblToRoot(model.scene, envTexture, 0.85);
   }
 }
 

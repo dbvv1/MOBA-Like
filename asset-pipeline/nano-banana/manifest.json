@@ -78,19 +78,19 @@
       "files": {
         "basecolor": {
           "path": "runtime/pbr/stone_slabs_basecolor.webp",
-          "bytes": 115626,
-          "sha256": "fedd2c53d786c0df933b3ec4cfc3de853876ddef2730899cab82795b51246812"
+          "bytes": 189320,
+          "sha256": "c9963aed906c8262bf45584e7d9b3da9645fc9c36ecd62d2180f736476c15fb3"
         },
         "normal": {
           "path": "runtime/pbr/stone_slabs_normal.webp",
-          "bytes": 215074,
-          "sha256": "5c3e1751be51ef3de268ddaef526bc0f7203b13b84d784410955c0ec3d15735a",
+          "bytes": 209770,
+          "sha256": "21d7df2933706839716205e37d2b743bb74baee1c0ab0fe22fe52332804dc84a",
           "chunk": "VP8L"
         },
         "orm": {
           "path": "runtime/pbr/stone_slabs_orm.webp",
-          "bytes": 211754,
-          "sha256": "cd74612b5139844091d1114eb80880aa640c3ee6e6f648d0360c7e60f62192b3",
+          "bytes": 219930,
+          "sha256": "172ccf3310c1eb4d7e0e6bb3d75ea5d6b1d592790a91059ab040ad4948d4550b",
           "chunk": "VP8L"
         }
       },
@@ -121,19 +121,19 @@
       "files": {
         "basecolor": {
           "path": "runtime/pbr/emerald_moss_basecolor.webp",
-          "bytes": 172242,
-          "sha256": "7d8d7daf4152acdc6fa2d704ef23175fb4424613c2a3e1040896eaa6ed300cf8"
+          "bytes": 169964,
+          "sha256": "d31d36ae02c574ac4074f9c8b5e2c2382d93b424b887ab5fd848ceeefcf0bd26"
         },
         "normal": {
           "path": "runtime/pbr/emerald_moss_normal.webp",
-          "bytes": 280512,
-          "sha256": "c233f28e7c655fcbd2d5011b5fc7b5e136a28b5fd8bf2d5826ebff27d010eee6",
+          "bytes": 284548,
+          "sha256": "6046c8b1c853bba99e8f21fb91c50a5d3c0347f9744d64cbdc304438316b869c",
           "chunk": "VP8L"
         },
         "orm": {
           "path": "runtime/pbr/emerald_moss_orm.webp",
-          "bytes": 241374,
-          "sha256": "a484e24b26b48787dda232cd19a5f313ab3753fba86f8cb4d3122aa6d785bfe7",
+          "bytes": 251712,
+          "sha256": "0356ef326b185ee2a48967289668ed966b70836cf8af7f644b1a2e12f7aaf67d",
           "chunk": "VP8L"
         }
       },
@@ -164,19 +164,19 @@
       "files": {
         "basecolor": {
           "path": "runtime/pbr/cracked_basalt_basecolor.webp",
-          "bytes": 89220,
-          "sha256": "d1ce76dcc69af8371650f30ed889e5f278d70259cb96ecbbc481070f1c9c2750"
+          "bytes": 79310,
+          "sha256": "add92716e450952ec20d5c29dd4821236c3f4677064b89e54bb1ca8a257391b5"
         },
         "normal": {
           "path": "runtime/pbr/cracked_basalt_normal.webp",
-          "bytes": 143462,
-          "sha256": "d2854e6224de838f92464976528d577a2ccd996c502f8ff33181d0c659785d73",
+          "bytes": 114142,
+          "sha256": "9422facdf71bdf76908a6ae090ebcbcfafa895ca681ea7b349014295ae226221",
           "chunk": "VP8L"
         },
         "orm": {
           "path": "runtime/pbr/cracked_basalt_orm.webp",
-          "bytes": 179600,
-          "sha256": "dceec4f7ad8a09133e4fcadff127c9aa685c01b7632fe29d328a145a6d521c94",
+          "bytes": 153516,
+          "sha256": "d6dd0065890e9e3c0099f1fead6f245bf6e12590b5cf02980262a32d50512f43",
           "chunk": "VP8L"
         }
       },
@@ -207,19 +207,19 @@
       "files": {
         "basecolor": {
           "path": "runtime/pbr/arcane_water_basecolor.webp",
-          "bytes": 183740,
-          "sha256": "3af169c21bc4664ca9ecfefe09cbf7c273699cbb54b42de62cc893a2c8cf5ee0"
+          "bytes": 160080,
+          "sha256": "42af22f6abb29266a18268e27f6cbea211ab0f3b336cb3bdac6a7f24501207dd"
         },
         "normal": {
           "path": "runtime/pbr/arcane_water_normal.webp",
-          "bytes": 225320,
-          "sha256": "a2507925b0d86e7e9c26edcb35e6caaeaee2ae531c003ce2e04ab31f1604b7ae",
+          "bytes": 196840,
+          "sha256": "0dd95a1f79a8b4fe54f8774991a030db6915b581d1591f2595bd86f7fac6d34a",
           "chunk": "VP8L"
         },
         "orm": {
           "path": "runtime/pbr/arcane_water_orm.webp",
-          "bytes": 201222,
-          "sha256": "838efcc99d85b7f6aa253e435de0b67d3f74805fd7707e7d85558910ce3c6909",
+          "bytes": 202352,
+          "sha256": "6ba52f017ac0db5b0dd5dc5b2d11a89478b41ede70c19a0c5bb90b3e772fb875",
           "chunk": "VP8L"
         }
       },

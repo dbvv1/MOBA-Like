@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import layout from '../../asset-pipeline/terrain-composition/source/layout.json';
-import {CANYON_APRON_END,canyonHeightAbs,moatRadius} from './canyon-profile.js';
 import {ensureUv1Attribute,type NanoBananaEnvironmentPack} from './nano-banana-pbr.js';
 import {CRYSTAL_BLOOM_LAYER} from './selective-bloom.js';
 
@@ -10,10 +9,10 @@ type Edge=(x:number)=>{south:number;north:number};
 export interface LeylineHost{geometries:THREE.BufferGeometry[];materials:THREE.Material[]}
 
 const smooth=(a:number,b:number,v:number)=>{const t=Math.min(1,Math.max(0,(v-a)/(b-a)));return t*t*(3-2*t);};
-const LIMESTONE=['#d8cdb2','#cfc4a8','#e1d6bb'].map(c=>new THREE.Color(c));
-const BASALT=['#3c3f49','#2f323c','#474a55'].map(c=>new THREE.Color(c));
-const WATER_BLUE=new THREE.Color('#24dcf8'),WATER_AMBER=new THREE.Color('#ff6a2e');
-const RUNE_BLUE=new THREE.Color('#4df6ff'),RUNE_AMBER=new THREE.Color('#ff883b');
+const LIMESTONE=['#8d8b88','#82817f','#96938e'].map(c=>new THREE.Color(c));
+const BASALT=['#353944','#2b2f39','#3f4450'].map(c=>new THREE.Color(c));
+const WATER_BLUE=new THREE.Color('#1d5e6e'),WATER_AMBER=new THREE.Color('#6e3d28');
+const RUNE_BLUE=new THREE.Color('#2c8d9e'),RUNE_AMBER=new THREE.Color('#a8562c');
 const waterColor=(x:number)=>new THREE.Color().lerpColors(WATER_BLUE,WATER_AMBER,smooth(-4,4,x));
 const runeColor=(x:number)=>new THREE.Color().lerpColors(RUNE_BLUE,RUNE_AMBER,smooth(-1.5,1.5,x));
 
@@ -105,14 +104,6 @@ function ribbon(d:MeshData,samples:readonly Sample[],halfWidth:number,lateral:re
     d.face(pts,ref,[colorAt(a),colorAt(a),colorAt(b),colorAt(b)]);
   }
 }
-function annulus(d:MeshData,cx:number,cz:number,r0:number,r1:number,y:number,colorAt:(x:number)=>THREE.Color){
-  const SEG=48,step=(Math.PI*2)/SEG;
-  for(let i=0;i<SEG;i++){
-    const a=(i+.5)*step,b=(i+1.5)*step;
-    const pts:P3[]=[[cx+Math.cos(a)*r0,y,cz+Math.sin(a)*r0],[cx+Math.cos(b)*r0,y,cz+Math.sin(b)*r0],[cx+Math.cos(b)*r1,y,cz+Math.sin(b)*r1],[cx+Math.cos(a)*r1,y,cz+Math.sin(a)*r1]];
-    d.face(pts,[cx,y-1,cz],pts.map(p=>colorAt(p[0])));
-  }
-}
 function subtract(x0:number,x1:number,gaps:ReadonlyArray<readonly [number,number]>){
   let pieces:Array<[number,number]>=[[x0,x1]];
   for(const [g0,g1] of gaps){
@@ -127,19 +118,11 @@ function subtract(x0:number,x1:number,gaps:ReadonlyArray<readonly [number,number
   return pieces.filter(([a,b])=>b-a>.3);
 }
 
-const FEEDER_HALF=.29,CANAL_WATER_Y=-.22;
-/** Feeder surface: flat across the plaza, then draped over the curb and down the carved wall. */
-function feederHeights(x:number,from:number,offset:number,clampMin:number){
-  const out:Sample[]=[];
-  const lip=CANYON_APRON_END-.15;
-  out.push({x,y:.022+offset,z:from});out.push({x,y:.022+offset,z:lip});
-  for(let z=lip+.08;z<9.58+.001;z+=.08)out.push({x,y:Math.max(canyonHeightAbs(x,z)+.022+offset,clampMin),z});
-  return out;
-}
+const CANAL_WATER_Y=-.22;
 
 /** Sculpted limestone/basalt aqueduct masonry, specular leyline water and
  * bloom-layer rune cores. Canal geometry mirrors `canyon-profile.ts`. */
-export function buildArcaneLeylineArchitecture(root:THREE.Group,nbPack:NanoBananaEnvironmentPack|undefined,edgeAt:Edge,host:LeylineHost){
+export function buildArcaneLeylineArchitecture(root:THREE.Group,nbPack:NanoBananaEnvironmentPack|undefined,_edgeAt:Edge,host:LeylineHost){
   const minX=layout.world.minX,maxX=layout.world.maxX,reach=45;
   const feederGaps=layout.clearings.map(c=>[c.x-.85,c.x+.85] as const);
   const sides=[-1,1] as const;
@@ -171,74 +154,22 @@ export function buildArcaneLeylineArchitecture(root:THREE.Group,nbPack:NanoBanan
       masonry.block(x-.45,x+.45,z0,z1,-.18,.22,.08,dark());
     }
   }
-  // Longitudinal lane-border rune gutters framed by dark basalt curbs.
-  const clearingSpans=layout.clearings.map(c=>[c.x-c.radius-.9,c.x+c.radius+.9] as const);
-  const gutterZ=(s:-1|1,x:number)=>s<0?edgeAt(x).south-.48:edgeAt(x).north+.48;
-  const gutterRuns:Array<[number,number]>=subtract(-108,108,clearingSpans);
-  for(const s of sides){
-    for(const [r0,r1] of gutterRuns){
-      for(let x=Math.ceil(r0);x+2<=r1+.001;x+=2){
-        const a:[number,number]=[x+.025,gutterZ(s,x)],b:[number,number]=[x+1.975,gutterZ(s,x+2)];
-        for(const o of [-1,1]){
-          const profile:Profile=[[o*.19,-.02],[o*.19,0],[o*.235,.045],[o*.30,.045],[o*.34,0],[o*.34,-.02]];
-          masonry.sweep(a,b,[0,1],profile,dark());
-        }
-      }
-    }
-  }
-  // Octagonal moat rims + radial feeder curbs.
-  for(const c of layout.clearings){
-    const R=moatRadius(c.kind);
-    masonry.ring(c.x,0,[[R-.52,-.01],[R-.52,.012],[R-.44,.055],[R-.38,.055],[R-.34,.02],[R-.34,-.01]],dark());
-    masonry.ring(c.x,0,[[R+.34,-.01],[R+.34,.02],[R+.38,.055],[R+.44,.055],[R+.52,.012],[R+.52,-.01]],dark());
-    for(const s of sides){
-      const from=s*(R+.45),to=s*9.25;
-      for(const o of [-1,1]){
-        const profile:Profile=[[o*FEEDER_HALF,-.02],[o*FEEDER_HALF,.0],[o*(FEEDER_HALF+.05),.055],[o*(FEEDER_HALF+.12),.055],[o*(FEEDER_HALF+.17),0],[o*(FEEDER_HALF+.17),-.02]];
-        masonry.sweep([c.x,from],[c.x,to],[1,0],profile,dark());
-      }
-    }
-  }
+  // Road borders and monument clearings stay 100% organic painterly moss/stone/basalt splatmap
+  // (ZERO rigid roadside neon-cyan curb rails or geometric clearing trenches).
 
-  // ---- Water --------------------------------------------------------------
+  // ---- Water (strictly inside outer sunken canyon canal |z| = 10.25m) -----
   const water=new MeshData(.3);
   const xs:number[]=[];for(let x=minX-reach;x<=maxX+reach+.001;x+=2)xs.push(x);
   for(const s of sides){
     ribbon(water,xs.map(x=>({x,y:CANAL_WATER_Y,z:s*10.25})),.77,[0,1],p=>waterColor(p.x));
-    const run=(x0:number,x1:number)=>{const row:Sample[]=[];for(let x=x0;x<=x1+.001;x+=1)row.push({x,y:.018,z:gutterZ(s,x)});return row;};
-    for(const [r0,r1] of gutterRuns){
-      const a=Math.ceil(r0),b=Math.floor(r1);
-      if(b-a>=1)ribbon(water,run(a,b),.19,[0,1],p=>waterColor(p.x));
-    }
-  }
-  for(const c of layout.clearings){
-    const R=moatRadius(c.kind);
-    annulus(water,c.x,0,R-.34,R+.34,.024,waterColor);
-    for(const s of sides){
-      const row=feederHeights(c.x,R+.33,0,-.215);
-      ribbon(water,row.map(p=>({x:p.x,y:p.y,z:s*p.z})),FEEDER_HALF,[1,0],p=>waterColor(p.x));
-    }
   }
 
-  // ---- Rune cores ---------------------------------------------------------
+  // ---- Rune cores (subtle submerged canyon canal glow only) ---------------
   const cores=new MeshData(.5);
   for(const s of sides){
-    for(let x=minX-reach;x<maxX+reach;x+=3.6){
-      const row:Sample[]=[];for(let k=0;k<=3;k++)row.push({x:x+k,y:-.20,z:s*10.25});
-      ribbon(cores,row,.08,[0,1],p=>runeColor(p.x));
-    }
-    for(const [r0,r1] of gutterRuns){
-      for(let x=Math.ceil(r0);x+3<=r1+.001;x+=4){
-        const row:Sample[]=[];for(let k=0;k<=3;k++)row.push({x:x+k,y:.03,z:gutterZ(s,x+k)});
-        ribbon(cores,row,.045,[0,1],p=>runeColor(p.x));
-      }
-    }
-  }
-  for(const c of layout.clearings){
-    const R=moatRadius(c.kind);
-    for(const s of sides){
-      const row=feederHeights(c.x,R+.33,.018,-.205);
-      ribbon(cores,row.map(p=>({x:p.x,y:p.y,z:s*p.z})),.05,[1,0],p=>runeColor(p.x));
+    for(let x=minX-reach;x<maxX+reach;x+=4.8){
+      const row:Sample[]=[];for(let k=0;k<=3;k++)row.push({x:x+k,y:-.21,z:s*10.25});
+      ribbon(cores,row,.06,[0,1],p=>runeColor(p.x));
     }
   }
 
@@ -254,7 +185,7 @@ export function buildArcaneLeylineArchitecture(root:THREE.Group,nbPack:NanoBanan
     waterMaterial.map=nbPack.arcaneWater.baseColor;waterMaterial.normalMap=nbPack.arcaneWater.normal;waterMaterial.normalScale.set(1.35,1.35);
     if(nbPack.pmremTexture){waterMaterial.envMap=nbPack.pmremTexture;waterMaterial.envMapIntensity=1.45;}
   }
-  const coreMaterial=new THREE.MeshStandardMaterial({color:0x10242a,vertexColors:true,roughness:.3,metalness:.1,emissive:0xffffff,emissiveIntensity:1.25,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3});
+  const coreMaterial=new THREE.MeshStandardMaterial({color:0x10242a,vertexColors:true,roughness:.42,metalness:.08,emissive:0xffffff,emissiveIntensity:.42,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3});
   // Vertex colour also drives the glow so each team side radiates its own hue.
   coreMaterial.onBeforeCompile=shader=>{
     shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n#ifdef USE_COLOR\ntotalEmissiveRadiance*=vColor.rgb;\n#endif');

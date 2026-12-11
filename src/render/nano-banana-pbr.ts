@@ -340,22 +340,26 @@ ${GLSL_ROAD_SDF}
       float nbMacro2 = nbNoise(nbP * 0.047 + vec2(19.4, 3.6));
       float nbDetail = nbNoise(nbP * 0.24 + vec2(13.7, 2.8));
 
-      // Dual-scale rotated stochastic macro-breakup on 2K periodic flagstones (ZERO repeating grid or watermark seam!)
-      vec2 stoneWarp = (vec2(nbMacro, nbMacro2) - 0.5) * 0.14;
-      vec2 uvStoneA = nbP / 9.4 + stoneWarp;
-      vec2 uvStoneB = nbRotUv(nbP + vec2(17.3, 29.1), 1.0 / 13.8, 0.58) + stoneWarp * 0.6;
-      float stonePatch = smoothstep(0.46, 0.56, nbMacro2 * 0.72 + nbDetail * 0.28);
-      vec2 uvMossA = nbP / 7.8 + stoneWarp * 0.8;
+      // 3-scale rotated stochastic macro-breakup on organic 2K flagstones (ZERO repeating grid, seam, or scrollwork!)
+      vec2 stoneWarp = (vec2(nbMacro, nbMacro2) - 0.5) * 0.22;
+      vec2 uvStoneA = nbP / 10.7 + stoneWarp;
+      vec2 uvStoneB = nbRotUv(nbP + vec2(17.3, 29.1), 1.0 / 15.3, 0.65) - stoneWarp * 0.7;
+      vec2 uvStoneC = nbRotUv(nbP + vec2(41.7, 11.9), 1.0 / 21.9, -0.89) + stoneWarp * 0.5;
+      float stonePatchAB = smoothstep(0.22, 0.78, nbMacro2 * 0.65 + nbDetail * 0.35);
+      float stonePatchC = smoothstep(0.28, 0.76, nbMacro * 0.70 + (1.0 - nbDetail) * 0.30) * 0.46;
+      vec2 uvMossA = nbP / 8.4 + stoneWarp * 0.8;
       vec2 uvMossB = nbRotUv(nbP + vec2(5.1, 21.7), 1.0 / 16.5, -0.68);
-      vec2 uvBasalt = nbRotUv(nbP + vec2(3.7, 11.2), 1.0 / 7.4, 0.27) + stoneWarp * 0.5;
+      vec2 uvBasalt = nbRotUv(nbP + vec2(3.7, 11.2), 1.0 / 8.8, 0.37) + stoneWarp * 0.5;
       vec2 uvWater = nbRotUv(nbP, 1.0 / 6.2, -0.35);
 
-      float mossVar = smoothstep(0.28, 0.72, nbMacro2);
-      vec3 stoneRaw = mix(texture2D(map, uvStoneA).rgb, texture2D(map, uvStoneB).rgb, stonePatch);
-      vec3 stoneMacroTint = mix(vec3(0.88, 0.91, 0.98), vec3(1.02, 0.97, 0.90), nbMacro);
-      vec3 stoneOrm = mix(texture2D(roughnessMap, uvStoneA).rgb, texture2D(roughnessMap, uvStoneB).rgb, stonePatch);
+      float mossVar = smoothstep(0.24, 0.76, nbMacro2);
+      vec3 stoneAB = mix(texture2D(map, uvStoneA).rgb, texture2D(map, uvStoneB).rgb, stonePatchAB);
+      vec3 stoneRaw = mix(stoneAB, texture2D(map, uvStoneC).rgb, stonePatchC);
+      vec3 stoneMacroTint = mix(vec3(0.88, 0.91, 0.97), vec3(1.02, 0.97, 0.91), nbMacro);
+      vec3 stoneOrmAB = mix(texture2D(roughnessMap, uvStoneA).rgb, texture2D(roughnessMap, uvStoneB).rgb, stonePatchAB);
+      vec3 stoneOrm = mix(stoneOrmAB, texture2D(roughnessMap, uvStoneC).rgb, stonePatchC);
       // Soft painterly Arcane relief without harsh procedural dark crack lines
-      float slabRelief = mix(0.90, 1.05, smoothstep(0.45, 0.90, stoneOrm.r));
+      float slabRelief = mix(0.93, 1.04, smoothstep(0.45, 0.90, stoneOrm.r));
       vec3 stoneCol = stoneRaw * stoneMacroTint * slabRelief;
 
       vec3 mossCol = mix(texture2D(uNbMossBase, uvMossA).rgb, texture2D(uNbMossBase, uvMossB).rgb, mossVar * 0.36);
@@ -427,7 +431,8 @@ ${GLSL_ROAD_SDF}
       '#include <normal_fragment_maps>',
       `
       #ifdef USE_NORMALMAP_TANGENTSPACE
-      vec3 nbNStone = mix(texture2D(normalMap, uvStoneA).xyz, texture2D(normalMap, uvStoneB).xyz, stonePatch) * 2.0 - 1.0;
+      vec3 nbNStoneAB = mix(texture2D(normalMap, uvStoneA).xyz, texture2D(normalMap, uvStoneB).xyz, stonePatchAB);
+      vec3 nbNStone = mix(nbNStoneAB, texture2D(normalMap, uvStoneC).xyz, stonePatchC) * 2.0 - 1.0;
       vec3 nbNMoss = texture2D(uNbMossNorm, uvMossA).xyz * 2.0 - 1.0;
       vec3 nbNBasalt = texture2D(uNbBasaltNorm, uvBasalt).xyz * 2.0 - 1.0;
       vec3 nbTangentN = normalize(nbNStone * wStone + nbNMoss * wMoss + nbNBasalt * wBasalt);

@@ -100,13 +100,17 @@ function prepareChampionModel(model: GLTF, team: 0 | 1, envTexture?: THREE.Textu
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const mat of mats) {
       if (mat instanceof THREE.MeshStandardMaterial) {
-        mat.emissiveIntensity = 0.88;
-        mat.aoMapIntensity = 0.65;
+        // Stylized Arcane PBR: clamp metalness so diffuse hand-painted armor albedo never blacks out via (1 - metalness)
+        mat.metalness = 0.14;
+        mat.roughness = 0.72;
+        mat.color.setRGB(1.38, 1.34, 1.28);
+        mat.emissiveIntensity = 0.46;
+        mat.aoMapIntensity = 0.55;
         mat.needsUpdate = true;
       }
     }
   });
-  applyHeroRimLight(model.scene, team === 0 ? 0x7efaff : 0xffb366, 2.35);
+  applyHeroRimLight(model.scene, team === 0 ? 0x7efaff : 0xffb366, 1.18);
   if (envTexture) {
     applyEnvironmentIblToRoot(model.scene, envTexture, 1.15);
   }
