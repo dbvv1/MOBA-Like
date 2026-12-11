@@ -104,7 +104,8 @@ describe('strict browser smoke helpers (no browser launched)',()=>{
   it('defaults to sandbox; explicit binary/sandbox options never silently fall back',()=>{
     expect(launchOptions({}).chromiumSandbox).toBe(true);
     expect(launchOptions({}).ignoreDefaultArgs).toEqual(['--enable-unsafe-swiftshader']);
-    expect(launchOptions({}).args).toEqual([]);
+    const expectedGpuArgs=process.platform==='win32'?['--enable-gpu','--ignore-gpu-blocklist','--use-angle=d3d11']:['--enable-gpu','--ignore-gpu-blocklist'];
+    expect(launchOptions({}).args).toEqual(expectedGpuArgs);
     expect(launchOptions({MOBA_SMOKE_RENDERER:'software'}).args).toEqual(['--use-angle=swiftshader']);
     expect(launchOptions({MOBA_SMOKE_CHROMIUM:'/example/chromium'}).executablePath).toBe('/example/chromium');
     expect(()=>launchOptions({MOBA_SMOKE_CLOUD_NO_SANDBOX:'1'})).toThrow('not permitted');

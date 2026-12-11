@@ -49,8 +49,9 @@ export function launchOptions(env = process.env) {
   if (env.MOBA_SMOKE_CLOUD_NO_SANDBOX !== undefined) throw new Error('Sandbox override is not permitted');
   const renderer=env.MOBA_SMOKE_RENDERER??'gpu';
   if(!['gpu','software'].includes(renderer))throw new Error('Renderer must be gpu or software');
+  const gpuArgs=process.platform==='win32'?['--enable-gpu','--ignore-gpu-blocklist','--use-angle=d3d11']:['--enable-gpu','--ignore-gpu-blocklist'];
   return {headless:true, chromiumSandbox:true, timeout:30000,
-    args:renderer==='software'?['--use-angle=swiftshader']:[],
+    args:renderer==='software'?['--use-angle=swiftshader']:gpuArgs,
     ignoreDefaultArgs:['--enable-unsafe-swiftshader'],
     ...(executablePath ? {executablePath} : {})};
 }
