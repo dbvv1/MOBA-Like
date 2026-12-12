@@ -50,14 +50,14 @@ export function createLightingPost(renderer:THREE.WebGLRenderer,scene:THREE.Scen
       vec3 hdrPeak(vec2 uvOff){
         vec3 s=texture2D(tDiffuse,vUv+uvOff).rgb;
         float ls=dot(s,vec3(.2126,.7152,.0722));
-        return s*smoothstep(1.18,2.45,ls);
+        return s*smoothstep(1.05,2.25,ls);
       }
       void main(){vec4 source=texture2D(tDiffuse,vUv);vec3 c=source.rgb;
         float l=dot(c,vec3(.2126,.7152,.0722));
-        vec3 balance=mix(vec3(.86,.98,1.09),vec3(1.25,1.14,.97),smoothstep(.04,.55,l));
-        vec3 twilightLift=vec3(0.0018,0.0040,0.0050)*(1.0-smoothstep(0.0,0.07,l));
+        vec3 balance=mix(vec3(.76,.88,1.18),vec3(1.28,1.05,.84),smoothstep(.05,.48,l));
+        vec3 twilightLift=vec3(0.0022,0.0052,0.0115)*(1.0-smoothstep(0.0,0.07,l));
         vec2 hStep=uTexel*2.25;
-        vec3 hiHalo=(hdrPeak(vec2(hStep.x,hStep.y))+hdrPeak(vec2(-hStep.x,hStep.y))+hdrPeak(vec2(hStep.x,-hStep.y))+hdrPeak(vec2(-hStep.x,-hStep.y)))*0.085;
+        vec3 hiHalo=(hdrPeak(vec2(hStep.x,hStep.y))+hdrPeak(vec2(-hStep.x,hStep.y))+hdrPeak(vec2(hStep.x,-hStep.y))+hdrPeak(vec2(-hStep.x,-hStep.y)))*0.115;
         gl_FragColor=vec4(max(c*balance+twilightLift+hiHalo,vec3(0.0)),source.a);}`
   });
   const bloom=withBloom?createSelectiveBloom(renderer,scene,camera,.34):null;

@@ -58,10 +58,11 @@ describe("S1-P2 sunken arcane aqueduct relief, dual-tone rim light & unit contac
     expect(effects).toContain("arcane-skillshot-trail-");
   });
 
-  it("maintains golden-hour sun-to-fill contrast ratio >= 5.5 in forestLane twilight lighting", () => {
+  it("maintains golden-hour sun-to-fill contrast ratio >= 6.0 and twilight exposure in forestLane lighting", () => {
     const state = lightingState("forest-light-v1", true, true);
     const fill = state.environment.hemisphereIntensity + state.environment.ambientIntensity;
-    expect(state.directSun.intensity / fill).toBeGreaterThanOrEqual(5.5);
-    expect(state.exposure).toBeGreaterThanOrEqual(1.28);
+    expect(state.directSun.intensity / fill).toBeGreaterThanOrEqual(6.0);
+    expect(state.exposure).toBeGreaterThanOrEqual(1.0);
+    expect(state.exposure).toBeLessThanOrEqual(1.18);
   });
 });

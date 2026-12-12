@@ -277,8 +277,8 @@ export function applyHeroRimLight(root:THREE.Object3D,rimColorHex:number,rimStre
           +'vec3 heroRimSun = normalize(directionalLights[0].direction);\n'
           +'float heroRimSunSide = smoothstep(-0.15, 0.72, dot(heroRimN, heroRimSun));\n'
           +'float heroRimBackSide = smoothstep(-0.15, 0.75, dot(heroRimN, -heroRimSun));\n'
-          +'heroRimSunWarm = vec3(1.0, 0.78, 0.44) * heroRimSunSide * 0.68;\n'
-          +'heroRimCoolBack = vec3(0.34, 0.72, 1.0) * heroRimBackSide * 0.54;\n'
+          +'heroRimSunWarm = vec3(1.0, 0.72, 0.34) * heroRimSunSide * 0.95;\n'
+          +'heroRimCoolBack = vec3(0.28, 0.76, 1.0) * heroRimBackSide * 0.78;\n'
           +'float heroRimBacklit = 1.0 - smoothstep(-0.55, 0.35, dot(heroRimSun, heroRimV));\n'
           +'heroRimDirectional *= 0.65 + 0.50 * heroRimSunSide * (0.45 + 0.55 * heroRimBacklit);\n'
           +'#endif\n'
@@ -337,7 +337,7 @@ export function createTwilightCanyonMist():TwilightCanyonMist{
   };
   const rows=[0,.3,.7,1],envelope=[0,.85,1,0];
   const positions:number[]=[],colors:number[]=[],indices:number[]=[];
-  const tint=new THREE.Color('#8fd8da');
+  const tint=new THREE.Color('#6fa8c8');
   for(const side of [-1,1] as const){
     for(const band of bands){
       const zPlane=side*band.z;

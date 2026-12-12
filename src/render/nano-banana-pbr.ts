@@ -102,7 +102,7 @@ export async function loadNanoBananaEnvironmentPack(
   const texLoader = new THREE.TextureLoader();
   const ownedTextures: THREE.Texture[] = [];
   let pmremTarget: THREE.WebGLRenderTarget | null = null;
-  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 4);
+  const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy() || 8);
 
   const loadTexUrl = async (url: string, isSrgb: boolean) => {
     const tex = await texLoader.loadAsync(url);
@@ -291,15 +291,15 @@ export function bindNanoBananaTerrainSplat(
   // (total fragment samplers = 3 built-in + 7 splat + 2 CSM shadow maps = 12 <= 16 WebGL2 limit!)
   material.map = pack.stoneSlabs.baseColor;
   material.normalMap = pack.stoneSlabs.normal;
-  material.normalScale.set(0.78, 0.78);
+  material.normalScale.set(1.55, 1.55);
   material.roughnessMap = pack.stoneSlabs.orm;
   material.aoMap = null;
-  material.aoMapIntensity = 0.72;
+  material.aoMapIntensity = 0.92;
   material.roughness = 1.0;
-  material.metalness = 0.05;
+  material.metalness = 0.06;
   if (pack.pmremTexture) {
     material.envMap = pack.pmremTexture;
-    material.envMapIntensity = 0.38;
+    material.envMapIntensity = 0.28;
   }
 
   const tag = `nb-splat-v3-${kind}`;
@@ -344,7 +344,7 @@ uniform float uNbAoIntensity;
 ${GLSL_ROAD_SDF}
 `,
     );
-    shader.uniforms['uNbAoIntensity'] = { value: 0.82 };
+    shader.uniforms['uNbAoIntensity'] = { value: 1.0 };
 
     // Replace diffuse, roughness, AO, normal micro-perturbation, and carved arcane rune emissive
     shader.fragmentShader = shader.fragmentShader.replace(
@@ -356,26 +356,22 @@ ${GLSL_ROAD_SDF}
       float nbMacro2 = nbNoise(nbP * 0.047 + vec2(19.4, 3.6));
       float nbDetail = nbNoise(nbP * 0.24 + vec2(13.7, 2.8));
 
-      // 3-scale rotated stochastic macro-breakup on organic 2K flagstones (ZERO repeating grid, seam, or scrollwork!)
-      vec2 stoneWarp = (vec2(nbMacro, nbMacro2) - 0.5) * 0.22;
-      vec2 uvStoneA = nbP / 10.7 + stoneWarp;
-      vec2 uvStoneB = nbRotUv(nbP + vec2(17.3, 29.1), 1.0 / 15.3, 0.65) - stoneWarp * 0.7;
-      vec2 uvStoneC = nbRotUv(nbP + vec2(41.7, 11.9), 1.0 / 21.9, -0.89) + stoneWarp * 0.5;
-      float stonePatchAB = smoothstep(0.22, 0.78, nbMacro2 * 0.65 + nbDetail * 0.35);
-      float stonePatchC = smoothstep(0.28, 0.76, nbMacro * 0.70 + (1.0 - nbDetail) * 0.30) * 0.46;
-      vec2 uvMossA = nbP / 8.4 + stoneWarp * 0.8;
-      vec2 uvMossB = nbRotUv(nbP + vec2(5.1, 21.7), 1.0 / 16.5, -0.68);
-      vec2 uvBasalt = nbRotUv(nbP + vec2(3.7, 11.2), 1.0 / 8.8, 0.37) + stoneWarp * 0.5;
-      vec2 uvWater = nbRotUv(nbP, 1.0 / 6.2, -0.35);
+      // Crisp 2-scale height-sharpened 2K flagstones (eliminates 3-way alpha-blended blur while preventing grid repetition)
+      vec2 stoneWarp = (vec2(nbMacro, nbMacro2) - 0.5) * 0.10;
+      vec2 uvStoneA = nbP / 6.2 + stoneWarp;
+      vec2 uvStoneB = nbRotUv(nbP + vec2(17.3, 29.1), 1.0 / 7.8, 0.52) - stoneWarp * 0.5;
+      float stonePatchAB = smoothstep(0.42, 0.58, nbMacro2 * 0.70 + nbDetail * 0.30);
+      vec2 uvMossA = nbP / 6.8 + stoneWarp * 0.6;
+      vec2 uvMossB = nbRotUv(nbP + vec2(5.1, 21.7), 1.0 / 12.4, -0.68);
+      vec2 uvBasalt = nbRotUv(nbP + vec2(3.7, 11.2), 1.0 / 6.4, 0.37) + stoneWarp * 0.4;
+      vec2 uvWater = nbRotUv(nbP, 1.0 / 5.4, -0.35);
 
-      float mossVar = smoothstep(0.24, 0.76, nbMacro2);
-      vec3 stoneAB = mix(texture2D(map, uvStoneA).rgb, texture2D(map, uvStoneB).rgb, stonePatchAB);
-      vec3 stoneRaw = mix(stoneAB, texture2D(map, uvStoneC).rgb, stonePatchC);
-      vec3 stoneMacroTint = mix(vec3(0.88, 0.91, 0.97), vec3(1.02, 0.97, 0.91), nbMacro);
-      vec3 stoneOrmAB = mix(texture2D(roughnessMap, uvStoneA).rgb, texture2D(roughnessMap, uvStoneB).rgb, stonePatchAB);
-      vec3 stoneOrm = mix(stoneOrmAB, texture2D(roughnessMap, uvStoneC).rgb, stonePatchC);
-      // Soft painterly Arcane relief without harsh procedural dark crack lines
-      float slabRelief = mix(0.93, 1.04, smoothstep(0.45, 0.90, stoneOrm.r));
+      float mossVar = smoothstep(0.36, 0.64, nbMacro2);
+      vec3 stoneRaw = mix(texture2D(map, uvStoneA).rgb, texture2D(map, uvStoneB).rgb, stonePatchAB);
+      vec3 stoneMacroTint = mix(vec3(0.82, 0.86, 0.96), vec3(1.06, 0.96, 0.86), nbMacro);
+      vec3 stoneOrm = mix(texture2D(roughnessMap, uvStoneA).rgb, texture2D(roughnessMap, uvStoneB).rgb, stonePatchAB);
+      // Crisp beveled stone relief & darkened mortar crevices
+      float slabRelief = mix(0.72, 1.16, smoothstep(0.30, 0.85, stoneOrm.r));
       vec3 stoneCol = stoneRaw * stoneMacroTint * slabRelief;
 
       vec3 mossCol = mix(texture2D(uNbMossBase, uvMossA).rgb, texture2D(uNbMossBase, uvMossB).rgb, mossVar * 0.36);
@@ -415,24 +411,24 @@ ${GLSL_ROAD_SDF}
       float mortarCrevice = smoothstep(0.64, 0.32, stoneOrm.r);
       float wLeyline = clamp(plinthGroove * (0.60 + 0.40 * mortarCrevice), 0.0, 0.82);
 
-      // Stylized Arcane twilight hierarchy: rich dusk slate road so bright lit hero silhouettes pop clearly
-      float deepForestShade = mix(0.80, 1.0, smoothstep(-15.0, -0.5, nbDist));
-      vec3 blendedBase = (stoneCol * vec3(0.88, 0.89, 0.95) * wStone)
-                       + (mossCol * vec3(0.92, 1.04, 0.92) * deepForestShade * wMoss)
-                       + (basaltCol * vec3(0.86, 0.89, 0.96) * wBasalt);
-      blendedBase *= (1.0 - plinthGroove * 0.25) * (1.0 - leyMargin * 0.22);
-      blendedBase = mix(blendedBase, waterCol * vec3(0.74, 1.08, 1.16), wLeyline * 0.62);
+      // Stylized Arcane twilight hierarchy: cool dusk slate road so warm sunset highlights & bright hero silhouettes pop
+      float deepForestShade = mix(0.68, 1.0, smoothstep(-16.0, -0.5, nbDist));
+      vec3 blendedBase = (stoneCol * vec3(0.78, 0.82, 0.92) * wStone)
+                       + (mossCol * vec3(0.78, 0.94, 0.86) * deepForestShade * wMoss)
+                       + (basaltCol * vec3(0.74, 0.79, 0.90) * wBasalt);
+      blendedBase *= (1.0 - plinthGroove * 0.25) * (1.0 - leyMargin * 0.28);
+      blendedBase = mix(blendedBase, waterCol * vec3(0.74, 1.12, 1.24), wLeyline * 0.65);
       diffuseColor.rgb *= blendedBase;
 
       vec3 nbBlendedOrm = stoneOrm * wStone + mossOrm * wMoss + basaltOrm * wBasalt;
       nbBlendedOrm = mix(nbBlendedOrm, waterOrm, wLeyline * 0.68);
-      nbBlendedOrm.r *= (1.0 - leyMargin * 0.42);
+      nbBlendedOrm.r *= (1.0 - leyMargin * 0.48);
       `,
     );
 
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <roughnessmap_fragment>',
-      `float roughnessFactor = roughness * clamp(nbBlendedOrm.g, 0.16, 0.98);`,
+      `float roughnessFactor = roughness * clamp(nbBlendedOrm.g * 0.88, 0.18, 0.96);`,
     );
 
     shader.fragmentShader = shader.fragmentShader.replace(
@@ -447,8 +443,7 @@ ${GLSL_ROAD_SDF}
       '#include <normal_fragment_maps>',
       `
       #ifdef USE_NORMALMAP_TANGENTSPACE
-      vec3 nbNStoneAB = mix(texture2D(normalMap, uvStoneA).xyz, texture2D(normalMap, uvStoneB).xyz, stonePatchAB);
-      vec3 nbNStone = mix(nbNStoneAB, texture2D(normalMap, uvStoneC).xyz, stonePatchC) * 2.0 - 1.0;
+      vec3 nbNStone = mix(texture2D(normalMap, uvStoneA).xyz, texture2D(normalMap, uvStoneB).xyz, stonePatchAB) * 2.0 - 1.0;
       vec3 nbNMoss = texture2D(uNbMossNorm, uvMossA).xyz * 2.0 - 1.0;
       vec3 nbNBasalt = texture2D(uNbBasaltNorm, uvBasalt).xyz * 2.0 - 1.0;
       vec3 nbTangentN = normalize(nbNStone * wStone + nbNMoss * wMoss + nbNBasalt * wBasalt);

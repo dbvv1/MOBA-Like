@@ -118,7 +118,7 @@ function subtract(x0:number,x1:number,gaps:ReadonlyArray<readonly [number,number
   return pieces.filter(([a,b])=>b-a>.3);
 }
 
-const CANAL_WATER_Y=-.72;
+const CANAL_WATER_Y=-1.08;
 
 function segHash(x:number,s:number){
   const v=Math.sin(x*12.9898+s*78.233)*43758.5453;
@@ -134,79 +134,78 @@ export function buildArcaneLeylineArchitecture(root:THREE.Group,nbPack:NanoBanan
   let tone=0;
   const stone=()=>LIMESTONE[tone++%LIMESTONE.length]!,dark=()=>BASALT[tone++%BASALT.length]!;
 
-  // ---- Masonry (organic weathered stone bridge parapet + deepened retaining wall) ----
+  // ---- Masonry (elevated weathered Gothic stone bridge parapet + deepened chasm retaining wall) ----
   const masonry=new MeshData(.5);
   for(const s of sides){
     let index=0;
-    // Inner parapet curb: broken up organically with chipped moss embrasures & varied block heights
-    // so it reads as weathered hand-carved bridge stonework rather than a rigid uniform wall strip.
+    // Inner bridge parapet: sculpted weathered stone blocks with eroded mossy embrasures casting crisp golden-hour shadows
     for(let x=minX;x<maxX;x+=3.2,index++){
       const h=segHash(x,s*3.1);
-      const erodedGap=h>0.78;
+      const erodedGap=h>0.76;
       for(const [a,b] of subtract(x+.06,Math.min(x+3.2,maxX)-.06,feederGaps)){
         const jitter=(h-.5)*.14;
         const zInner=s<0?-9.12+jitter*.5:9.12+jitter*.5;
-        const zOuter=s<0?-9.52-h*.10:9.52+h*.10;
+        const zOuter=s<0?-9.68-h*.12:9.68+h*.12;
         const z0=Math.min(zInner,zOuter),z1=Math.max(zInner,zOuter);
-        // Deepened retaining foundation down to canal floor (-1.28)
-        const topY=erodedGap?(.05+h*.04):(.18+h*.15);
-        masonry.block(a,b,z0,z1,-1.28,topY,.065,index%3===1?dark():stone());
+        // Deepened retaining foundation down to -1.85m chasm floor
+        const topY=erodedGap?(.10+h*.06):(.30+h*.22);
+        masonry.block(a,b,z0,z1,-1.85,topY,.075,index%3===1?dark():stone());
       }
     }
-    // Outer canyon retaining embankment: staggered weathered courses with recessed mossy breaks.
+    // Outer canyon retaining embankment: staggered weathered courses framing the wide 3m sunken river chasm
     index=0;
     for(let x=minX-1.6;x<maxX;x+=3.6,index++){
       const h=segHash(x+7.3,s*5.7);
       if(h>0.82)continue; // Organic mossy embankment spill-over break
       const a=Math.max(x+.08,minX),b=Math.min(x+3.6,maxX)-.08;
-      const z0=s<0?-11.46-h*.12:10.98-h*.06;
-      const z1=s<0?-10.98+h*.06:11.46+h*.12;
-      const topY=.20+h*.22;
-      masonry.block(a,b,z0,z1,-1.28,topY,.07,index%4===2?dark():stone());
+      const z0=s<0?-12.95-h*.16:12.35-h*.08;
+      const z1=s<0?-12.35+h*.08:12.95+h*.16;
+      const topY=.42+h*.30;
+      masonry.block(a,b,z0,z1,-1.85,topY,.08,index%4===2?dark():stone());
     }
-    // Sculpted stepped Gothic buttress piers & arched aqueduct struts every 12 m
-    for(let x=minX+10;x<maxX-6;x+=12){
+    // Sculpted stepped Gothic buttress piers & arched aqueduct spans every 11 m
+    for(let x=minX+10;x<maxX-6;x+=11){
       if(layout.clearings.some(c=>Math.abs(x-c.x)<2.6))continue;
-      const zPier0=s<0?-9.72:9.04,zPier1=s<0?-9.04:9.72;
-      // Stepped pier base + beveled capstone
-      masonry.block(x-.56,x+.56,zPier0,zPier1,-1.28,.44,.08,dark());
-      masonry.block(x-.42,x+.42,zPier0+.08,zPier1-.08,.40,.58,.06,stone());
-      // Sunken aqueduct cross-arch spanning the deepened glowing river
-      const zArch0=s<0?-11.12:9.48,zArch1=s<0?-9.48:11.12;
-      masonry.block(x-.48,x+.48,zArch0,zArch1,-.48,.16,.08,dark());
+      const zPier0=s<0?-9.88:9.04,zPier1=s<0?-9.04:9.88;
+      // Tall stepped pier base + beveled capstone
+      masonry.block(x-.64,x+.64,zPier0,zPier1,-1.85,.62,.09,dark());
+      masonry.block(x-.48,x+.48,zPier0+.09,zPier1-.09,.58,.84,.07,stone());
+      // Sunken aqueduct cross-arch spanning the wide glowing river chasm
+      const zArch0=s<0?-12.42:9.58,zArch1=s<0?-9.58:12.42;
+      masonry.block(x-.54,x+.54,zArch0,zArch1,-.78,.22,.09,dark());
     }
   }
   // Road borders and monument clearings stay 100% organic painterly moss/stone/basalt splatmap
   // (ZERO rigid roadside neon-cyan curb rails or geometric clearing trenches).
 
-  // ---- Water (deeply recessed sunken canyon canal |z| = 10.25m, y = -0.72m) -----
-  const water=new MeshData(.3);
+  // ---- Water (wide deeply recessed sunken canyon canal |z| = 11.0m, y = -1.08m) -----
+  const water=new MeshData(.26);
   const xs:number[]=[];for(let x=minX-reach;x<=maxX+reach+.001;x+=2)xs.push(x);
   for(const s of sides){
-    ribbon(water,xs.map(x=>({x,y:CANAL_WATER_Y,z:s*10.25})),.82,[0,1],p=>waterColor(p.x));
+    ribbon(water,xs.map(x=>({x,y:CANAL_WATER_Y,z:s*11.0})),1.45,[0,1],p=>waterColor(p.x));
   }
 
   // ---- Rune cores (submerged sunken canal arcane energy vein) ---------------
-  const cores=new MeshData(.5);
+  const cores=new MeshData(.45);
   for(const s of sides){
     for(let x=minX-reach;x<maxX+reach;x+=4.4){
-      const row:Sample[]=[];for(let k=0;k<=3;k++)row.push({x:x+k,y:CANAL_WATER_Y+.015,z:s*10.25});
-      ribbon(cores,row,.09,[0,1],p=>runeColor(p.x));
+      const row:Sample[]=[];for(let k=0;k<=3;k++)row.push({x:x+k,y:CANAL_WATER_Y+.02,z:s*11.0});
+      ribbon(cores,row,.18,[0,1],p=>runeColor(p.x));
     }
   }
 
   // ---- Meshes -------------------------------------------------------------
   const stoneMaterial=new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.84,metalness:.04});
   if(nbPack){
-    stoneMaterial.map=nbPack.stoneSlabs.baseColor;stoneMaterial.normalMap=nbPack.stoneSlabs.normal;stoneMaterial.normalScale.set(1.25,1.25);
-    stoneMaterial.roughnessMap=nbPack.stoneSlabs.orm;stoneMaterial.aoMap=nbPack.stoneSlabs.orm;stoneMaterial.aoMapIntensity=.7;
-    if(nbPack.pmremTexture){stoneMaterial.envMap=nbPack.pmremTexture;stoneMaterial.envMapIntensity=.6;}
+    stoneMaterial.map=nbPack.stoneSlabs.baseColor;stoneMaterial.normalMap=nbPack.stoneSlabs.normal;stoneMaterial.normalScale.set(1.45,1.45);
+    stoneMaterial.roughnessMap=nbPack.stoneSlabs.orm;stoneMaterial.aoMap=nbPack.stoneSlabs.orm;stoneMaterial.aoMapIntensity=.82;
+    if(nbPack.pmremTexture){stoneMaterial.envMap=nbPack.pmremTexture;stoneMaterial.envMapIntensity=.45;}
   }
   const canalTimeUniform={value:0};
-  const waterMaterial=new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.09,metalness:.22,emissive:new THREE.Color('#144252'),emissiveIntensity:.85,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
+  const waterMaterial=new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.07,metalness:.26,emissive:new THREE.Color('#185568'),emissiveIntensity:1.15,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
   if(nbPack){
-    waterMaterial.map=nbPack.arcaneWater.baseColor;waterMaterial.normalMap=nbPack.arcaneWater.normal;waterMaterial.normalScale.set(1.45,1.45);
-    if(nbPack.pmremTexture){waterMaterial.envMap=nbPack.pmremTexture;waterMaterial.envMapIntensity=1.65;}
+    waterMaterial.map=nbPack.arcaneWater.baseColor;waterMaterial.normalMap=nbPack.arcaneWater.normal;waterMaterial.normalScale.set(1.55,1.55);
+    if(nbPack.pmremTexture){waterMaterial.envMap=nbPack.pmremTexture;waterMaterial.envMapIntensity=1.85;}
   }
   waterMaterial.onBeforeCompile=shader=>{
     shader.uniforms['uCanalTime']=canalTimeUniform;
@@ -218,18 +217,18 @@ export function buildArcaneLeylineArchitecture(root:THREE.Group,nbPack:NanoBanan
       .replace(
         '#include <emissivemap_fragment>',
         '#include <emissivemap_fragment>\n'
-        +'float canalEdge = abs(abs(vCanalWorldPos.z) - 10.25) / 0.82;\n'
-        +'float canalFoam = smoothstep(0.68, 0.98, canalEdge);\n'
-        +'float w1 = sin(vCanalWorldPos.x * 1.45 - uCanalTime * 2.1 + vCanalWorldPos.z * 2.8);\n'
-        +'float w2 = sin(vCanalWorldPos.x * 2.7 + uCanalTime * 1.6 - vCanalWorldPos.z * 3.4);\n'
-        +'float caustic = pow(clamp(0.5 + 0.5 * w1 * w2, 0.0, 1.0), 3.0);\n'
+        +'float canalEdge = abs(abs(vCanalWorldPos.z) - 11.0) / 1.45;\n'
+        +'float canalFoam = smoothstep(0.62, 0.98, canalEdge);\n'
+        +'float w1 = sin(vCanalWorldPos.x * 1.35 - uCanalTime * 2.1 + vCanalWorldPos.z * 2.6);\n'
+        +'float w2 = sin(vCanalWorldPos.x * 2.5 + uCanalTime * 1.6 - vCanalWorldPos.z * 3.1);\n'
+        +'float caustic = pow(clamp(0.5 + 0.5 * w1 * w2, 0.0, 1.0), 2.4);\n'
         +'float sideMix = smoothstep(-5.0, 5.0, vCanalWorldPos.x);\n'
-        +'vec3 veinCol = mix(vec3(0.24, 0.88, 0.96), vec3(1.0, 0.58, 0.24), sideMix);\n'
-        +'totalEmissiveRadiance += veinCol * (caustic * 0.55 + canalFoam * 0.36);\n',
+        +'vec3 veinCol = mix(vec3(0.24, 0.92, 1.0), vec3(1.0, 0.58, 0.22), sideMix);\n'
+        +'totalEmissiveRadiance += veinCol * (caustic * 1.10 + canalFoam * 0.65);\n',
       );
   };
   waterMaterial.customProgramCacheKey=()=>'arcane-leyline-water-caustic-v2';
-  const coreMaterial=new THREE.MeshStandardMaterial({color:0x10242a,vertexColors:true,roughness:.36,metalness:.08,emissive:0xffffff,emissiveIntensity:.68,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3});
+  const coreMaterial=new THREE.MeshStandardMaterial({color:0x10242a,vertexColors:true,roughness:.30,metalness:.08,emissive:0xffffff,emissiveIntensity:1.15,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3});
   // Vertex colour also drives the glow so each team side radiates its own hue.
   coreMaterial.onBeforeCompile=shader=>{
     shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n#ifdef USE_COLOR\ntotalEmissiveRadiance*=vColor.rgb;\n#endif');
