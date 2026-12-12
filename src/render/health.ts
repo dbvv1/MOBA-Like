@@ -126,7 +126,7 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
   const enemyWindupMaterial=new THREE.MeshBasicMaterial({color:0xff9e4a,depthTest:false,depthWrite:false,toneMapped:false});
   const tickMaterial=new THREE.MeshBasicMaterial({color:0x0b1317,transparent:true,opacity:.72,depthTest:false,depthWrite:false,toneMapped:false});
   const targetMaterial=new THREE.MeshBasicMaterial({color:0xffe4a3,depthTest:false,depthWrite:false,toneMapped:false});
-  const globalOpaqueMaterial=new THREE.MeshBasicMaterial({color:0xffffff,depthTest:false,depthWrite:false,toneMapped:false});
+  const globalOpaqueMaterial=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:1,depthTest:false,depthWrite:false,toneMapped:false});
   const HEALTH_PROXY_LAYER=31;
   const GLOBAL_OPAQUE_CAP=512;
   const GLOBAL_TICK_CAP=256;

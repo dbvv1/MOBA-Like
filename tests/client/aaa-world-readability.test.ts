@@ -79,7 +79,7 @@ describe('Wave 6 Track F: AAA 3D World Readability',()=>{
     const discRim=discGroup.getObjectByName('target-disc-rim') as THREE.Mesh;
     expect(discFill.scale.x).toBeCloseTo(ePlan.width);
     expect(discRim.scale.x).toBeCloseTo(ePlan.width);
-    expect((discFill.material as THREE.MeshBasicMaterial).depthTest).toBe(false);
+    expect((discFill.material as THREE.MeshBasicMaterial).depthTest).toBe(true);
     expect((discRim.material as THREE.MeshBasicMaterial).depthWrite).toBe(false);
 
     targeting.update(null);

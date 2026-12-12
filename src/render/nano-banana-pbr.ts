@@ -275,6 +275,16 @@ vec2 nbRotUv(vec2 p, float scale, float rad) {
   float c = cos(rad), s = sin(rad);
   return mat2(c, -s, s, c) * (p * scale);
 }
+
+vec2 nbOrthoTransform(vec2 uv, float h) {
+  vec2 q = uv;
+  float rot = floor(fract(h * 13.73) * 4.0);
+  if (rot > 2.5) q = vec2(q.y, -q.x);
+  else if (rot > 1.5) q = vec2(-q.x, -q.y);
+  else if (rot > 0.5) q = vec2(-q.y, q.x);
+  if (fract(h * 29.17) > 0.5) q.x = -q.x;
+  return q + vec2(fract(h * 7.31), fract(h * 19.47));
+}
 `;
 
 /**
@@ -356,11 +366,16 @@ ${GLSL_ROAD_SDF}
       float nbMacro2 = nbNoise(nbP * 0.047 + vec2(19.4, 3.6));
       float nbDetail = nbNoise(nbP * 0.24 + vec2(13.7, 2.8));
 
-      // Crisp 2-scale height-sharpened 2K flagstones (eliminates 3-way alpha-blended blur while preventing grid repetition)
-      vec2 stoneWarp = (vec2(nbMacro, nbMacro2) - 0.5) * 0.10;
-      vec2 uvStoneA = nbP / 6.2 + stoneWarp;
-      vec2 uvStoneB = nbRotUv(nbP + vec2(17.3, 29.1), 1.0 / 7.8, 0.52) - stoneWarp * 0.5;
-      float stonePatchAB = smoothstep(0.42, 0.58, nbMacro2 * 0.70 + nbDetail * 0.30);
+      // Stochastic cell-hashed orthogonal tile bombing (0/90/180/270 deg + flip + random offset)
+      // Masked out before cell boundaries onto continuous rotated uvStoneB so zero mipmap seams occur!
+      vec2 stoneCellA = floor(nbP / 5.8);
+      float hCellA = nbHash(stoneCellA + vec2(11.3, 4.7));
+      vec2 stoneWarp = (vec2(nbMacro, nbMacro2) - 0.5) * 0.08;
+      vec2 uvStoneA = nbOrthoTransform(nbP / 5.8 + stoneWarp, hCellA);
+      vec2 uvStoneB = nbRotUv(nbP + vec2(17.3, 29.1), 1.0 / 6.7, 0.52) - stoneWarp * 0.5;
+      vec2 fCellA = abs(fract(nbP / 5.8) - 0.5) * 2.0;
+      float borderA = smoothstep(0.62, 0.90, max(fCellA.x, fCellA.y));
+      float stonePatchAB = clamp(max(borderA, smoothstep(0.40, 0.60, nbMacro2 * 0.65 + nbDetail * 0.35)), 0.0, 1.0);
       vec2 uvMossA = nbP / 6.8 + stoneWarp * 0.6;
       vec2 uvMossB = nbRotUv(nbP + vec2(5.1, 21.7), 1.0 / 12.4, -0.68);
       vec2 uvBasalt = nbRotUv(nbP + vec2(3.7, 11.2), 1.0 / 6.4, 0.37) + stoneWarp * 0.4;
@@ -368,7 +383,13 @@ ${GLSL_ROAD_SDF}
 
       float mossVar = smoothstep(0.36, 0.64, nbMacro2);
       vec3 stoneRaw = mix(texture2D(map, uvStoneA).rgb, texture2D(map, uvStoneB).rgb, stonePatchAB);
-      vec3 stoneMacroTint = mix(vec3(0.82, 0.86, 0.96), vec3(1.06, 0.96, 0.86), nbMacro);
+      // Macro 80m battlefield weathering & territory patina (blue cool slate -> midlane worn dust -> red warm ochre)
+      float nbBroad = nbNoise(nbP * 0.024 + vec2(7.1, 15.3));
+      float sideMix = smoothstep(-24.0, 24.0, nbP.x);
+      float midClashWear = exp(-pow(nbP.x / 14.0, 2.0)) * (0.55 + 0.45 * nbDetail);
+      vec3 territoryTint = mix(vec3(0.84, 0.91, 1.02), vec3(1.06, 0.93, 0.84), sideMix);
+      vec3 stoneMacroTint = territoryTint * mix(vec3(0.84, 0.87, 0.94), vec3(1.08, 1.01, 0.92), nbMacro * 0.6 + nbBroad * 0.4);
+      stoneMacroTint = mix(stoneMacroTint, stoneMacroTint * vec3(1.05, 0.99, 0.92), midClashWear * 0.35);
       vec3 stoneOrm = mix(texture2D(roughnessMap, uvStoneA).rgb, texture2D(roughnessMap, uvStoneB).rgb, stonePatchAB);
       // Crisp beveled stone relief & darkened mortar crevices
       float slabRelief = mix(0.72, 1.16, smoothstep(0.30, 0.85, stoneOrm.r));

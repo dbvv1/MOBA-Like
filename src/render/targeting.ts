@@ -167,20 +167,20 @@ export function createTargeting(scene:THREE.Scene){
   const targetDiscGeometry=new THREE.CircleGeometry(1,48);targetDiscGeometry.rotateX(-Math.PI/2);
   const targetRimGeometry=new THREE.RingGeometry(.955,1.035,48);targetRimGeometry.rotateX(-Math.PI/2);
 
-  const rangeHaloMaterial=new THREE.MeshBasicMaterial({color:0x0d211d,transparent:true,opacity:.46,depthTest:false,depthWrite:false,side:THREE.DoubleSide,toneMapped:false});
-  const readyFillMaterial=new THREE.MeshBasicMaterial({color:0xf5f0ae,transparent:true,opacity:.14,depthTest:false,depthWrite:false,side:THREE.DoubleSide,toneMapped:false});
-  const cooldownFillMaterial=new THREE.MeshBasicMaterial({color:0xffa733,transparent:true,opacity:.20,depthTest:false,depthWrite:false,side:THREE.DoubleSide,toneMapped:false});
-  const manaFillMaterial=new THREE.MeshBasicMaterial({color:0x6fd0ff,transparent:true,opacity:.20,depthTest:false,depthWrite:false,side:THREE.DoubleSide,toneMapped:false});
-  const dangerFillMaterial=new THREE.MeshBasicMaterial({color:0xffa36f,transparent:true,opacity:.16,depthTest:false,depthWrite:false,side:THREE.DoubleSide,toneMapped:false});
+  const rangeHaloMaterial=new THREE.MeshBasicMaterial({color:0x0d211d,transparent:true,opacity:.36,depthTest:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,side:THREE.DoubleSide,toneMapped:false});
+  const readyFillMaterial=new THREE.MeshBasicMaterial({color:0xf5f0ae,transparent:true,opacity:.13,depthTest:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,side:THREE.DoubleSide,toneMapped:false});
+  const cooldownFillMaterial=new THREE.MeshBasicMaterial({color:0xffa733,transparent:true,opacity:.18,depthTest:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,side:THREE.DoubleSide,toneMapped:false});
+  const manaFillMaterial=new THREE.MeshBasicMaterial({color:0x6fd0ff,transparent:true,opacity:.18,depthTest:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,side:THREE.DoubleSide,toneMapped:false});
+  const dangerFillMaterial=new THREE.MeshBasicMaterial({color:0xffa36f,transparent:true,opacity:.15,depthTest:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,side:THREE.DoubleSide,toneMapped:false});
 
-  const readyTipMaterial=new THREE.MeshBasicMaterial({color:0xfff6be,transparent:true,opacity:.28,depthTest:false,depthWrite:false,side:THREE.DoubleSide,toneMapped:false});
-  const cooldownTipMaterial=new THREE.MeshBasicMaterial({color:0xffb84d,transparent:true,opacity:.34,depthTest:false,depthWrite:false,side:THREE.DoubleSide,toneMapped:false});
-  const manaTipMaterial=new THREE.MeshBasicMaterial({color:0x7fd4ff,transparent:true,opacity:.34,depthTest:false,depthWrite:false,side:THREE.DoubleSide,toneMapped:false});
+  const readyTipMaterial=new THREE.MeshBasicMaterial({color:0xfff6be,transparent:true,opacity:.26,depthTest:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,side:THREE.DoubleSide,toneMapped:false});
+  const cooldownTipMaterial=new THREE.MeshBasicMaterial({color:0xffb84d,transparent:true,opacity:.32,depthTest:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,side:THREE.DoubleSide,toneMapped:false});
+  const manaTipMaterial=new THREE.MeshBasicMaterial({color:0x7fd4ff,transparent:true,opacity:.32,depthTest:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,side:THREE.DoubleSide,toneMapped:false});
 
-  const readyRailMaterial=new THREE.MeshBasicMaterial({color:0x10221e,transparent:true,opacity:.55,depthTest:false,depthWrite:false,side:THREE.DoubleSide,toneMapped:false});
-  const cooldownRailMaterial=new THREE.MeshBasicMaterial({color:0x2a1405,transparent:true,opacity:.55,depthTest:false,depthWrite:false,side:THREE.DoubleSide,toneMapped:false});
-  const manaRailMaterial=new THREE.MeshBasicMaterial({color:0x081d30,transparent:true,opacity:.55,depthTest:false,depthWrite:false,side:THREE.DoubleSide,toneMapped:false});
-  const dangerRailMaterial=new THREE.MeshBasicMaterial({color:0x2a120a,transparent:true,opacity:.55,depthTest:false,depthWrite:false,side:THREE.DoubleSide,toneMapped:false});
+  const readyRailMaterial=new THREE.MeshBasicMaterial({color:0x10221e,transparent:true,opacity:.48,depthTest:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,side:THREE.DoubleSide,toneMapped:false});
+  const cooldownRailMaterial=new THREE.MeshBasicMaterial({color:0x2a1405,transparent:true,opacity:.48,depthTest:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,side:THREE.DoubleSide,toneMapped:false});
+  const manaRailMaterial=new THREE.MeshBasicMaterial({color:0x081d30,transparent:true,opacity:.48,depthTest:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,side:THREE.DoubleSide,toneMapped:false});
+  const dangerRailMaterial=new THREE.MeshBasicMaterial({color:0x2a120a,transparent:true,opacity:.48,depthTest:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,side:THREE.DoubleSide,toneMapped:false});
 
   const rangeHalo=new THREE.Mesh(rangeHaloGeometry,rangeHaloMaterial);
   rangeHalo.name='range-contrast-halo';rangeHalo.frustumCulled=false;rangeHalo.renderOrder=4;

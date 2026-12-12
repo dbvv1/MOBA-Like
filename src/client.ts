@@ -54,6 +54,14 @@ if(helpDetails){
     syncDrawerLayout();
   });
 }
+stage.addEventListener('pointerdown',()=>{
+  let changed=false;
+  if(setupDrawer?.open){setupDrawer.open=false;changed=true;}
+  if(helpDetails?.open){helpDetails.open=false;changed=true;}
+  const shopPanel=hudRoot.querySelector<HTMLDetailsElement>('.shop-panel');
+  if(shopPanel?.open)shopPanel.open=false;
+  if(changed)syncDrawerLayout();
+});
 syncDrawerLayout();
 const diagnostic=document.getElementById('debug-state');
 const showDiagnostic=(value:unknown)=>{if(diagnostic)diagnostic.textContent=JSON.stringify(value,null,2);};

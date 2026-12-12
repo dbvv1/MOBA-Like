@@ -142,7 +142,7 @@
 .squad-ally-state{font-size:9.5px;color:#b8ccc2;line-height:1.2}
 @media(max-width:960px){.squad-bar{display:none}}
 /* Non-blocking Hex Tactical Augment Draft HUD (Lv 2 / 5 / 8) */
-.hex-draft-bar{position:fixed;bottom:248px;left:50%;transform:translateX(-50%);z-index:12;width:min(720px,94vw);padding:8px 10px;border-radius:11px;background:linear-gradient(145deg,#10292ff5,#09191ff5);border:1px solid #6b9188;border-top:2px solid #7beeff;box-shadow:0 12px 36px #000b,0 0 18px #6ae4ff24;pointer-events:auto}
+.hex-draft-bar{position:fixed;bottom:148px;left:50%;transform:translateX(-50%);z-index:12;width:min(580px,88vw);padding:7px 9px;border-radius:10px;background:linear-gradient(145deg,#10292ff5,#09191ff5);border:1px solid #6b9188;border-top:2px solid #7beeff;box-shadow:0 12px 36px #000b,0 0 18px #6ae4ff24;pointer-events:auto}
 .hex-draft-bar[hidden],.hex-draft-bar[data-capture=true]{display:none}
 .hex-draft-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;padding:0 2px}
 .hex-draft-head strong{font:700 11px Georgia,serif;letter-spacing:1.2px;color:#9cf2ff}
@@ -195,14 +195,14 @@ h1{font:700 15.5px Georgia,serif;letter-spacing:2.4px;margin:0;color:#f6e9c6;tex
 #restart{margin-left:0;border-color:#d4b66f;color:#fff3cf}
 #restart:hover:not(:disabled){background:linear-gradient(155deg,#2c5247f5,#173531f5);border-color:#f2d68f}
 /* Arcane Combat Panel Portrait Medallion, Hand-Painted 64x64 Skill Slots & Camera Switch */
-.combat-panel{background:linear-gradient(155deg,#0f2629f6,#09171df6);border:1px solid #618077;border-top:2px solid #dfbe74;box-shadow:0 14px 44px #000b,inset 0 1px 0 #fff3ca1f}
-.hero-identity{display:flex;align-items:center;gap:11px}
-.hero-portrait-frame{width:56px;height:56px;border-radius:50%;padding:2px;background:conic-gradient(from 180deg,#efd38e,#755b2a,#efd38e);box-shadow:0 0 14px #45e2d030,0 4px 12px #000a;flex-shrink:0}
+.combat-panel{padding:10px 14px;gap:15px;background:linear-gradient(155deg,#0f2629f6,#09171df6);border:1px solid #618077;border-top:2px solid #dfbe74;box-shadow:0 14px 44px #000b,inset 0 1px 0 #fff3ca1f}
+.hero-identity{display:flex;align-items:center;gap:10px}
+.hero-portrait-frame{width:50px;height:50px;border-radius:50%;padding:2px;background:conic-gradient(from 180deg,#efd38e,#755b2a,#efd38e);box-shadow:0 0 14px #45e2d030,0 4px 12px #000a;flex-shrink:0}
 .hero-portrait-frame img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block;border:1.5px solid #0b1c20;background:#09161a}
 .hero-vitals-col{flex:1;min-width:0}
-.hero-subrow{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:5px}
+.hero-subrow{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:4px}
 .hero-subrow .gold,.hero-subrow .attack-status{margin-top:0}
-.skills button{width:86px;height:90px;border-radius:9px;background:linear-gradient(165deg,#17353a,#0c1e24);border:1px solid #6c8c81;border-top:2px solid #d4b66f;box-shadow:0 6px 16px #0008,inset 0 0 14px #06131888}
+.skills button{width:76px;height:78px;border-radius:9px;background:linear-gradient(165deg,#17353a,#0c1e24);border:1px solid #6c8c81;border-top:2px solid #d4b66f;box-shadow:0 6px 16px #0008,inset 0 0 14px #06131888}
 .skills button img{width:44px;height:44px;border-radius:6px;border:1px solid #dec38288;box-shadow:0 2px 8px #000a;object-fit:cover}
 .arcane-cam-toggle{padding:5px 8px;border-radius:6px;font-size:10.5px;font-weight:600;background:#10252a;border:1px solid #54726a;color:#bfd2c8;text-align:center}
 .arcane-cam-toggle[data-locked=true]{background:linear-gradient(145deg,#1b403c,#10282c);border-color:#d8ba73;color:#f8ecd0;box-shadow:inset 0 0 8px #4ce5c826}
