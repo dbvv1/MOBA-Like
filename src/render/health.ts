@@ -15,7 +15,6 @@ interface BarEntry {
   fill:THREE.Mesh;
   shieldFill:THREE.Mesh|null;
   ticks:THREE.Group|null;
-  ticksInstanced:THREE.InstancedMesh|null;
   manaBack:THREE.Mesh|null;
   manaFill:THREE.Mesh|null;
   windupBack:THREE.Mesh|null;
@@ -127,16 +126,39 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
   const enemyWindupMaterial=new THREE.MeshBasicMaterial({color:0xff9e4a,depthTest:false,depthWrite:false,toneMapped:false});
   const tickMaterial=new THREE.MeshBasicMaterial({color:0x0b1317,transparent:true,opacity:.72,depthTest:false,depthWrite:false,toneMapped:false});
   const targetMaterial=new THREE.MeshBasicMaterial({color:0xffe4a3,depthTest:false,depthWrite:false,toneMapped:false});
+  const globalOpaqueMaterial=new THREE.MeshBasicMaterial({color:0xffffff,depthTest:false,depthWrite:false,toneMapped:false});
+  const HEALTH_PROXY_LAYER=31;
+  const GLOBAL_OPAQUE_CAP=512;
+  const GLOBAL_TICK_CAP=256;
+  const globalOpaqueBars=new THREE.InstancedMesh(geometry,globalOpaqueMaterial,GLOBAL_OPAQUE_CAP);
+  globalOpaqueBars.name='health-bars-global-instanced';
+  globalOpaqueBars.count=0;
+  globalOpaqueBars.visible=false;
+  globalOpaqueBars.frustumCulled=false;
+  globalOpaqueBars.renderOrder=40;
+  globalOpaqueBars.raycast=()=>{};
+  const globalTickBars=new THREE.InstancedMesh(geometry,tickMaterial,GLOBAL_TICK_CAP);
+  globalTickBars.name='health-ticks-global-instanced';
+  globalTickBars.count=0;
+  globalTickBars.visible=false;
+  globalTickBars.frustumCulled=false;
+  globalTickBars.renderOrder=41;
+  globalTickBars.raycast=()=>{};
+  scene.add(globalOpaqueBars);
+  scene.add(globalTickBars);
 
   const allMaterials=[
     background,subBackground,playerFrameMaterial,allyBezelMaterial,enemyBezelMaterial,
     playerFillMaterial,allyHeroFillMaterial,allyUnitFillMaterial,enemyHeroFillMaterial,enemyUnitFillMaterial,
     allyGhostMaterial,enemyGhostMaterial,shieldMaterial,manaMaterial,
-    allyWindupMaterial,enemyWindupMaterial,tickMaterial,targetMaterial,
+    allyWindupMaterial,enemyWindupMaterial,tickMaterial,targetMaterial,globalOpaqueMaterial,
   ];
   const bars=new Map<number,BarEntry>();
   const seen=new Set<number>();
-  const tickMatrix=new THREE.Matrix4();
+  const barWorldMatrix=new THREE.Matrix4();
+  const partLocalMatrix=new THREE.Matrix4();
+  const instFinalMatrix=new THREE.Matrix4();
+  const drawSortOrder:BarEntry[]=[];
 
   // Zero-GC screen-space vertical de-overlapping scratch buffers.
   const activeOrder:BarEntry[]=[];
@@ -209,12 +231,13 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
 
       if(!bar){
         const group=new THREE.Group();group.name=`health-${entity.id}`;
-        const back=new THREE.Mesh(geometry,background);back.name='health-background';
+        const back=new THREE.Mesh(geometry,background);back.name='health-background';back.layers.set(HEALTH_PROXY_LAYER);
         const fill=new THREE.Mesh(geometry,isPlayer?playerFillMaterial:isHero?(entity.team===playerTeam?allyHeroFillMaterial:enemyHeroFillMaterial):(entity.team===playerTeam?allyUnitFillMaterial:enemyUnitFillMaterial));
-        fill.name='health-fill';
+        fill.name='health-fill';fill.layers.set(HEALTH_PROXY_LAYER);
         const target=new THREE.Group();target.name='current-attack-target';
         for(let s=0;s<TARGET_SIDES.length;s++){
           const mark=new THREE.Mesh(geometry,targetMaterial);
+          mark.layers.set(HEALTH_PROXY_LAYER);
           mark.userData['side']=TARGET_SIDES[s]!;
           target.add(mark);
         }
@@ -224,7 +247,6 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
         let ghostFill:THREE.Mesh|null=null;
         let shieldFill:THREE.Mesh|null=null;
         let ticks:THREE.Group|null=null;
-        let ticksInstanced:THREE.InstancedMesh|null=null;
         let manaBack:THREE.Mesh|null=null;
         let manaFill:THREE.Mesh|null=null;
         let windupBack:THREE.Mesh|null=null;
@@ -233,10 +255,12 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
         if(hasGhost){
           ghostFill=new THREE.Mesh(geometry,entity.team===0?allyGhostMaterial:enemyGhostMaterial);
           ghostFill.name='health-ghost-fill';
+          ghostFill.layers.set(HEALTH_PROXY_LAYER);
           ghostFill.visible=false;
 
           bezel=new THREE.Mesh(geometry,entity.team===0?allyBezelMaterial:enemyBezelMaterial);
           bezel.name='health-bezel';
+          bezel.layers.set(HEALTH_PROXY_LAYER);
           bezel.visible=true;
 
           ticks=new THREE.Group();
@@ -247,38 +271,40 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
             divider.visible=false;
             ticks.add(divider);
           }
-          ticksInstanced=new THREE.InstancedMesh(geometry,tickMaterial,MAX_HERO_HP_TICKS);
-          ticksInstanced.name='health-ticks-instanced';
-          ticksInstanced.count=0;
-          ticksInstanced.frustumCulled=false;
         }
 
         if(isHero){
           frame=new THREE.Mesh(geometry,playerFrameMaterial);
           frame.name='health-frame';
+          frame.layers.set(HEALTH_PROXY_LAYER);
           frame.visible=false;
 
           shieldFill=new THREE.Mesh(geometry,shieldMaterial);
           shieldFill.name='shield-fill';
+          shieldFill.layers.set(HEALTH_PROXY_LAYER);
           shieldFill.visible=false;
 
           manaBack=new THREE.Mesh(geometry,subBackground);
           manaBack.name='mana-background';
+          manaBack.layers.set(HEALTH_PROXY_LAYER);
           manaBack.visible=false;
           manaFill=new THREE.Mesh(geometry,manaMaterial);
           manaFill.name='mana-fill';
+          manaFill.layers.set(HEALTH_PROXY_LAYER);
           manaFill.visible=false;
 
           windupBack=new THREE.Mesh(geometry,subBackground);
           windupBack.name='cast-windup-background';
+          windupBack.layers.set(HEALTH_PROXY_LAYER);
           windupBack.visible=false;
           windupFill=new THREE.Mesh(geometry,entity.team===0?allyWindupMaterial:enemyWindupMaterial);
           windupFill.name='cast-windup-fill';
+          windupFill.layers.set(HEALTH_PROXY_LAYER);
           windupFill.visible=false;
 
-          group.add(bezel!,frame,back,ghostFill!,fill,shieldFill,ticks!,ticksInstanced!,manaBack,manaFill,windupBack,windupFill,target);
-        }else if(ghostFill&&bezel&&ticks&&ticksInstanced){
-          group.add(bezel,back,ghostFill,fill,ticks,ticksInstanced,target);
+          group.add(bezel!,frame,back,ghostFill!,fill,shieldFill,ticks!,manaBack,manaFill,windupBack,windupFill,target);
+        }else if(ghostFill&&bezel&&ticks){
+          group.add(bezel,back,ghostFill,fill,ticks,target);
         }else{
           group.add(back,fill,target);
         }
@@ -289,7 +315,7 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
           priorityRank,
           halfWidthWorld:(isHero?2.24:isStructure?width+.11:width)*.5,
           stackThicknessWorld:isStructure?thickness+.075:thickness,
-          group,bezel,frame,back,ghostFill,fill,shieldFill,ticks,ticksInstanced,manaBack,manaFill,windupBack,windupFill,
+          group,bezel,frame,back,ghostFill,fill,shieldFill,ticks,manaBack,manaFill,windupBack,windupFill,
           anchor,height,target,castSlot:null,castId:-1,castStartTick:snapshot.tick,
           lastRatio:ratio,ghostRatio:ratio,ghostHoldUntil:now,lastTimeSeconds:now,
         };
@@ -368,20 +394,9 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
             divider.scale.set(tickW,tickH,1);
             divider.position.set(tickX,tickY,.02);
             divider.renderOrder=order+4;
-            if(bar.ticksInstanced){
-              tickMatrix.makeScale(tickW,tickH,1);
-              tickMatrix.setPosition(tickX,tickY,.02);
-              bar.ticksInstanced.setMatrixAt(t,tickMatrix);
-            }
           }else{
             divider.visible=false;
           }
-        }
-        if(bar.ticksInstanced){
-          bar.ticksInstanced.count=activeTicks;
-          bar.ticksInstanced.visible=activeTicks>0;
-          bar.ticksInstanced.renderOrder=order+4;
-          bar.ticksInstanced.instanceMatrix.needsUpdate=true;
         }
       }
 
@@ -480,6 +495,68 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
     }
   }
 
+  function packGlobalInstancedBars(){
+    drawSortOrder.length=0;
+    for(let i=0;i<activeOrder.length;i++)drawSortOrder.push(activeOrder[i]!);
+    drawSortOrder.sort((a,b)=>(a.priorityRank-b.priorityRank)||(a.entityId-b.entityId));
+
+    let opaqueIdx=0;
+    let tickIdx=0;
+    const emitMesh=(mesh:THREE.Mesh|null)=>{
+      if(!mesh||!mesh.visible||opaqueIdx>=GLOBAL_OPAQUE_CAP)return;
+      partLocalMatrix.makeScale(mesh.scale.x,mesh.scale.y,mesh.scale.z);
+      partLocalMatrix.setPosition(mesh.position.x,mesh.position.y,mesh.position.z);
+      instFinalMatrix.multiplyMatrices(barWorldMatrix,partLocalMatrix);
+      globalOpaqueBars.setMatrixAt(opaqueIdx,instFinalMatrix);
+      globalOpaqueBars.setColorAt(opaqueIdx,(mesh.material as THREE.MeshBasicMaterial).color);
+      opaqueIdx++;
+    };
+
+    for(let i=0;i<drawSortOrder.length;i++){
+      const bar=drawSortOrder[i]!;
+      barWorldMatrix.makeRotationFromQuaternion(bar.group.quaternion);
+      barWorldMatrix.setPosition(bar.group.position.x,bar.group.position.y,bar.group.position.z);
+      emitMesh(bar.bezel);
+      emitMesh(bar.frame);
+      emitMesh(bar.back);
+      emitMesh(bar.ghostFill);
+      emitMesh(bar.fill);
+      emitMesh(bar.shieldFill);
+      emitMesh(bar.manaBack);
+      emitMesh(bar.manaFill);
+      emitMesh(bar.windupBack);
+      emitMesh(bar.windupFill);
+      if(bar.target.visible){
+        for(let t=0;t<bar.target.children.length;t++){
+          emitMesh(bar.target.children[t] as THREE.Mesh);
+        }
+      }
+      if(bar.ticks){
+        for(let t=0;t<bar.ticks.children.length;t++){
+          const divider=bar.ticks.children[t]!;
+          if(!divider.visible||tickIdx>=GLOBAL_TICK_CAP)continue;
+          partLocalMatrix.makeScale(divider.scale.x,divider.scale.y,divider.scale.z);
+          partLocalMatrix.setPosition(divider.position.x,divider.position.y,divider.position.z);
+          instFinalMatrix.multiplyMatrices(barWorldMatrix,partLocalMatrix);
+          globalTickBars.setMatrixAt(tickIdx,instFinalMatrix);
+          tickIdx++;
+        }
+      }
+    }
+
+    globalOpaqueBars.count=opaqueIdx;
+    globalOpaqueBars.visible=opaqueIdx>0;
+    if(opaqueIdx>0){
+      globalOpaqueBars.instanceMatrix.needsUpdate=true;
+      if(globalOpaqueBars.instanceColor)globalOpaqueBars.instanceColor.needsUpdate=true;
+    }
+    globalTickBars.count=tickIdx;
+    globalTickBars.visible=tickIdx>0;
+    if(tickIdx>0){
+      globalTickBars.instanceMatrix.needsUpdate=true;
+    }
+  }
+
   return {
     sync,
     draw(camera:THREE.Camera){
@@ -497,7 +574,7 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
       }
 
       const total=activeOrder.length;
-      if(total<2)return;
+      if(total>=2){
       ensureProjectionCapacity(total);
 
       const vi=camera.matrixWorldInverse.elements;
@@ -541,7 +618,7 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
         validCount++;
       }
 
-      if(validCount<2)return;
+      if(validCount>=2){
 
       for(let s=1;s<validCount;s++){
         const idx=projSorted[s]!;
@@ -573,15 +650,22 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
           bar.group.position.y+=deltaNdcY/projNdcPerWorldY[idx]!;
         }
       }
+      }
+      }
+      packGlobalInstancedBars();
     },
     dispose(){
       for(const bar of bars.values()){
-        bar.ticksInstanced?.dispose();
         scene.remove(bar.group);
       }
+      scene.remove(globalOpaqueBars);
+      scene.remove(globalTickBars);
+      globalOpaqueBars.dispose();
+      globalTickBars.dispose();
       bars.clear();
       seen.clear();
       activeOrder.length=0;
+      drawSortOrder.length=0;
       geometry.dispose();
       for(const material of allMaterials)material.dispose();
     },

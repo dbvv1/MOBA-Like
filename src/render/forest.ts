@@ -56,6 +56,7 @@ export function createForest(
   const root = new THREE.Group();
   root.name = 'ForestBelt';
   root.userData['renderRole'] = 'world';
+  root.userData['skipCueDepthPrepass'] = true;
   const owned: Array<{ dispose(): void }> = [];
 
   let seed = 0x6d2b79f5;
@@ -147,14 +148,14 @@ export function createForest(
       if (!clearOfRoad(x, z, canopy) || !clearOfStructures(x, z, canopy, 1.65)) return;
       trees.push({ x, z, height, rotation: random() * Math.PI * 2, shade: random(), band: 'mid' });
     });
-    placeClusters(side, side < 0 ? 13 : 20, 6, side < 0 ? [6, 11] : [3, 6], [5.5, 10.5], 11, (x, z) => {
+    placeClusters(side, side < 0 ? 15 : 22, 6, side < 0 ? [4, 7] : [2, 4], [5.5, 10.5], 11, (x, z) => {
       const height = 5.6 + random() * 2.6;
       const canopy = height * 0.45;
       if (!clearOfRoad(x, z, canopy) || !clearOfStructures(x, z, canopy, 2.1)) return;
       trees.push({ x, z, height, rotation: random() * Math.PI * 2, shade: random(), band: 'back' });
     });
     if (side < 0) {
-      placeClusters(side, 24, 10, [4, 8], [15, 24], 12, (x, z) => {
+      placeClusters(side, 26, 10, [3, 5], [15, 24], 12, (x, z) => {
         const height = 8.0 + random() * 3.2;
         const canopy = height * 0.31;
         if (!clearOfRoad(x, z, canopy) || !clearOfStructures(x, z, canopy, 2.4)) return;
@@ -335,21 +336,28 @@ export function createForest(
     owned.push(mesh);
   };
 
-  // Spatial X-axis chunking (west / mid / east) enables GPU frustum culling of off-screen conifer clusters
+  // Spatial X-axis chunking (6 zones) enables tight GPU frustum culling of off-screen conifer wings
   const addChunkedPines = (prefix: string, list: readonly TreePlacement[], castShadow: boolean, isNear: boolean) => {
     const buckets: Array<{ suffix: string; items: TreePlacement[] }> = [
+      { suffix: 'far-west', items: [] },
       { suffix: 'west', items: [] },
-      { suffix: 'mid', items: [] },
+      { suffix: 'mid-west', items: [] },
+      { suffix: 'mid-east', items: [] },
       { suffix: 'east', items: [] },
+      { suffix: 'far-east', items: [] },
     ];
     for (const tree of list) {
-      if (tree.x < -26) buckets[0]!.items.push(tree);
-      else if (tree.x > 26) buckets[2]!.items.push(tree);
-      else buckets[1]!.items.push(tree);
+      if (tree.x < -38) buckets[0]!.items.push(tree);
+      else if (tree.x < -20) buckets[1]!.items.push(tree);
+      else if (tree.x < 0) buckets[2]!.items.push(tree);
+      else if (tree.x < 20) buckets[3]!.items.push(tree);
+      else if (tree.x < 38) buckets[4]!.items.push(tree);
+      else buckets[5]!.items.push(tree);
     }
     for (const bucket of buckets) {
       if (bucket.items.length === 0) continue;
       const mesh = new THREE.InstancedMesh(nature.set.pineTree, pineMaterial, bucket.items.length);
+      if (!isNear) mesh.userData['skipWorldAo'] = true;
       for (let i = 0; i < bucket.items.length; i++) {
         const tree = bucket.items[i]!;
         const baseY = canyonTerrainHeightAt(tree.x, tree.z);
@@ -418,6 +426,7 @@ export function createForest(
   // Towering elder Poly Haven CC0 conifer pines — NEVER instantiate legacy low-poly battle tree.glb (`AT-01`)
   if (accents.length > 0) {
     const mesh = new THREE.InstancedMesh(nature.set.pineTree, pineMaterial, accents.length);
+    mesh.userData['skipWorldAo'] = true;
     accents.forEach((value, index) => {
       const baseY = canyonTerrainHeightAt(value.x, value.z);
       const h = 6.2 + value.scale * 1.8;

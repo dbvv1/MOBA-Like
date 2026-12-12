@@ -20,12 +20,18 @@ function transparent(object:THREE.Object3D){
   const value=(object as THREE.Mesh).material;if(!value)return false;
   return (Array.isArray(value)?value:[value]).some(material=>material.transparent);
 }
+function hasAncestorFlag(object:THREE.Object3D,flag:string):boolean{
+  for(let cur:THREE.Object3D|null=object;cur;cur=cur.parent){
+    if(cur.userData?.[flag])return true;
+  }
+  return false;
+}
 class WorldAO extends SSAOPass {
   private hidden:THREE.Object3D[]=[];
   /** Forest lane: translucent canopy cards and beams stay out of the normal buffer. */
   skipTransparent=false;
   _overrideVisibility(){
-    this.scene.traverse(o=>{if(o.visible&&((o as THREE.Mesh).isMesh||(o as THREE.Line).isLine||(o as THREE.Points).isPoints||(o as THREE.Sprite).isSprite)&&(!(o as THREE.Mesh).isMesh||renderRole(o)!=='world'||(this.skipTransparent&&transparent(o)))){o.visible=false;this.hidden.push(o);}});
+    this.scene.traverse(o=>{if(o.visible&&((o as THREE.Mesh).isMesh||(o as THREE.Line).isLine||(o as THREE.Points).isPoints||(o as THREE.Sprite).isSprite)&&(!(o as THREE.Mesh).isMesh||renderRole(o)!=='world'||hasAncestorFlag(o,'skipWorldAo')||(this.skipTransparent&&transparent(o)))){o.visible=false;this.hidden.push(o);}});
   }
   _restoreVisibility(){for(const o of this.hidden)o.visible=true;this.hidden.length=0;}
 }
@@ -79,20 +85,26 @@ export function createLightingPost(renderer:THREE.WebGLRenderer,scene:THREE.Scen
   };
   let disposed=false;
   function renderLayers(){
-    const objects:Array<{object:THREE.Object3D;visible:boolean;world:boolean}>=[];
+    const objects:Array<{object:THREE.Object3D;visible:boolean;world:boolean;skipDepth:boolean}>=[];
     const writes=new Map<THREE.Material,boolean>();
-    scene.traverse(object=>{if((object as THREE.Mesh).isMesh||(object as THREE.Line).isLine||(object as THREE.Points).isPoints||(object as THREE.Sprite).isSprite)objects.push({object,visible:object.visible,world:renderRole(object)==='world'});});
+    scene.traverse(object=>{if((object as THREE.Mesh).isMesh||(object as THREE.Line).isLine||(object as THREE.Points).isPoints||(object as THREE.Sprite).isSprite)objects.push({object,visible:object.visible,world:renderRole(object)==='world',skipDepth:hasAncestorFlag(object,'skipCueDepthPrepass')});});
     const background=scene.background,autoClear=renderer.autoClear,shadowUpdate=renderer.shadowMap.autoUpdate;
     try{
       for(const row of objects)row.object.visible=row.visible&&row.world;
       composer.render(0);
       // Rebuild world depth on the default framebuffer with the actual source
       // shaders (alpha tests/skinning included), without touching its graded color.
+      // Distant out-of-lane forest foliage (skipDepth) never occludes lane cues.
       scene.background=null;renderer.autoClear=false;renderer.shadowMap.autoUpdate=false;
       renderer.setRenderTarget(null);renderer.clearDepth();
-      for(const row of objects)if(row.world){
-        const material=(row.object as THREE.Mesh).material;
-        for(const m of Array.isArray(material)?material:[material])if(m&&!writes.has(m)){writes.set(m,m.colorWrite);m.colorWrite=false;}
+      for(const row of objects){
+        if(row.world&&!row.skipDepth){
+          row.object.visible=row.visible;
+          const material=(row.object as THREE.Mesh).material;
+          for(const m of Array.isArray(material)?material:[material])if(m&&!writes.has(m)){writes.set(m,m.colorWrite);m.colorWrite=false;}
+        }else{
+          row.object.visible=false;
+        }
       }
       renderer.render(scene,camera);
       for(const [material,colorWrite] of writes)material.colorWrite=colorWrite;
