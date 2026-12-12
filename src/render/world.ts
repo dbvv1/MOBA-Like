@@ -89,8 +89,8 @@ export async function createWorld(host:HTMLElement,catalog:ContentCatalog,{light
   let light:THREE.DirectionalLight;
   if(!forestLane){light=new THREE.DirectionalLight(sun.color,sun.intensity);light.position.set(10,24,12);light.castShadow=true;light.shadow.mapSize.set(1024,1024);Object.assign(light.shadow.camera,{left:-22,right:22,top:22,bottom:-22,near:1,far:70});light.shadow.bias=-.0004;light.shadow.normalBias=.035;scene.add(light,light.target);}
   else{
-    // Unified 2048x2048 20-tap Vogel PCFShadowMap frustum [-42,42]x[-36,36] completely encloses the oblique viewport (zero border-clamped shadow stripes)
-    light=new THREE.DirectionalLight(sun.color,sun.intensity);light.position.copy(sunOffset);light.castShadow=true;light.shadow.mapSize.set(softShadow?2048:1024,softShadow?2048:1024);light.shadow.radius=2.4;Object.assign(light.shadow.camera,{left:-42,right:42,top:36,bottom:-36,near:.5,far:115});light.shadow.camera.updateProjectionMatrix();light.shadow.bias=-.0003;light.shadow.normalBias=.045;scene.add(light,light.target);
+    // Tightened camera-following 2048x2048 20-tap Vogel PCFShadowMap frustum [-32,32]x[-26,26] (+1.8x texel density, zero border-clamped shadow stripes)
+    light=new THREE.DirectionalLight(sun.color,sun.intensity);light.position.copy(sunOffset);light.castShadow=true;light.shadow.mapSize.set(softShadow?2048:1024,softShadow?2048:1024);light.shadow.radius=2.2;Object.assign(light.shadow.camera,{left:-32,right:32,top:26,bottom:-26,near:.5,far:115});light.shadow.camera.updateProjectionMatrix();light.shadow.bias=-.00025;light.shadow.normalBias=.04;scene.add(light,light.target);
   }
   const placeSun=forestLane
     ?()=>{

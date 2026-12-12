@@ -15,6 +15,7 @@ interface BarEntry {
   fill:THREE.Mesh;
   shieldFill:THREE.Mesh|null;
   ticks:THREE.Group|null;
+  ticksInstanced:THREE.InstancedMesh|null;
   manaBack:THREE.Mesh|null;
   manaFill:THREE.Mesh|null;
   windupBack:THREE.Mesh|null;
@@ -135,6 +136,7 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
   ];
   const bars=new Map<number,BarEntry>();
   const seen=new Set<number>();
+  const tickMatrix=new THREE.Matrix4();
 
   // Zero-GC screen-space vertical de-overlapping scratch buffers.
   const activeOrder:BarEntry[]=[];
@@ -222,6 +224,7 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
         let ghostFill:THREE.Mesh|null=null;
         let shieldFill:THREE.Mesh|null=null;
         let ticks:THREE.Group|null=null;
+        let ticksInstanced:THREE.InstancedMesh|null=null;
         let manaBack:THREE.Mesh|null=null;
         let manaFill:THREE.Mesh|null=null;
         let windupBack:THREE.Mesh|null=null;
@@ -239,11 +242,15 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
           ticks=new THREE.Group();
           ticks.name='health-ticks';
           for(let t=0;t<MAX_HERO_HP_TICKS;t++){
-            const divider=new THREE.Mesh(geometry,tickMaterial);
+            const divider=new THREE.Object3D();
             divider.name=`health-tick-${t+1}`;
             divider.visible=false;
             ticks.add(divider);
           }
+          ticksInstanced=new THREE.InstancedMesh(geometry,tickMaterial,MAX_HERO_HP_TICKS);
+          ticksInstanced.name='health-ticks-instanced';
+          ticksInstanced.count=0;
+          ticksInstanced.frustumCulled=false;
         }
 
         if(isHero){
@@ -269,9 +276,9 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
           windupFill.name='cast-windup-fill';
           windupFill.visible=false;
 
-          group.add(bezel!,frame,back,ghostFill!,fill,shieldFill,ticks!,manaBack,manaFill,windupBack,windupFill,target);
-        }else if(ghostFill&&bezel&&ticks){
-          group.add(bezel,back,ghostFill,fill,ticks,target);
+          group.add(bezel!,frame,back,ghostFill!,fill,shieldFill,ticks!,ticksInstanced!,manaBack,manaFill,windupBack,windupFill,target);
+        }else if(ghostFill&&bezel&&ticks&&ticksInstanced){
+          group.add(bezel,back,ghostFill,fill,ticks,ticksInstanced,target);
         }else{
           group.add(back,fill,target);
         }
@@ -282,7 +289,7 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
           priorityRank,
           halfWidthWorld:(isHero?2.24:isStructure?width+.11:width)*.5,
           stackThicknessWorld:isStructure?thickness+.075:thickness,
-          group,bezel,frame,back,ghostFill,fill,shieldFill,ticks,manaBack,manaFill,windupBack,windupFill,
+          group,bezel,frame,back,ghostFill,fill,shieldFill,ticks,ticksInstanced,manaBack,manaFill,windupBack,windupFill,
           anchor,height,target,castSlot:null,castId:-1,castStartTick:snapshot.tick,
           lastRatio:ratio,ghostRatio:ratio,ghostHoldUntil:now,lastTimeSeconds:now,
         };
@@ -348,20 +355,33 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
         const step=isHero?HERO_HP_TICK_STEP:STRUCTURE_HP_TICK_STEP;
         const activeTicks=Math.min(MAX_HERO_HP_TICKS,Math.max(0,Math.floor((maxHp-1)/step)));
         for(let t=0;t<MAX_HERO_HP_TICKS;t++){
-          const divider=bar.ticks.children[t] as THREE.Mesh;
+          const divider=bar.ticks.children[t]!;
           if(t<activeTicks){
             const k=t+1;
             const frac=(step*k)/maxHp;
             const isMajor=k%4===0;
             const tickH=isMajor?fillHeight:fillHeight*.62;
             const tickY=isMajor?0:(fillHeight-tickH)*.5;
+            const tickW=isMajor?.026:.018;
+            const tickX=-inner/2+inner*frac;
             divider.visible=true;
-            divider.scale.set(isMajor?.026:.018,tickH,1);
-            divider.position.set(-inner/2+inner*frac,tickY,.02);
+            divider.scale.set(tickW,tickH,1);
+            divider.position.set(tickX,tickY,.02);
             divider.renderOrder=order+4;
+            if(bar.ticksInstanced){
+              tickMatrix.makeScale(tickW,tickH,1);
+              tickMatrix.setPosition(tickX,tickY,.02);
+              bar.ticksInstanced.setMatrixAt(t,tickMatrix);
+            }
           }else{
             divider.visible=false;
           }
+        }
+        if(bar.ticksInstanced){
+          bar.ticksInstanced.count=activeTicks;
+          bar.ticksInstanced.visible=activeTicks>0;
+          bar.ticksInstanced.renderOrder=order+4;
+          bar.ticksInstanced.instanceMatrix.needsUpdate=true;
         }
       }
 
@@ -555,7 +575,10 @@ export function createHealthBars(scene:THREE.Scene,catalog?:ContentCatalog){
       }
     },
     dispose(){
-      for(const bar of bars.values())scene.remove(bar.group);
+      for(const bar of bars.values()){
+        bar.ticksInstanced?.dispose();
+        scene.remove(bar.group);
+      }
       bars.clear();
       seen.clear();
       activeOrder.length=0;

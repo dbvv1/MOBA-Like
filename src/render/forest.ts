@@ -147,18 +147,20 @@ export function createForest(
       if (!clearOfRoad(x, z, canopy) || !clearOfStructures(x, z, canopy, 1.65)) return;
       trees.push({ x, z, height, rotation: random() * Math.PI * 2, shade: random(), band: 'mid' });
     });
-    placeClusters(side, 12, 6, [8, 15], [5.5, 10.5], 11, (x, z) => {
+    placeClusters(side, side < 0 ? 13 : 20, 6, side < 0 ? [6, 11] : [3, 6], [5.5, 10.5], 11, (x, z) => {
       const height = 5.6 + random() * 2.6;
       const canopy = height * 0.45;
       if (!clearOfRoad(x, z, canopy) || !clearOfStructures(x, z, canopy, 2.1)) return;
       trees.push({ x, z, height, rotation: random() * Math.PI * 2, shade: random(), band: 'back' });
     });
-    placeClusters(side, 17, 10, [8, 15], [15, 28], 14, (x, z) => {
-      const height = 8.0 + random() * 3.2;
-      const canopy = height * 0.31;
-      if (!clearOfRoad(x, z, canopy) || !clearOfStructures(x, z, canopy, 2.4)) return;
-      trees.push({ x, z, height, rotation: random() * Math.PI * 2, shade: random(), band: 'back' });
-    });
+    if (side < 0) {
+      placeClusters(side, 24, 10, [4, 8], [15, 24], 12, (x, z) => {
+        const height = 8.0 + random() * 3.2;
+        const canopy = height * 0.31;
+        if (!clearOfRoad(x, z, canopy) || !clearOfStructures(x, z, canopy, 2.4)) return;
+        trees.push({ x, z, height, rotation: random() * Math.PI * 2, shade: random(), band: 'back' });
+      });
+    }
     placeClusters(side, 18, 9, [2, 5], [0.45, 1.65], 4.4, (x, z) => {
       const scale = 0.72 + random() * 0.66;
       if (!clearOfRoad(x, z, scale) || !clearOfStructures(x, z, scale, 0.9)) return;
@@ -280,8 +282,6 @@ export function createForest(
   const farTrees = trees.filter((t) => !(Math.abs(t.z) <= 22 && t.z < 0));
   const shrubMeshA = new THREE.InstancedMesh(nature.set.shrubA, shrubMatA, Math.max(1, shrubs.length));
   const shrubMeshB = new THREE.InstancedMesh(nature.set.shrubB, shrubMatB, Math.max(1, shrubs.length));
-  const pineNearMesh = new THREE.InstancedMesh(nature.set.pineTree, pineMaterial, Math.max(1, nearTrees.length));
-  const pineFarMesh = new THREE.InstancedMesh(nature.set.pineTree, pineMaterial, Math.max(1, farTrees.length));
 
   let shrubIdxA = 0;
   let shrubIdxB = 0;
@@ -316,46 +316,6 @@ export function createForest(
     );
   }
 
-  let pineNearIdx = 0;
-  for (const tree of nearTrees) {
-    const baseY = canyonTerrainHeightAt(tree.x, tree.z);
-    const canopy = Math.max(0.5, Math.min(tree.height * 0.46, (Math.abs(tree.z) - walkableHalfDepth - 0.22) / 1.38));
-    const shade = tree.band === 'mid' ? 0.35 + tree.shade * 0.65 : 0.22 + tree.shade * 0.58;
-    transform(
-      pineNearMesh,
-      pineNearIdx++,
-      tree.x,
-      baseY,
-      tree.z,
-      canopy,
-      tree.height,
-      canopy,
-      tree.rotation,
-      shade,
-      pinePalette,
-    );
-  }
-
-  let pineFarIdx = 0;
-  for (const tree of farTrees) {
-    const baseY = canyonTerrainHeightAt(tree.x, tree.z);
-    const canopy = Math.max(0.5, Math.min(tree.height * 0.48, (Math.abs(tree.z) - walkableHalfDepth - 0.22) / 1.38));
-    const shade = 0.28 + tree.shade * 0.65;
-    transform(
-      pineFarMesh,
-      pineFarIdx++,
-      tree.x,
-      baseY,
-      tree.z,
-      canopy,
-      tree.height,
-      canopy,
-      tree.rotation,
-      shade,
-      pinePalette,
-    );
-  }
-
   const addInstanced = (name: string, mesh: THREE.InstancedMesh, count: number, castShadow = true) => {
     if (count <= 0) {
       mesh.dispose();
@@ -367,16 +327,49 @@ export function createForest(
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.castShadow = castShadow;
     mesh.receiveShadow = true;
+    mesh.frustumCulled = true;
     mesh.raycast = () => {};
+    mesh.computeBoundingBox();
     mesh.computeBoundingSphere();
     root.add(mesh);
     owned.push(mesh);
   };
 
+  // Spatial X-axis chunking (west / mid / east) enables GPU frustum culling of off-screen conifer clusters
+  const addChunkedPines = (prefix: string, list: readonly TreePlacement[], castShadow: boolean, isNear: boolean) => {
+    const buckets: Array<{ suffix: string; items: TreePlacement[] }> = [
+      { suffix: 'west', items: [] },
+      { suffix: 'mid', items: [] },
+      { suffix: 'east', items: [] },
+    ];
+    for (const tree of list) {
+      if (tree.x < -26) buckets[0]!.items.push(tree);
+      else if (tree.x > 26) buckets[2]!.items.push(tree);
+      else buckets[1]!.items.push(tree);
+    }
+    for (const bucket of buckets) {
+      if (bucket.items.length === 0) continue;
+      const mesh = new THREE.InstancedMesh(nature.set.pineTree, pineMaterial, bucket.items.length);
+      for (let i = 0; i < bucket.items.length; i++) {
+        const tree = bucket.items[i]!;
+        const baseY = canyonTerrainHeightAt(tree.x, tree.z);
+        const canopy = Math.max(
+          0.5,
+          Math.min(tree.height * (isNear ? 0.46 : 0.48), (Math.abs(tree.z) - walkableHalfDepth - 0.22) / 1.38),
+        );
+        const shade = isNear
+          ? (tree.band === 'mid' ? 0.35 + tree.shade * 0.65 : 0.22 + tree.shade * 0.58)
+          : 0.28 + tree.shade * 0.65;
+        transform(mesh, i, tree.x, baseY, tree.z, canopy, tree.height, canopy, tree.rotation, shade, pinePalette);
+      }
+      addInstanced(`${prefix}-${bucket.suffix}`, mesh, bucket.items.length, castShadow);
+    }
+  };
+
   addInstanced('Forest-understory-a', shrubMeshA, shrubIdxA, false);
   addInstanced('Forest-understory-b', shrubMeshB, shrubIdxB, false);
-  addInstanced('Forest-pines-cc0', pineNearMesh, pineNearIdx, true);
-  addInstanced('Forest-horizon-pines-cc0', pineFarMesh, pineFarIdx, false);
+  addChunkedPines('Forest-pines-cc0', nearTrees, true, true);
+  addChunkedPines('Forest-horizon-pines-cc0', farTrees, false, false);
 
   if (rocks.length > 0) {
     const rocksA = rocks.filter((_, idx) => idx % 2 === 0);
